@@ -97,6 +97,39 @@ struct State {
     void* shim_handle=nullptr;
 };
 State state;
+#if defined(_WIN32)
+// Optional DFCN core ABI 4 prefix (src/core_api.h in pokemonchw/dfcn).
+// Its SDL Present hook draws native translations after our renderer hook.
+// Suspend that native overlay while we own the entire interface. Resolve the
+// API each SDL loop because Shift+F5 can reload the DFCN core in place.
+struct DfcnApiPrefix {
+    uint32_t abi,size;
+    const char* build;
+    bool (*initialize)();
+    bool (*shutdown)();
+    bool (*enabled)();
+    void (*set_enabled)(bool);
+};
+bool dfcn_overlay_suspended=false;
+void syncDfcnOverlay(bool takeover) {
+    const auto module=GetModuleHandleW(L"dfcn_core.dll");
+    const auto get_api=module?reinterpret_cast<const DfcnApiPrefix* (*)(uint32_t)>(
+        GetProcAddress(module,"dfcn_get_core_api")):nullptr;
+    const auto* api=get_api?get_api(4):nullptr;
+    if(!api || api->abi!=4 || api->size<sizeof(DfcnApiPrefix) || !api->enabled || !api->set_enabled) return;
+    if(takeover) {
+        if(api->enabled()) {
+            api->set_enabled(false);
+            dfcn_overlay_suspended=true;
+        }
+    } else if(dfcn_overlay_suspended) {
+        api->set_enabled(true);
+        dfcn_overlay_suspended=false;
+    }
+}
+#else
+void syncDfcnOverlay(bool) {}
+#endif
 class RenderStateGuard {
     SDL_Renderer* renderer;
     int logical_w_=0,logical_h_=0;
@@ -404,12 +437,16 @@ struct RendererHook:df::renderer_2d {
         catch(...) { state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release); }
         // DFHack can clear chains during process teardown; keep the last live one.
         const auto chain=interpose_render.chain?interpose_render.chain:state.saved_render_chain;
+        // Other renderer interposes (including DFCN) can call back into our
+        // mouse/tile hooks. Never enter their chain while holding our mutex.
+        lock.unlock();
         if(chain) (this->*chain)();
     }
     DEFINE_VMETHOD_INTERPOSE(bool,get_precise_mouse_coords,(int32_t* px,int32_t* py,int32_t* x,int32_t* y)) {
         std::unique_lock<std::mutex> lock(state.render_mutex);
         if(state.enabled.load(std::memory_order_acquire)&&state.frontend&&state.frontend->wantCaptureMouse()) return false;
         const auto chain=interpose_get_precise_mouse_coords.chain?interpose_get_precise_mouse_coords.chain:state.saved_mouse_chain;
+        lock.unlock();
         return chain?(this->*chain)(px,py,x,y):false;
     }
 };
@@ -530,6 +567,8 @@ void loopCallback() {
         need_wake=(state.pending_sim_fps>0 && state.pending_fps_enabler!=nullptr);
     }
     if(need_wake) postSimSpeedWakeEvent();
+    // Third-party code can reenter our hooks; do not hold render_mutex here.
+    syncDfcnOverlay(takeoverActiveLocked());
     std::lock_guard<std::mutex> lock(state.render_mutex);
     if(state.cleanup_requested.load(std::memory_order_acquire)) cleanupFrontendLocked();
     if(!takeoverActiveLocked()) destroyWorldCanvasLocked();
@@ -718,6 +757,8 @@ bool saveBridgeConfig(const ModConfig& config,DFHack::color_ostream& out) {
     state.config=config; ++state.config_revision; return true;
 }
 bool prepareBridgeUnload() {
+    // Process-exit teardown has no next SDL loop to restore the overlay.
+    if(DFHack::Core::getInstance().isRenderThread()) syncDfcnOverlay(false);
     {
         std::lock_guard<std::mutex> lock(state.render_mutex);
         state.enabled.store(false,std::memory_order_release);

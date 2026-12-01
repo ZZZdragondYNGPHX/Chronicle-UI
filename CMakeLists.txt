@@ -6,6 +6,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(DFHACK_SOURCE_DIR "${CMAKE_SOURCE_DIR}/reference/dfhack" CACHE PATH "Matching DFHack source and generated structures")
 if(WIN32)
+    # DFHack 53.17-r1 decodes MSVC's virtual-member-pointer thunks. clang-cl
+    # emits a different sequence: static interpose constructors abort at load.
+    if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+        message(FATAL_ERROR "DFHack 53.17-r1 Windows interposes require the MSVC compiler. Use a native x64 Visual Studio 2022 build; clang-cl produces incompatible virtual-method thunks.")
+    endif()
     set(MODERN_UI_DEFAULT_RUNTIME "C:/Program Files (x86)/Steam/steamapps/common/Dwarf Fortress/hack")
     set(MODERN_UI_PLUGIN_SUFFIX ".plug.dll")
     # Keep artifacts beside the generated ini with single/multi-config generators.
@@ -25,6 +30,11 @@ else()
     set(MODERN_UI_SHIM_PATH "hack/libdfhooks_modern_ui.so")
 endif()
 set(DFHACK_RUNTIME_DIR "${MODERN_UI_DEFAULT_RUNTIME}" CACHE PATH "Installed DFHack hack directory (read only)")
+set(MODERN_UI_RUNTIME_DLL_DIRS "" CACHE STRING "Additional native DLL directories, e.g. the Dwarf Fortress game root")
+set(MODERN_UI_DLL_ARGS)
+foreach(directory IN LISTS MODERN_UI_RUNTIME_DLL_DIRS)
+    list(APPEND MODERN_UI_DLL_ARGS --dll-dir "${directory}")
+endforeach()
 option(MODERN_UI_VERIFY_RUNTIME_ABI "Verify installed DFHack metadata at configure time (disable only for cross compilation)" ON)
 if(MSVC)
     add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
@@ -72,7 +82,7 @@ if(CMAKE_CROSSCOMPILING AND WIN32)
     set(MODERN_UI_ABI_INSPECTION --inspect-pe)
 endif()
 execute_process(COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/verify_plugin_abi.py"
-    ${MODERN_UI_ABI_INSPECTION} --runtime-dir "${DFHACK_RUNTIME_DIR}" --expected "${MODERN_UI_DFHACK_ABI}"
+    ${MODERN_UI_ABI_INSPECTION} ${MODERN_UI_DLL_ARGS} --runtime-dir "${DFHACK_RUNTIME_DIR}" --expected "${MODERN_UI_DFHACK_ABI}"
     --version "${MODERN_UI_DFHACK_VERSION}" --description "${MODERN_UI_DFHACK_DESCRIPTION}"
     "${DFHACK_RUNTIME_DIR}/plugins/autobutcher${MODERN_UI_PLUGIN_SUFFIX}"
     RESULT_VARIABLE ABI_CHECK_RESULT OUTPUT_VARIABLE ABI_CHECK_OUTPUT ERROR_VARIABLE ABI_CHECK_ERROR)
@@ -151,6 +161,15 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/src/ui/ui_frontend.cpp")
             BUILD_RPATH "${DFHACK_RUNTIME_DIR}" INSTALL_RPATH "$ORIGIN/.." BUILD_WITH_INSTALL_RPATH TRUE)
     endif()
     install(TARGETS modern-ui RUNTIME DESTINATION hack/plugins LIBRARY DESTINATION hack/plugins)
+    if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
+        add_custom_command(TARGET modern-ui POST_BUILD
+            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/verify_plugin_abi.py"
+                --runtime-dir "${DFHACK_RUNTIME_DIR}" ${MODERN_UI_DLL_ARGS}
+                --expected "${MODERN_UI_DFHACK_ABI}" --version "${MODERN_UI_DFHACK_VERSION}"
+                --description "${MODERN_UI_DFHACK_DESCRIPTION}" "$<TARGET_FILE:modern-ui>"
+            COMMENT "Loading Windows DLL constructors against the installed DFHack runtime"
+            VERBATIM)
+    endif()
 endif()
 install(TARGETS dfhooks_modern_ui RUNTIME DESTINATION hack LIBRARY DESTINATION hack)
 if(NOT WIN32)

@@ -12,6 +12,8 @@ import os
 from contextlib import ExitStack
 from pathlib import Path
 import struct
+import subprocess
+import sys
 
 
 class PEImage:
@@ -176,16 +178,39 @@ def main():
     parser.add_argument('--version', default='53.17-r1')
     parser.add_argument('--description', default='53.17-r1-0-g3bc63a22')
     parser.add_argument('--inspect-pe', action='store_true', help='Read initialized PE data without loading DLLs')
+    parser.add_argument('--dll-dir', action='append', type=Path, default=[],
+                        help='Additional native DLL dependency directory (e.g. the game root)')
+    parser.add_argument('--native-worker', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('plugins', nargs='+', type=Path)
     args = parser.parse_args()
     if not args.inspect_pe and args.runtime_dir is None:
         parser.error('--runtime-dir is required for native ABI verification')
+    if os.name == 'nt' and not args.inspect_pe:
+        if not args.native_worker:
+            # A DLL constructor can abort or deadlock before LoadLibrary returns.
+            # Isolate it from CMake/packaging and never leave a CRT dialog open.
+            try:
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:], '--native-worker'],
+                    capture_output=True, text=True, timeout=30,
+                    creationflags=subprocess.CREATE_NO_WINDOW)
+            except subprocess.TimeoutExpired:
+                parser.error('Native DLL initialization timed out after 30 seconds')
+            print(result.stdout, end='')
+            print(result.stderr, end='', file=sys.stderr)
+            if result.returncode:
+                parser.error(f'Native DLL initialization failed (exit {result.returncode:#x})')
+            return
+        ctypes.windll.kernel32.SetErrorMode(0x0001 | 0x0002 | 0x8000)
+        crt = ctypes.CDLL('ucrtbase.dll')
+        crt._set_abort_behavior(0, 3)
+        crt._set_error_mode(2)  # _OUT_TO_STDERR
     try:
         with ExitStack() as stack:
             if args.inspect_pe:
                 runtime = None
             elif os.name == 'nt':
-                for directory in (args.runtime_dir, args.runtime_dir.parent):
+                for directory in (args.runtime_dir, args.runtime_dir.parent, *args.dll_dir):
                     stack.enter_context(os.add_dll_directory(str(directory.resolve())))
                 runtime = ctypes.CDLL(str((args.runtime_dir / 'dfhack.dll').resolve()))
             else:

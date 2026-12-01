@@ -19,6 +19,7 @@
 #endif
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -28,6 +29,12 @@ using namespace modern_ui;
 namespace {
 void require(bool ok,const char* message) { if(!ok) throw std::runtime_error(message); }
 std::string testLatinFontPath() {
+    // Coordinate fixtures use DejaVu Sans on Linux. Windows runners can use
+    // the same font without installing it or changing system font settings.
+    if(const char* path=std::getenv("MODERN_UI_TEST_LATIN_FONT")) {
+        require(std::filesystem::is_regular_file(path),"configured test Latin font exists");
+        return path;
+    }
 #if defined(_WIN32)
     static constexpr const char* kCandidates[] = {
         "C:/Windows/Fonts/arial.ttf",
@@ -59,6 +66,10 @@ std::string testCjkFontPath() {
     return "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc";
 #endif
 }
+extern ImGuiMemAllocFunc phase3Allocator;
+extern void* phase3AllocatorData;
+extern ImGuiContext* phase3Context;
+void* phase3Alloc(size_t size,void*);
 struct Fixture {
     SDL_Window* window=nullptr;
     SDL_Renderer* renderer=nullptr;
@@ -84,6 +95,13 @@ struct Fixture {
             // Same preservation contract as the bridge: logical size recomputes
             // letterboxing; never round-trip the already rounded SDL viewport.
             int w=0,h=0; SDL_RenderGetLogicalSize(renderer,&w,&h);
+            // Windows SDL software rendering resets the logical canvas to the
+            // 1x1 raster target after binding it or resizing the hidden window.
+            // These fixtures need full window layout, with raster work clipped.
+            if(w==1&&h==1&&SDL_GetRenderTarget(renderer)) {
+                require(SDL_RenderSetLogicalSize(renderer,0,0)==0,"clear tiny target canvas");
+                w=h=0;
+            }
             const auto integer=SDL_RenderGetIntegerScale(renderer);
             float sx=1,sy=1; SDL_RenderGetScale(renderer,&sx,&sy);
             SDL_Rect viewport{},clip{}; SDL_RenderGetViewport(renderer,&viewport);
@@ -175,7 +193,12 @@ void fontFallback(bool default_only) {
     ShortFont short_font;
     Fixture f; ModConfig config; config.custom_font_path=short_font.path.string();
     require(std::filesystem::is_regular_file(config.custom_font_path),"real non-font fixture exists");
-    f.init(config); f.frame(3);
+    ImGuiMemFreeFunc free_fn;
+    ImGui::GetAllocatorFunctions(&phase3Allocator, &free_fn, &phase3AllocatorData);
+    ImGui::SetAllocatorFunctions(phase3Alloc, free_fn, phase3AllocatorData);
+    f.init(config);
+    ImGui::SetAllocatorFunctions(phase3Allocator, free_fn, phase3AllocatorData);
+    f.frame(3);
     const auto path=f.frontend.localizationStatus().active_font_path;
     require(!path.empty()&&path!=config.custom_font_path,"invalid font falls back");
     if(default_only) {
@@ -392,7 +415,10 @@ void* phase3Alloc(size_t size,void*) {
 }
 ImGuiWindow* phase3Window(const char* part) {
     for(auto w: GImGui->Windows) if(w->Active && std::string(w->Name).find(part)!=std::string::npos) return w;
-    throw std::runtime_error(std::string("missing active window: ")+part);
+    std::string detail;
+    for(auto w:GImGui->Windows) detail+=" "+std::string(w->Name)+(w->Active?"(active)":"(inactive)");
+    throw std::runtime_error(std::string("missing active window: ")+part+"; display="+
+        std::to_string(GImGui->IO.DisplaySize.x)+"x"+std::to_string(GImGui->IO.DisplaySize.y)+"; windows:"+detail);
 }
 ImVec2 phase3Locate(Fixture& f,const char* window,const char* label,std::initializer_list<int> ids={}) {
     auto w=phase3Window(window);ImGuiID seed=w->ChildId && (std::string(window).find("Table")!=std::string::npos || std::string(window).find("Grid")!=std::string::npos || std::string(window).find("Matrix")!=std::string::npos)?w->ChildId:w->ID;
@@ -6067,10 +6093,17 @@ void phase10LifecycleFlow() {
 
 void settingsAvoidance(Fixture& f) {
     require(f.snapshot.in_dwarfmode_default,"settings opens in default fortress mode");
-    f.click(460,15);
+    const auto previous=ImGui::GetCurrentContext();
+    ImGui::SetCurrentContext(phase3Context);
+    // Arial, Noto and the Windows CJK fallback have different advances.
+    // Locate the actual control instead of clicking a Linux-specific x offset.
+    phase3Click(f,"##ModernUiTopBar","设[F10]");
+    f.frame(2);
+    phase3Window("##ModernUiSettingsDrawer");
     require(f.motion(900,120)&&f.frontend.wantCaptureMouse(),"open settings drawer owns its interior");
     f.snapshot.in_dwarfmode_default=false;f.frame(2);
     require(!f.motion(900,120)&&!f.frontend.wantCaptureMouse(),"submenu closes settings drawer and releases mouse");
+    ImGui::SetCurrentContext(previous);
 }
 void chineseGlyphs(Fixture& f) {
     const auto config=f.frontend.currentConfig();
@@ -6164,7 +6197,23 @@ int main(int argc,char** argv) {
         SDL_setenv("SDL_VIDEODRIVER","dummy",1);require(SDL_Init(SDL_INIT_VIDEO|SDL_INIT_TIMER)==0,"SDL init");
         fontAtlasAssertion();fontFallback(argc>1);
         if(argc==1) {
-            ownership();mixedButtonOwnership();hotkeyCycles();modifiedHotkeyOwnership();phase2LaborMatrix();phase3Panels(1280,800);phase3Panels(1920,1080);phase4SpatialOverlay();phase5HotkeysAndMultiRes();phase6TakeoverAndDock();phase7ConstructionDock();phase8ZonesInspectorStocks();phase9CivicTradeLedgers();phase10LifecycleFlow();logicalCanvas();avoidance();doubleRow();
+            std::cout << "Running ownership()" << std::endl; ownership();
+            std::cout << "Running mixedButtonOwnership()" << std::endl; mixedButtonOwnership();
+            std::cout << "Running hotkeyCycles()" << std::endl; hotkeyCycles();
+            std::cout << "Running modifiedHotkeyOwnership()" << std::endl; modifiedHotkeyOwnership();
+            std::cout << "Running phase2LaborMatrix()" << std::endl; phase2LaborMatrix();
+            std::cout << "Running phase3Panels(1280,800)" << std::endl; phase3Panels(1280,800);
+            std::cout << "Running phase3Panels(1920,1080)" << std::endl; phase3Panels(1920,1080);
+            std::cout << "Running phase4SpatialOverlay()" << std::endl; phase4SpatialOverlay();
+            std::cout << "Running phase5HotkeysAndMultiRes()" << std::endl; phase5HotkeysAndMultiRes();
+            std::cout << "Running phase6TakeoverAndDock()" << std::endl; phase6TakeoverAndDock();
+            std::cout << "Running phase7ConstructionDock()" << std::endl; phase7ConstructionDock();
+            std::cout << "Running phase8ZonesInspectorStocks()" << std::endl; phase8ZonesInspectorStocks();
+            std::cout << "Running phase9CivicTradeLedgers()" << std::endl; phase9CivicTradeLedgers();
+            std::cout << "Running phase10LifecycleFlow()" << std::endl; phase10LifecycleFlow();
+            std::cout << "Running logicalCanvas()" << std::endl; logicalCanvas();
+            std::cout << "Running avoidance()" << std::endl; avoidance();
+            std::cout << "Running doubleRow()" << std::endl; doubleRow();
 #if defined(_WIN32)
             const intptr_t child_rc=_spawnl(_P_WAIT,argv[0],argv[0],"--default-font",nullptr);
             require(child_rc==0,"default font fallback subprocess");

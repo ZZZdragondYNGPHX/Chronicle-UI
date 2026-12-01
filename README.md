@@ -56,6 +56,7 @@ modern-ui enable
 - `modern-ui legacy-passthrough <on|off>`（或在 M10 标题/选址/出发页点击“原版界面”）可在不卸载插件的前提下随时临时切回原版 DF 界面。
 - 热键接受 `F1`–`F12` 或带 `Ctrl`/`Alt` 的单个英文字母/数字，可组合 `Shift`；`none` 解绑，配置文件中用 `""` 解绑。拒绝重复绑定、无 `Ctrl`/`Alt` 的字母数字、`Escape`、`Super`/`Win`，以及含 `Shift+F1/F5/F6/F8` 的全部组合（保留给 DFCN 汉化）。配置保存于游戏目录 `dfhack-config/modern-ui.json`。
 - 自动检测并兼容 DFCN 创意工坊项目 `3811193379` 词库与字体资源，不修改 DFCN 任何文件；本 MOD 不附带 DFCN。
+- Windows 使用 DFCN core ABI 4 时，全屏接管会临时暂停 DFCN 的原版译文覆盖层，避免菜单叠字；返回原版界面或关闭 Modern UI 后恢复此前启用的译文。现代界面的词库和字体仍正常使用。
 
 ## 安装与卸载
 
@@ -97,21 +98,42 @@ ctest --test-dir build --output-on-failure
 bash scripts/package_release.sh --platform linux-x86_64 --build-dir build --out-dir dist
 ```
 
-Windows x64（Linux 主机使用 `clang-cl` + `lld-link` + cargo-xwin 交叉构建）：
+Windows x64：使用 Visual Studio 2022 的 **MSVC x64** 工具链。DFHack `53.17-r1` 的虚函数钩子无法识别 clang-cl 生成的跳板；旧交叉构建包虽能通过静态 PE 检查，加载时仍会中止。请使用原生 MSVC 构建。
 
-```bash
-cmake -S . -B build-win -G Ninja \
-  -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/windows-x64-clang-cl.cmake \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DDFHACK_RUNTIME_DIR="$PWD/reference/win-deps/dfhack/hack" \
-  -DCMAKE_PREFIX_PATH="$PWD/reference/win-deps/SDL2-2.32.10;$PWD/reference/win-deps/freetype" \
-  -DMODERN_UI_FMT_INCLUDE_DIR="$PWD/reference/win-deps/fmt/include"
-cmake --build build-win -j4
-bash scripts/package_release.sh --platform windows-x64 --build-dir build-win --out-dir dist
+在 x64 Native Tools Command Prompt 的 PowerShell 中执行。先准备匹配的 DFHack 结构头文件、Dear ImGui `v1.91.9b`、fmt `12.2.0`、SDL2 开发包及 FreeType（静态库使用 `/MD`）。下面假定依赖安装在 `reference/win-deps`：
+
+```powershell
+$gameDir = 'D:/SteamLibrary/steamapps/common/Dwarf Fortress'
+$hackDir = 'D:/SteamLibrary/steamapps/common/DFHack/hack'
+python scripts/generate_windows_import_libs.py --runtime-dir $hackDir --out-dir reference/import-libs
+cmake -S . -B build-win -G 'Visual Studio 17 2022' -A x64 `
+  "-DDFHACK_RUNTIME_DIR=$hackDir" `
+  "-DMODERN_UI_RUNTIME_DLL_DIRS=$gameDir" `
+  "-DDFHACK_LIBRARY=$PWD/reference/import-libs/dfhack.lib" `
+  "-DDFHACK_LUA_LIBRARY=$PWD/reference/import-libs/lua53.lib" `
+  "-DCMAKE_PREFIX_PATH=$PWD/reference/win-deps/SDL2;$PWD/reference/win-deps/freetype" `
+  "-DMODERN_UI_FMT_INCLUDE_DIR=$PWD/reference/win-deps/fmt/include"
+cmake --build build-win --config Release --parallel 4
+Copy-Item "$gameDir/SDL2.dll" build-win/SDL2.dll
+# 坐标回归使用与 Linux 相同的 DejaVu Sans；无需安装到系统字体目录。
+$env:MODERN_UI_TEST_LATIN_FONT = 'C:/path/to/DejaVuSans.ttf'
+ctest --test-dir build-win -C Release --output-on-failure
+.\scripts\install_mod.ps1 -Install -BuildDir build-win -GameDir $gameDir -DFHackDir (Split-Path $hackDir)
 ```
 
+- Windows 构建会在独立子进程中实际加载插件并检查构造器与 ABI；失败或超过 30 秒即终止构建，不弹出阻塞式 CRT 错误对话框。分离安装时用 `MODERN_UI_RUNTIME_DLL_DIRS` 指定游戏的 SDL2 所在目录。
 - `scripts/package_release.sh` 固定文件顺序、时间戳、权限与压缩参数，双端发布包 `dist/modern-ui-linux-x86_64.tar.gz` 与 `dist/modern-ui-windows-x64.zip` 均字节级可复现。
-- Linux 插件使用基线符号适配器，所需 `GLIBC`/`GLIBCXX`/`CXXABI` 版本不高于官方 `libdfhack.so`（`<= GLIBC 2.34 / GLIBCXX 3.4.30`）；Windows 插件经真实源码针对官方 DFHack `53.17-r1` Windows x64 导入库编译并静态校验 PE 导出与 `ABI=2`（FreeType 静态内嵌，依赖 SDL2 及标准 x64 MSVC 运行库；未在原生 Windows 系统运行或声称原生 PowerShell 执行）。
+- Linux 插件使用基线符号适配器，所需 `GLIBC`/`GLIBCXX`/`CXXABI` 版本不高于官方 `libdfhack.so`（`<= GLIBC 2.34 / GLIBCXX 3.4.30`）。Windows 原生 MSVC 构建已在 DF `53.17` / DFHack `53.17-r1` 上验证启动和基本菜单操作，并通过值边界与前端回归测试；不代表长期要塞游玩验证。
+
+## DFHack MCP
+
+`tools/dfhack-mcp/server.py` 是仅依赖 Python 标准库的专用 MCP 服务，通过本机 DFHack RPC 获取状态、检查界面和执行命令。Codex CLI 可注册：
+
+```text
+codex mcp add dfhack-gameplay --env PYTHONUTF8=1 -- python -u /absolute/path/to/tools/dfhack-mcp/server.py
+```
+
+Windows 使用实际的 `python.exe` 和脚本绝对路径。也可用 `python tools/dfhack-mcp/call_tool.py dfhack_status` 独立验证 MCP 初始化与调用；`list` 列出工具，`--arguments args.json` 传入 UTF-8 JSON 参数。游戏需已启动并启用本机 DFHack RPC。
 
 ## 第三方许可声明
 

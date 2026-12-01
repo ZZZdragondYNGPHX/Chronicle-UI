@@ -1,0 +1,1562 @@
+#include "m4_military.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace modern_ui {
+
+namespace {
+
+constexpr ImGuiWindowFlags kMilitaryWindowFlags =
+    ImGuiWindowFlags_NoDecoration |
+    ImGuiWindowFlags_NoMove |
+    ImGuiWindowFlags_NoSavedSettings |
+    ImGuiWindowFlags_NoFocusOnAppearing |
+    ImGuiWindowFlags_NoScrollbar |
+    ImGuiWindowFlags_NoScrollWithMouse;
+
+constexpr ImGuiTableFlags kRegimeTableFlags =
+    ImGuiTableFlags_Borders |
+    ImGuiTableFlags_RowBg |
+    ImGuiTableFlags_ScrollX |
+    ImGuiTableFlags_ScrollY |
+    ImGuiTableFlags_SizingFixedFit |
+    ImGuiTableFlags_NoHostExtendX;
+
+constexpr ImGuiTableFlags kEquipTableFlags =
+    ImGuiTableFlags_Borders |
+    ImGuiTableFlags_RowBg |
+    ImGuiTableFlags_ScrollX |
+    ImGuiTableFlags_ScrollY |
+    ImGuiTableFlags_SizingFixedFit |
+    ImGuiTableFlags_NoHostExtendX;
+
+constexpr std::array<const char*, kSquadMonthCount> kDwarfMonthKeys = {
+    "Granite", "Slate", "Felsite",
+    "Hematite", "Malachite", "Galena",
+    "Limestone", "Sandstone", "Timber",
+    "Moonstone", "Opal", "Obsidian",
+};
+
+constexpr std::array<const char*, kEquipSlotCount> kEquipSlotLabels = {
+    "武器", "盾牌", "头盔", "胸甲", "护腿",
+    "护手", "战靴", "箭袋", "背包", "水壶",
+};
+
+std::string svToStr(std::string_view sv) {
+    return std::string(sv.data(), sv.size());
+}
+
+ImU32 stressDotColor(uint8_t tier, const ThemePalette& palette) noexcept {
+    switch (tier) {
+        case 0: return palette.col_healthy;
+        case 1: return palette.col_info;
+        case 2: return palette.col_warning;
+        case 3: return palette.col_crisis;
+        default: return palette.col_info;
+    }
+}
+
+const char* dutyShortLabel(ScheduleDutyType duty) noexcept {
+    switch (duty) {
+        case ScheduleDutyType::OffDuty:      return "休整";
+        case ScheduleDutyType::Train:        return "训练";
+        case ScheduleDutyType::DefendBurrow: return "驻守";
+        case ScheduleDutyType::PatrolRoute:  return "巡逻";
+        case ScheduleDutyType::ReadyStandby: return "战备";
+        case ScheduleDutyType::CustomOther:  return "复合";
+    }
+    return "休整";
+}
+
+const char* dutyFullLabel(ScheduleDutyType duty) noexcept {
+    switch (duty) {
+        case ScheduleDutyType::OffDuty:      return "休整待命 (便装)";
+        case ScheduleDutyType::Train:        return "兵营训练 (军装)";
+        case ScheduleDutyType::DefendBurrow: return "驻守防区 (军装)";
+        case ScheduleDutyType::PatrolRoute:  return "路线巡逻 (军装)";
+        case ScheduleDutyType::ReadyStandby: return "战备执勤 (军装待命)";
+        case ScheduleDutyType::CustomOther:  return "原版复合命令";
+    }
+    return "休整待命";
+}
+
+ImVec4 dutyAccentVec(ScheduleDutyType duty, const ThemePalette& palette) noexcept {
+    switch (duty) {
+        case ScheduleDutyType::OffDuty:
+            return ImVec4(palette.text_secondary.x * 0.55f,
+                          palette.text_secondary.y * 0.55f,
+                          palette.text_secondary.z * 0.55f,
+                          1.0f);
+        case ScheduleDutyType::Train:
+            return palette.healthy;
+        case ScheduleDutyType::DefendBurrow:
+            return palette.info;
+        case ScheduleDutyType::PatrolRoute:
+            return ImVec4(0.56f, 0.44f, 0.78f, 1.0f); // 巡逻紫青
+        case ScheduleDutyType::ReadyStandby:
+            return palette.warning;
+        case ScheduleDutyType::CustomOther:
+            return palette.border_gold;
+    }
+    return palette.text_secondary;
+}
+
+ImU32 seasonBandColor(int32_t month) noexcept {
+    if (month < 3) {
+        return IM_COL32(78, 154, 87, 230);  // 春：翠绿
+    }
+    if (month < 6) {
+        return IM_COL32(212, 152, 46, 230); // 夏：炽金
+    }
+    if (month < 9) {
+        return IM_COL32(194, 102, 54, 230); // 秋：枫红琥珀
+    }
+    return IM_COL32(82, 146, 198, 230);     // 冬：霜蓝
+}
+
+const char* seasonShortName(int32_t month) noexcept {
+    if (month < 3) return "春";
+    if (month < 6) return "夏";
+    if (month < 9) return "秋";
+    return "冬";
+}
+
+std::string findBurrowName(const MilitarySnapshot& mil,
+                           int32_t burrow_id,
+                           const I18nManager& i18n,
+                           GlossaryMode mode) {
+    for (const auto& b : mil.burrows) {
+        if (b.burrow_id == burrow_id) {
+            if (!b.display_name.empty()) {
+                return svToStr(i18n.translateTerm(b.display_name, mode));
+            }
+            return "防区 #" + std::to_string(b.burrow_id);
+        }
+    }
+    return burrow_id >= 0 ? ("防区 #" + std::to_string(burrow_id)) : "未指定防区";
+}
+
+std::string findRouteName(const MilitarySnapshot& mil,
+                          int32_t route_id,
+                          const I18nManager& i18n,
+                          GlossaryMode mode) {
+    for (const auto& r : mil.patrol_routes) {
+        if (r.route_id == route_id) {
+            if (!r.display_name.empty()) {
+                return svToStr(i18n.translateTerm(r.display_name, mode));
+            }
+            return "路线 #" + std::to_string(r.route_id);
+        }
+    }
+    return route_id >= 0 ? ("路线 #" + std::to_string(route_id)) : "未指定路线";
+}
+
+std::string routineDisplayName(const MilitarySnapshot& mil,
+                               int32_t routine_idx,
+                               const I18nManager& i18n,
+                               GlossaryMode mode) {
+    if (routine_idx >= 0 && static_cast<size_t>(routine_idx) < mil.routine_names.size()) {
+        const std::string& raw = mil.routine_names[static_cast<size_t>(routine_idx)];
+        if (!raw.empty()) {
+            return svToStr(i18n.translateTerm(raw, mode));
+        }
+    }
+    return "班次 " + std::to_string(routine_idx + 1);
+}
+
+void emitFocusCoord(const WorldCoord& coord, std::vector<UiCommand>& out_commands) {
+    if (!coord.valid()) {
+        return;
+    }
+    UiCommand cmd{};
+    cmd.type = CommandType::FocusCoord;
+    cmd.target_coord = coord;
+    out_commands.push_back(std::move(cmd));
+}
+
+} // namespace
+
+void M4Military::setOpen(bool open) {
+    if (open_ == open) {
+        return;
+    }
+    if (!open) {
+        cancelBrush();
+        open_slot_menu_ = false;
+    }
+    open_ = open;
+}
+
+void M4Military::resetSessionState() noexcept {
+    cancelBrush();
+    clearOptimisticState();
+    selected_squad_id_ = -1;
+    selected_burrow_id_ = -1;
+    selected_route_id_ = -1;
+    squad_edit_routine_.clear();
+    open_slot_menu_ = false;
+    show_replenish_banner_ = false;
+    replenish_banner_text_.clear();
+    replenish_banner_expire_ = 0.0;
+}
+
+void M4Military::syncOptimisticGeneration(uint64_t generation) {
+    if (optimistic_gen_ != generation) {
+        clearOptimisticState();
+        optimistic_gen_ = generation;
+    }
+}
+
+void M4Military::clearOptimisticState() noexcept {
+    pending_cur_routine_.clear();
+    pending_month_cells_.clear();
+    pending_replenish_keys_.clear();
+}
+
+void M4Military::cancelBrush() noexcept {
+    brush_active_ = false;
+    brush_squad_id_ = -1;
+    brush_routine_idx_ = 0;
+    brush_last_month_ = -1;
+    brush_months_mask_ = 0;
+}
+
+int32_t M4Military::effectiveCurRoutine(const SquadSnapshot& sq) const noexcept {
+    if (auto it = pending_cur_routine_.find(sq.squad_id); it != pending_cur_routine_.end()) {
+        return it->second;
+    }
+    return sq.cur_routine_idx;
+}
+
+int32_t M4Military::getEditRoutine(const SquadSnapshot& sq, int32_t routine_count) const noexcept {
+    if (routine_count <= 0) {
+        return 0;
+    }
+    int32_t idx = effectiveCurRoutine(sq);
+    if (auto it = squad_edit_routine_.find(sq.squad_id); it != squad_edit_routine_.end()) {
+        idx = it->second;
+    }
+    return std::clamp(idx, 0, routine_count - 1);
+}
+
+SquadMonthCell M4Military::effectiveMonthCell(const SquadSnapshot& sq,
+                                              int32_t routine_idx,
+                                              int32_t month) const {
+    SquadMonthCell cell{};
+    if (routine_idx >= 0 &&
+        static_cast<size_t>(routine_idx) < sq.routine_months.size() &&
+        month >= 0 &&
+        static_cast<size_t>(month) < kSquadMonthCount) {
+        cell = sq.routine_months[static_cast<size_t>(routine_idx)][static_cast<size_t>(month)];
+    }
+
+    const uint64_t key = makeScheduleKey(sq.squad_id, routine_idx, month);
+    if (auto it = pending_month_cells_.find(key); it != pending_month_cells_.end()) {
+        cell.duty = it->second.duty;
+        cell.min_count = it->second.min_count;
+        cell.primary_target_id = it->second.target_id;
+        cell.wear_uniform_always = (cell.duty != ScheduleDutyType::OffDuty);
+        cell.summary.clear();
+    }
+    return cell;
+}
+
+void M4Military::emitReplenishOrder(int32_t squad_id,
+                                    int32_t unit_id,
+                                    int32_t slot_kind,
+                                    const std::string& feedback_desc,
+                                    std::vector<UiCommand>& out_commands) {
+    UiCommand cmd{};
+    cmd.type = CommandType::EnqueueMissingEquipOrders;
+    cmd.squad_id = squad_id;
+    cmd.equip_unit_id = unit_id;
+    cmd.equip_slot_kind = slot_kind;
+    out_commands.push_back(std::move(cmd));
+
+    pending_replenish_keys_.insert(makeEquipOrderKey(squad_id, unit_id, slot_kind));
+    show_replenish_banner_ = true;
+    replenish_banner_text_ = feedback_desc;
+    replenish_banner_expire_ = ImGui::GetTime() + 12.0;
+}
+
+void M4Military::renderScheduleRegimeView(float scale,
+                                          const FortressSnapshot& snapshot,
+                                          const MilitarySnapshot& mil,
+                                          const ModConfig& config,
+                                          const I18nManager& i18n,
+                                          const ThemePalette& palette,
+                                          std::vector<UiCommand>& out_commands) {
+    // 同步防区与巡逻路线默认选中项
+    auto findBurrow = [&](int32_t id) -> bool {
+        for (const auto& b : mil.burrows) {
+            if (b.burrow_id == id) return true;
+        }
+        return false;
+    };
+    auto findRoute = [&](int32_t id) -> bool {
+        for (const auto& r : mil.patrol_routes) {
+            if (r.route_id == id) return true;
+        }
+        return false;
+    };
+    if (mil.burrows.empty()) {
+        selected_burrow_id_ = -1;
+    } else if (!findBurrow(selected_burrow_id_)) {
+        selected_burrow_id_ = mil.burrows.front().burrow_id;
+    }
+    if (mil.patrol_routes.empty()) {
+        selected_route_id_ = -1;
+    } else if (!findRoute(selected_route_id_)) {
+        selected_route_id_ = mil.patrol_routes.front().route_id;
+    }
+
+    // 1) 排班画笔工具栏
+    const float avail_w = ImGui::GetContentRegionAvail().x;
+    const bool compact_bar = (avail_w < 920.0f * scale);
+    const float bar_h = compact_bar ? (64.0f * scale) : (36.0f * scale);
+
+    ImGui::PushStyleColor(ImGuiCol_ChildBg,
+                          ImVec4(palette.bg_panel.x, palette.bg_panel.y, palette.bg_panel.z, 0.90f));
+    if (ImGui::BeginChild("##M4BrushBar",
+                          ImVec2(0.0f, bar_h),
+                          ImGuiChildFlags_Borders,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(palette.border_gold, "排班画笔:");
+
+        auto brushButton = [&](const char* label,
+                               ScheduleDutyType duty,
+                               bool disabled,
+                               const char* disabled_tip) {
+            ImGui::SameLine(0.0f, 4.0f * scale);
+            const bool active = (brush_duty_ == duty);
+            const ImVec4 ac = dutyAccentVec(duty, palette);
+            ImGui::BeginDisabled(disabled);
+            if (active) {
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                                      ImVec4(ac.x * 0.44f + palette.bg_obsidian.x * 0.56f,
+                                             ac.y * 0.44f + palette.bg_obsidian.y * 0.56f,
+                                             ac.z * 0.44f + palette.bg_obsidian.z * 0.56f,
+                                             1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Border, ac);
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_obsidian);
+                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_shadow);
+            }
+            if (ImGui::Button(label)) {
+                brush_duty_ = duty;
+            }
+            ImGui::PopStyleColor(2);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                if (disabled && disabled_tip != nullptr) {
+                    ImGui::SetTooltip("%s", disabled_tip);
+                } else {
+                    ImGui::SetTooltip("%s — 选择后在下方 1..12 月格子左键单击或横向拖拽连刷", dutyFullLabel(duty));
+                }
+            }
+        };
+
+        brushButton("休整", ScheduleDutyType::OffDuty, false, nullptr);
+        brushButton("训练", ScheduleDutyType::Train, false, nullptr);
+        brushButton("驻守防区",
+                    ScheduleDutyType::DefendBurrow,
+                    mil.burrows.empty(),
+                    "当前要塞尚未划定防区（Burrow），请先在原版界面的防区工具中创建防区");
+        brushButton("路线巡逻",
+                    ScheduleDutyType::PatrolRoute,
+                    mil.patrol_routes.empty(),
+                    "当前要塞尚未划定巡逻路线（Patrol Route），请先在原版中创建路线");
+        brushButton("战备执勤", ScheduleDutyType::ReadyStandby, false, nullptr);
+
+        // 若所选画笔依赖的防区或路线已不存在，自动退回训练避免悬空
+        if (brush_duty_ == ScheduleDutyType::DefendBurrow && mil.burrows.empty()) {
+            brush_duty_ = ScheduleDutyType::Train;
+        }
+        if (brush_duty_ == ScheduleDutyType::PatrolRoute && mil.patrol_routes.empty()) {
+            brush_duty_ = ScheduleDutyType::Train;
+        }
+
+        if (!compact_bar) {
+            ImGui::SameLine(0.0f, 10.0f * scale);
+        }
+
+        // 联动目标选择（防区 / 巡逻路线）
+        if (brush_duty_ == ScheduleDutyType::DefendBurrow) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.text_secondary, "目标防区:");
+            ImGui::SameLine(0.0f, 4.0f * scale);
+            const std::string cur_b = findBurrowName(mil, selected_burrow_id_, i18n, config.glossary_mode);
+            ImGui::SetNextItemWidth(135.0f * scale);
+            if (ImGui::BeginCombo("##BurrowCombo", cur_b.c_str())) {
+                for (const auto& b : mil.burrows) {
+                    const std::string lbl = b.display_name.empty()
+                        ? ("防区 #" + std::to_string(b.burrow_id))
+                        : svToStr(i18n.translateTerm(b.display_name, config.glossary_mode));
+                    const bool sel = (b.burrow_id == selected_burrow_id_);
+                    if (ImGui::Selectable((lbl + "##B" + std::to_string(b.burrow_id)).c_str(), sel)) {
+                        selected_burrow_id_ = b.burrow_id;
+                    }
+                    if (sel) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine(0.0f, 8.0f * scale);
+        } else if (brush_duty_ == ScheduleDutyType::PatrolRoute) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.text_secondary, "巡逻路线:");
+            ImGui::SameLine(0.0f, 4.0f * scale);
+            const std::string cur_r = findRouteName(mil, selected_route_id_, i18n, config.glossary_mode);
+            ImGui::SetNextItemWidth(135.0f * scale);
+            if (ImGui::BeginCombo("##RouteCombo", cur_r.c_str())) {
+                for (const auto& r : mil.patrol_routes) {
+                    const std::string lbl = r.display_name.empty()
+                        ? ("路线 #" + std::to_string(r.route_id))
+                        : svToStr(i18n.translateTerm(r.display_name, config.glossary_mode));
+                    const bool sel = (r.route_id == selected_route_id_);
+                    if (ImGui::Selectable((lbl + "##R" + std::to_string(r.route_id)).c_str(), sel)) {
+                        selected_route_id_ = r.route_id;
+                    }
+                    if (sel) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            ImGui::SameLine(0.0f, 8.0f * scale);
+        }
+
+        // 最小在岗人数（1..10）
+        if (brush_duty_ == ScheduleDutyType::Train ||
+            brush_duty_ == ScheduleDutyType::DefendBurrow ||
+            brush_duty_ == ScheduleDutyType::PatrolRoute) {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.text_secondary, "最少在岗:");
+            ImGui::SameLine(0.0f, 4.0f * scale);
+            if (ImGui::SmallButton("-##MinCnt")) {
+                brush_min_count_ = std::max(1, brush_min_count_ - 1);
+            }
+            ImGui::SameLine(0.0f, 4.0f * scale);
+            ImGui::TextColored(palette.text_primary, "%d人", brush_min_count_);
+            ImGui::SameLine(0.0f, 4.0f * scale);
+            if (ImGui::SmallButton("+##MinCnt")) {
+                brush_min_count_ = std::min(10, brush_min_count_ + 1);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("执行训练/驻守/巡逻时至少在岗的士兵数 (1..10)");
+            }
+        }
+
+        if (!compact_bar && ImGui::GetContentRegionAvail().x > 160.0f * scale) {
+            ImGui::SameLine(0.0f, 12.0f * scale);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextDisabled("左键单击或横向拖拽涂刷 · 右键取消");
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    // 2) 12月排班涂刷网格
+    const float table_avail_w = ImGui::GetContentRegionAvail().x;
+    const float header_col_w = std::clamp(236.0f * scale, 195.0f * scale, 280.0f * scale);
+    const float month_col_w = std::max(60.0f * scale,
+                                       (table_avail_w - header_col_w - ImGui::GetStyle().ScrollbarSize - 10.0f * scale) /
+                                           static_cast<float>(kSquadMonthCount));
+
+    const int32_t cur_game_month = std::clamp(snapshot.calendar.month, 0, static_cast<int32_t>(kSquadMonthCount) - 1);
+    const bool can_brush_cur_duty =
+        (brush_duty_ != ScheduleDutyType::DefendBurrow || selected_burrow_id_ >= 0) &&
+        (brush_duty_ != ScheduleDutyType::PatrolRoute || selected_route_id_ >= 0);
+
+    // 预统计每月激活班次执勤军团数（用于底部覆盖行与防务空窗期预警）
+    std::array<int32_t, kSquadMonthCount> active_duty_per_month{};
+    for (const auto& sq : mil.squads) {
+        const int32_t rcount = static_cast<int32_t>(sq.routine_months.size());
+        if (rcount <= 0) continue;
+        const int32_t act_r = std::clamp(effectiveCurRoutine(sq), 0, rcount - 1);
+        for (int32_t m = 0; m < static_cast<int32_t>(kSquadMonthCount); ++m) {
+            const SquadMonthCell c = effectiveMonthCell(sq, act_r, m);
+            if (c.duty != ScheduleDutyType::OffDuty) {
+                ++active_duty_per_month[static_cast<size_t>(m)];
+            }
+        }
+    }
+
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(3.0f * scale, 4.0f * scale));
+    if (ImGui::BeginTable("##M4RegimeGrid", 1 + static_cast<int>(kSquadMonthCount), kRegimeTableFlags, ImVec2(0.0f, 0.0f))) {
+        ImGui::TableSetupScrollFreeze(1, 1);
+        ImGui::TableSetupColumn("本要塞军团 / 班次控制", ImGuiTableColumnFlags_WidthFixed, header_col_w);
+        for (int32_t m = 0; m < static_cast<int32_t>(kSquadMonthCount); ++m) {
+            char col_id[32];
+            std::snprintf(col_id, sizeof(col_id), "##MonthCol%d", m);
+            ImGui::TableSetupColumn(col_id, ImGuiTableColumnFlags_WidthFixed, month_col_w);
+        }
+
+        // 自定义春夏秋冬四色带列头
+        ImGui::TableNextRow(ImGuiTableRowFlags_Headers, 38.0f * scale);
+        ImGui::TableSetColumnIndex(0);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(palette.border_gold, "军团 (%zu) · 激活/编辑班次", mil.squads.size());
+
+        for (int32_t m = 0; m < static_cast<int32_t>(kSquadMonthCount); ++m) {
+            ImGui::TableSetColumnIndex(1 + m);
+            const ImVec2 cell_p0 = ImGui::GetCursorScreenPos();
+            const float cw = ImGui::GetContentRegionAvail().x;
+            const float ch = 34.0f * scale;
+            const bool is_cur_m = (m == cur_game_month);
+
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImU32 season_col = seasonBandColor(m);
+            // 顶部四季色带
+            dl->AddRectFilled(ImVec2(cell_p0.x, cell_p0.y),
+                              ImVec2(cell_p0.x + cw, cell_p0.y + 4.0f * scale),
+                              season_col,
+                              1.5f * scale,
+                              ImDrawFlags_RoundCornersTop);
+            if (is_cur_m) {
+                dl->AddRectFilled(ImVec2(cell_p0.x, cell_p0.y + 4.0f * scale),
+                                  ImVec2(cell_p0.x + cw, cell_p0.y + ch),
+                                  ImGui::ColorConvertFloat4ToU32(
+                                      ImVec4(palette.border_gold.x, palette.border_gold.y, palette.border_gold.z, 0.24f)),
+                                  2.0f * scale);
+                dl->AddRect(ImVec2(cell_p0.x, cell_p0.y),
+                            ImVec2(cell_p0.x + cw, cell_p0.y + ch),
+                            palette.col_border_gold,
+                            2.0f * scale,
+                            0,
+                            1.5f);
+            }
+
+            char top_lbl[32];
+            std::snprintf(top_lbl, sizeof(top_lbl), "%s %d月%s",
+                          seasonShortName(m), m + 1, is_cur_m ? "*" : "");
+            const std::string m_name = svToStr(i18n.translateTerm(kDwarfMonthKeys[static_cast<size_t>(m)], config.glossary_mode));
+
+            const ImVec2 t1_sz = ImGui::CalcTextSize(top_lbl);
+            dl->AddText(ImVec2(cell_p0.x + (cw - t1_sz.x) * 0.5f, cell_p0.y + 5.0f * scale),
+                        is_cur_m ? palette.col_border_gold : palette.col_text_primary,
+                        top_lbl);
+
+            dl->PushClipRect(ImVec2(cell_p0.x + 1.0f, cell_p0.y + 18.0f * scale),
+                             ImVec2(cell_p0.x + cw - 1.0f, cell_p0.y + ch),
+                             true);
+            const ImVec2 t2_sz = ImGui::CalcTextSize(m_name.c_str());
+            dl->AddText(ImVec2(cell_p0.x + std::max(2.0f, (cw - t2_sz.x) * 0.5f), cell_p0.y + 19.0f * scale),
+                        palette.col_text_secondary,
+                        m_name.c_str());
+            dl->PopClipRect();
+
+            ImGui::Dummy(ImVec2(cw, ch));
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("第 %d 月 · %s (%s)%s",
+                                  m + 1,
+                                  m_name.c_str(),
+                                  kDwarfMonthKeys[static_cast<size_t>(m)],
+                                  is_cur_m ? "\n★ 当前要塞所在月份" : "");
+            }
+        }
+
+        // 各军团排班行
+        for (const auto& sq : mil.squads) {
+            ImGui::PushID(sq.squad_id);
+            const bool is_sel_sq = (sq.squad_id == selected_squad_id_);
+            const int32_t routine_count = static_cast<int32_t>(
+                std::max(mil.routine_names.size(), sq.routine_months.size()));
+            const int32_t eff_cur_r = (routine_count > 0)
+                ? std::clamp(effectiveCurRoutine(sq), 0, routine_count - 1)
+                : 0;
+            const int32_t edit_r = getEditRoutine(sq, routine_count);
+
+            ImGui::TableNextRow(ImGuiTableRowFlags_None, 56.0f * scale);
+            if (is_sel_sq) {
+                ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1,
+                                       ImGui::ColorConvertFloat4ToU32(
+                                           ImVec4(palette.bg_active.x, palette.bg_active.y, palette.bg_active.z, 0.35f)));
+            }
+
+            // 行首：军团名 + 编制 + 激活班次切换 + 编辑班次切换
+            ImGui::TableSetColumnIndex(0);
+            const std::string sq_name = sq.display_name.empty()
+                ? ("军团 #" + std::to_string(sq.squad_id))
+                : svToStr(i18n.translateTerm(sq.display_name, config.glossary_mode));
+
+            ImGui::PushStyleColor(ImGuiCol_Text, is_sel_sq ? palette.border_gold : palette.text_primary);
+            if (ImGui::Selectable((sq_name + "##SqSelect").c_str(),
+                                  is_sel_sq,
+                                  ImGuiSelectableFlags_None,
+                                  ImVec2(header_col_w - 64.0f * scale, 18.0f * scale))) {
+                selected_squad_id_ = sq.squad_id;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SameLine(0.0f, 4.0f * scale);
+            ImGui::TextColored(palette.text_secondary, "%d/%d人", sq.filled_positions, sq.total_positions);
+
+            // 激活班次 & 编辑班次下拉
+            const float combo_w = std::max(64.0f * scale, (header_col_w - 58.0f * scale) * 0.5f);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.text_secondary, "用");
+            ImGui::SameLine(0.0f, 2.0f * scale);
+            const std::string cur_r_lbl = routineDisplayName(mil, eff_cur_r, i18n, config.glossary_mode);
+            ImGui::SetNextItemWidth(combo_w);
+            if (ImGui::BeginCombo("##CurRoutine", cur_r_lbl.c_str())) {
+                for (int32_t r = 0; r < routine_count; ++r) {
+                    const std::string rlbl = routineDisplayName(mil, r, i18n, config.glossary_mode);
+                    const bool s = (r == eff_cur_r);
+                    if (ImGui::Selectable((rlbl + "##CR" + std::to_string(r)).c_str(), s)) {
+                        if (r != eff_cur_r) {
+                            UiCommand cmd{};
+                            cmd.type = CommandType::SetSquadRoutine;
+                            cmd.squad_id = sq.squad_id;
+                            cmd.routine_idx = r;
+                            out_commands.push_back(std::move(cmd));
+                            pending_cur_routine_[sq.squad_id] = r;
+                            squad_edit_routine_[sq.squad_id] = r;
+                        }
+                    }
+                    if (s) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("当前激活执行班次 (SetSquadRoutine)");
+            }
+
+            ImGui::SameLine(0.0f, 4.0f * scale);
+            ImGui::TextColored(palette.text_secondary, "编");
+            ImGui::SameLine(0.0f, 2.0f * scale);
+            const std::string edit_r_lbl = routineDisplayName(mil, edit_r, i18n, config.glossary_mode);
+            ImGui::SetNextItemWidth(combo_w);
+            if (ImGui::BeginCombo("##EditRoutine", edit_r_lbl.c_str())) {
+                for (int32_t r = 0; r < routine_count; ++r) {
+                    const std::string rlbl = routineDisplayName(mil, r, i18n, config.glossary_mode);
+                    const bool s = (r == edit_r);
+                    if (ImGui::Selectable((rlbl + "##ER" + std::to_string(r)).c_str(), s)) {
+                        squad_edit_routine_[sq.squad_id] = r;
+                    }
+                    if (s) ImGui::SetItemDefaultFocus();
+                }
+                ImGui::EndCombo();
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("当前在右侧 12 月网格中查看与涂刷的班次");
+            }
+
+            // 1..12月单元格
+            for (int32_t m = 0; m < static_cast<int32_t>(kSquadMonthCount); ++m) {
+                ImGui::TableSetColumnIndex(1 + m);
+                ImGui::PushID(m);
+
+                const bool is_cur_m = (m == cur_game_month);
+                const bool in_brush_preview =
+                    brush_active_ &&
+                    brush_squad_id_ == sq.squad_id &&
+                    brush_routine_idx_ == edit_r &&
+                    ((brush_months_mask_ & static_cast<uint16_t>(1u << m)) != 0);
+
+                SquadMonthCell cell = effectiveMonthCell(sq, edit_r, m);
+                if (in_brush_preview) {
+                    cell.duty = brush_duty_;
+                    cell.min_count = (brush_duty_ == ScheduleDutyType::OffDuty ||
+                                      brush_duty_ == ScheduleDutyType::ReadyStandby)
+                        ? 0
+                        : brush_min_count_;
+                    cell.primary_target_id = (brush_duty_ == ScheduleDutyType::DefendBurrow)
+                        ? selected_burrow_id_
+                        : ((brush_duty_ == ScheduleDutyType::PatrolRoute) ? selected_route_id_ : -1);
+                }
+
+                const ImVec2 p0 = ImGui::GetCursorScreenPos();
+                const float cw = ImGui::GetContentRegionAvail().x;
+                const float ch = 46.0f * scale;
+
+                ImGui::InvisibleButton("##MonthCell", ImVec2(cw, ch));
+                const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+
+                // 开始或延伸横向拖拽涂刷
+                if (hovered && can_brush_cur_duty && routine_count > 0) {
+                    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                        selected_squad_id_ = sq.squad_id;
+                        brush_active_ = true;
+                        brush_squad_id_ = sq.squad_id;
+                        brush_routine_idx_ = edit_r;
+                        brush_last_month_ = m;
+                        brush_months_mask_ = static_cast<uint16_t>(1u << m);
+                    } else if (brush_active_ &&
+                               ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                               brush_squad_id_ == sq.squad_id &&
+                               brush_routine_idx_ == edit_r) {
+                        const int32_t lo = std::min(brush_last_month_, m);
+                        const int32_t hi = std::max(brush_last_month_, m);
+                        for (int32_t k = lo; k <= hi; ++k) {
+                            brush_months_mask_ |= static_cast<uint16_t>(1u << k);
+                        }
+                        brush_last_month_ = m;
+                    }
+                }
+
+                // 绘制时间块色块
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const ImVec2 p1(p0.x + cw, p0.y + ch);
+                const ImVec4 ac = dutyAccentVec(cell.duty, palette);
+                const float tint = (cell.duty == ScheduleDutyType::OffDuty) ? 0.16f : (in_brush_preview ? 0.56f : 0.40f);
+                const ImU32 fill_col = ImGui::ColorConvertFloat4ToU32(
+                    ImVec4(ac.x * tint + palette.bg_obsidian.x * (1.0f - tint),
+                           ac.y * tint + palette.bg_obsidian.y * (1.0f - tint),
+                           ac.z * tint + palette.bg_obsidian.z * (1.0f - tint),
+                           0.96f));
+                const ImU32 border_col = in_brush_preview
+                    ? IM_COL32(248, 212, 102, 255)
+                    : (hovered ? palette.col_text_primary
+                               : (is_cur_m ? palette.col_border_gold
+                                           : ImGui::ColorConvertFloat4ToU32(ImVec4(ac.x, ac.y, ac.z, 0.72f))));
+
+                const float rounding = 3.0f * scale;
+                dl->AddRectFilled(p0, p1, fill_col, rounding);
+                dl->AddRect(p0, p1, border_col, rounding, 0, in_brush_preview ? 2.0f : (is_cur_m ? 1.5f : 1.0f));
+
+                // 主标签 + 最小人数/目标缩写
+                const char* main_lbl = dutyShortLabel(cell.duty);
+                const ImVec2 msz = ImGui::CalcTextSize(main_lbl);
+                const bool has_sub = (cell.min_count > 0) ||
+                                     cell.duty == ScheduleDutyType::DefendBurrow ||
+                                     cell.duty == ScheduleDutyType::PatrolRoute;
+                const float main_y = has_sub ? (p0.y + 6.0f * scale) : (p0.y + (ch - msz.y) * 0.5f);
+                dl->AddText(ImVec2(p0.x + (cw - msz.x) * 0.5f, main_y),
+                            (cell.duty == ScheduleDutyType::OffDuty) ? palette.col_text_secondary : palette.col_text_primary,
+                            main_lbl);
+
+                if (has_sub) {
+                    char sub_buf[32];
+                    if (cell.min_count > 0) {
+                        std::snprintf(sub_buf, sizeof(sub_buf), "≥%d人", cell.min_count);
+                    } else if (cell.duty == ScheduleDutyType::DefendBurrow) {
+                        std::snprintf(sub_buf, sizeof(sub_buf), "防区");
+                    } else {
+                        std::snprintf(sub_buf, sizeof(sub_buf), "巡逻");
+                    }
+                    const ImVec2 ssz = ImGui::CalcTextSize(sub_buf);
+                    dl->AddText(ImVec2(p0.x + (cw - ssz.x) * 0.5f, p0.y + 24.0f * scale),
+                                palette.col_text_secondary,
+                                sub_buf);
+                }
+
+                if (hovered && !brush_active_) {
+                    const std::string m_tr = svToStr(
+                        i18n.translateTerm(kDwarfMonthKeys[static_cast<size_t>(m)], config.glossary_mode));
+                    ImGui::BeginTooltip();
+                    ImGui::TextColored(palette.border_gold, "%s · %d月 (%s)", sq_name.c_str(), m + 1, m_tr.c_str());
+                    ImGui::Text("编辑班次: %s%s",
+                                edit_r_lbl.c_str(),
+                                (edit_r == eff_cur_r) ? " (当前激活)" : "");
+                    ImGui::Separator();
+                    ImGui::Text("执勤类型: %s", dutyFullLabel(cell.duty));
+                    if (cell.min_count > 0) {
+                        ImGui::Text("最小在岗人数: %d 人", cell.min_count);
+                    }
+                    if (cell.duty == ScheduleDutyType::DefendBurrow) {
+                        const std::string bname = findBurrowName(mil, cell.primary_target_id, i18n, config.glossary_mode);
+                        ImGui::Text("目标防区: %s", bname.c_str());
+                    } else if (cell.duty == ScheduleDutyType::PatrolRoute) {
+                        const std::string rname = findRouteName(mil, cell.primary_target_id, i18n, config.glossary_mode);
+                        ImGui::Text("巡逻路线: %s", rname.c_str());
+                    }
+                    if (!cell.summary.empty()) {
+                        const std::string sum_tr = svToStr(i18n.translateTerm(cell.summary, config.glossary_mode));
+                        ImGui::TextColored(palette.text_secondary, "详情: %s", sum_tr.c_str());
+                    }
+                    ImGui::TextDisabled("左键点击或按住横向拖拽以当前画笔涂刷");
+                    ImGui::EndTooltip();
+                }
+
+                ImGui::PopID();
+            }
+
+            ImGui::PopID();
+        }
+
+        // 底部覆盖率与防务空窗期汇总行
+        ImGui::TableNextRow(ImGuiTableRowFlags_None, 32.0f * scale);
+        ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1,
+                               ImGui::ColorConvertFloat4ToU32(
+                                   ImVec4(palette.bg_obsidian.x, palette.bg_obsidian.y, palette.bg_obsidian.z, 0.96f)));
+        ImGui::TableSetColumnIndex(0);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(palette.border_gold, "全年防务覆盖 (激活班次)");
+
+        for (int32_t m = 0; m < static_cast<int32_t>(kSquadMonthCount); ++m) {
+            ImGui::TableSetColumnIndex(1 + m);
+            const int32_t cnt = active_duty_per_month[static_cast<size_t>(m)];
+            const bool is_gap = (cnt == 0 && !mil.squads.empty());
+            const ImVec2 p0 = ImGui::GetCursorScreenPos();
+            const float cw = ImGui::GetContentRegionAvail().x;
+            const float ch = 24.0f * scale;
+            const ImVec2 p1(p0.x + cw, p0.y + ch);
+
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImU32 bg_col = is_gap
+                ? ImGui::ColorConvertFloat4ToU32(
+                      ImVec4(palette.warning.x * 0.34f + palette.bg_obsidian.x * 0.66f,
+                             palette.warning.y * 0.34f + palette.bg_obsidian.y * 0.66f,
+                             palette.warning.z * 0.34f + palette.bg_obsidian.z * 0.66f,
+                             0.95f))
+                : ImGui::ColorConvertFloat4ToU32(
+                      ImVec4(palette.healthy.x * 0.22f + palette.bg_obsidian.x * 0.78f,
+                             palette.healthy.y * 0.22f + palette.bg_obsidian.y * 0.78f,
+                             palette.healthy.z * 0.22f + palette.bg_obsidian.z * 0.78f,
+                             0.90f));
+            dl->AddRectFilled(p0, p1, bg_col, 2.5f * scale);
+            dl->AddRect(p0, p1, is_gap ? palette.col_warning : palette.col_border_shadow, 2.5f * scale, 0, 1.0f);
+
+            char cov_buf[24];
+            if (is_gap) {
+                std::snprintf(cov_buf, sizeof(cov_buf), "空窗!");
+            } else {
+                std::snprintf(cov_buf, sizeof(cov_buf), "%d支执勤", cnt);
+            }
+            const ImVec2 csz = ImGui::CalcTextSize(cov_buf);
+            dl->AddText(ImVec2(p0.x + (cw - csz.x) * 0.5f, p0.y + (ch - csz.y) * 0.5f),
+                        is_gap ? palette.col_warning : palette.col_healthy,
+                        cov_buf);
+            ImGui::Dummy(ImVec2(cw, ch));
+            if (ImGui::IsItemHovered()) {
+                if (is_gap) {
+                    ImGui::SetTooltip("防务空窗期预警：第 %d 月所有本要塞军团在激活班次下均处于休整状态！", m + 1);
+                } else {
+                    ImGui::SetTooltip("第 %d 月共有 %d 支军团处于训练/驻守/巡逻/战备执勤状态", m + 1, cnt);
+                }
+            }
+        }
+
+        ImGui::EndTable();
+    }
+    ImGui::PopStyleVar();
+
+    // 涂刷结束提交单条 ApplySquadScheduleBrush；右键取消
+    if (brush_active_) {
+        if (ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+            cancelBrush();
+        } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            if (brush_squad_id_ >= 0 && brush_months_mask_ != 0 && can_brush_cur_duty) {
+                const int32_t min_cnt = (brush_duty_ == ScheduleDutyType::OffDuty ||
+                                         brush_duty_ == ScheduleDutyType::ReadyStandby)
+                    ? 0
+                    : std::clamp(brush_min_count_, 1, 10);
+                const int32_t target_id = (brush_duty_ == ScheduleDutyType::DefendBurrow)
+                    ? selected_burrow_id_
+                    : ((brush_duty_ == ScheduleDutyType::PatrolRoute) ? selected_route_id_ : -1);
+
+                UiCommand cmd{};
+                cmd.type = CommandType::ApplySquadScheduleBrush;
+                cmd.squad_id = brush_squad_id_;
+                cmd.routine_idx = brush_routine_idx_;
+                cmd.months_mask = brush_months_mask_;
+                cmd.schedule_duty = brush_duty_;
+                cmd.schedule_min_count = min_cnt;
+                cmd.schedule_target_id = target_id;
+                out_commands.push_back(std::move(cmd));
+
+                for (int32_t m = 0; m < static_cast<int32_t>(kSquadMonthCount); ++m) {
+                    if ((brush_months_mask_ & static_cast<uint16_t>(1u << m)) != 0) {
+                        pending_month_cells_[makeScheduleKey(brush_squad_id_, brush_routine_idx_, m)] =
+                            PendingCellOverride{brush_duty_, min_cnt, target_id};
+                    }
+                }
+            }
+            cancelBrush();
+        }
+    }
+}
+
+void M4Military::renderEquipmentGapsView(float scale,
+                                         const MilitarySnapshot& mil,
+                                         const ModConfig& config,
+                                         const I18nManager& i18n,
+                                         const ThemePalette& palette,
+                                         std::vector<UiCommand>& out_commands) {
+    // 1) 军团选择条
+    const SquadSnapshot* active_sq = nullptr;
+    for (const auto& sq : mil.squads) {
+        if (sq.squad_id == selected_squad_id_) {
+            active_sq = &sq;
+            break;
+        }
+    }
+    if (active_sq == nullptr && !mil.squads.empty()) {
+        active_sq = &mil.squads.front();
+        selected_squad_id_ = active_sq->squad_id;
+    }
+
+    ImGui::BeginGroup();
+    for (size_t i = 0; i < mil.squads.size(); ++i) {
+        const auto& sq = mil.squads[i];
+        if (i > 0) {
+            ImGui::SameLine(0.0f, 5.0f * scale);
+        }
+        const bool sel = (active_sq != nullptr && sq.squad_id == active_sq->squad_id);
+        const std::string sq_name = sq.display_name.empty()
+            ? ("军团 #" + std::to_string(sq.squad_id))
+            : svToStr(i18n.translateTerm(sq.display_name, config.glossary_mode));
+        char btn_buf[128];
+        if (sq.missing_slots > 0) {
+            std::snprintf(btn_buf, sizeof(btn_buf), "%s (%d人 · 缺%d)##SqTab%d",
+                          sq_name.c_str(), sq.filled_positions, sq.missing_slots, sq.squad_id);
+        } else {
+            std::snprintf(btn_buf, sizeof(btn_buf), "%s (%d人)##SqTab%d",
+                          sq_name.c_str(), sq.filled_positions, sq.squad_id);
+        }
+        if (sel) {
+            ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
+            ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
+        } else if (sq.missing_slots > 0) {
+            ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_panel);
+            ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_panel);
+            ImGui::PushStyleColor(ImGuiCol_Border, palette.border_shadow);
+        }
+        if (ImGui::Button(btn_buf)) {
+            selected_squad_id_ = sq.squad_id;
+            active_sq = &sq;
+        }
+        ImGui::PopStyleColor(2);
+    }
+    ImGui::EndGroup();
+
+    if (active_sq == nullptr) {
+        return;
+    }
+
+    const SquadSnapshot& sq = *active_sq;
+    const std::string active_sq_name = sq.display_name.empty()
+        ? ("军团 #" + std::to_string(sq.squad_id))
+        : svToStr(i18n.translateTerm(sq.display_name, config.glossary_mode));
+
+    // 2) 军团弹药配额卡
+    ImGui::PushStyleColor(ImGuiCol_ChildBg,
+                          ImVec4(palette.bg_panel.x, palette.bg_panel.y, palette.bg_panel.z, 0.90f));
+    if (ImGui::BeginChild("##M4AmmoCard",
+                          ImVec2(0.0f, 36.0f * scale),
+                          ImGuiChildFlags_Borders,
+                          ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        const auto& ammo = sq.ammo;
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(palette.border_gold, "军团弹药配额:");
+        ImGui::SameLine(0.0f, 8.0f * scale);
+        if (ammo.spec_count <= 0 && ammo.total_quota <= 0) {
+            ImGui::TextColored(palette.text_secondary, "未配置远程弹药配额");
+        } else {
+            const std::string ammo_sum = ammo.summary.empty()
+                ? std::string("远程弹药")
+                : svToStr(i18n.translateTerm(ammo.summary, config.glossary_mode));
+            ImGui::TextColored(palette.text_primary, "%s", ammo_sum.c_str());
+            ImGui::SameLine(0.0f, 10.0f * scale);
+            ImGui::TextColored(ammo.total_missing > 0
+                                   ? palette.crisis
+                                   : (ammo.total_assigned < ammo.total_quota || ammo.summary.find("待领现货") != std::string::npos ? palette.warning : palette.healthy),
+                               "已配 %d / 配额 %d (缺口 %d)",
+                               ammo.total_assigned,
+                               ammo.total_quota,
+                               ammo.total_missing);
+
+            if (ammo.total_missing > 0 && ammo.craftable) {
+                ImGui::SameLine(0.0f, 12.0f * scale);
+                const bool already_ordered =
+                    pending_replenish_keys_.find(makeEquipOrderKey(sq.squad_id, -1, 10)) !=
+                    pending_replenish_keys_.end();
+                ImGui::PushStyleColor(ImGuiCol_Button,
+                                      ImVec4(palette.warning.x * 0.38f + palette.bg_obsidian.x * 0.62f,
+                                             palette.warning.y * 0.38f + palette.bg_obsidian.y * 0.62f,
+                                             palette.warning.z * 0.38f + palette.bg_obsidian.z * 0.62f,
+                                             1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Border, palette.warning);
+                if (ImGui::SmallButton(already_ordered ? "已下单补造弹药" : "补造弹药")) {
+                    emitReplenishOrder(sq.squad_id,
+                                       -1,
+                                       10,
+                                       "已为「" + active_sq_name + "」提交弹药缺口补造工单",
+                                       out_commands);
+                }
+                ImGui::PopStyleColor(2);
+            }
+        }
+
+        // 右侧三色图例
+        const char* legend = "图例: [齐]=已穿戴  [待领]=已分配未拾取(可定位)  [缺]=缺货(可一键补造)";
+        const float leg_w = ImGui::CalcTextSize(legend).x;
+        const float rem = ImGui::GetContentRegionAvail().x;
+        if (rem > leg_w + 14.0f * scale) {
+            ImGui::SameLine();
+            ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - leg_w - 4.0f * scale);
+            ImGui::TextColored(palette.text_secondary, "%s", legend);
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+
+    if (sq.soldiers.empty()) {
+        ImGui::Spacing();
+        ImGui::TextColored(palette.text_secondary, "该军团当前尚未编入士兵。");
+        return;
+    }
+
+    // 3) 士兵 × 10槽位装备缺口矩阵表
+    const float table_w = ImGui::GetContentRegionAvail().x;
+    const float soldier_col_w = std::clamp(210.0f * scale, 175.0f * scale, 250.0f * scale);
+    const float action_col_w = 72.0f * scale;
+    const float slot_col_w = std::max(54.0f * scale,
+                                      (table_w - soldier_col_w - action_col_w - ImGui::GetStyle().ScrollbarSize - 12.0f * scale) /
+                                          static_cast<float>(kEquipSlotCount));
+
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4.0f * scale, 4.0f * scale));
+    if (ImGui::BeginTable("##M4EquipMatrix", 2 + static_cast<int>(kEquipSlotCount), kEquipTableFlags, ImVec2(0.0f, 0.0f))) {
+        ImGui::TableSetupScrollFreeze(1, 1);
+        ImGui::TableSetupColumn("士兵 (点击定焦)", ImGuiTableColumnFlags_WidthFixed, soldier_col_w);
+        for (size_t s = 0; s < kEquipSlotCount; ++s) {
+            ImGui::TableSetupColumn(kEquipSlotLabels[s], ImGuiTableColumnFlags_WidthFixed, slot_col_w);
+        }
+        ImGui::TableSetupColumn("整人补造", ImGuiTableColumnFlags_WidthFixed, action_col_w);
+        ImGui::TableHeadersRow();
+
+        for (size_t row_idx = 0; row_idx < sq.soldiers.size(); ++row_idx) {
+            const SoldierEquipRow& row = sq.soldiers[row_idx];
+            ImGui::PushID(row.unit_id >= 0 ? row.unit_id : static_cast<int>(row_idx + 100000));
+            ImGui::TableNextRow(ImGuiTableRowFlags_None, 42.0f * scale);
+
+            // 列 0: 士兵信息（压力色点 + 姓名可点 FocusCoord + 当前任务）
+            ImGui::TableSetColumnIndex(0);
+            const std::string s_name = row.display_name.empty()
+                ? ("空缺位 #" + std::to_string(row.position_index + 1))
+                : svToStr(i18n.translateTerm(row.display_name, config.glossary_mode));
+            const std::string s_job = svToStr(i18n.translateTerm(
+                row.current_job.empty() ? std::string_view("No Job") : std::string_view(row.current_job),
+                config.glossary_mode));
+
+            const ImVec2 name_p0 = ImGui::GetCursorScreenPos();
+            ImGui::GetWindowDrawList()->AddCircleFilled(
+                ImVec2(name_p0.x + 5.0f * scale, name_p0.y + 8.0f * scale),
+                4.0f * scale,
+                stressDotColor(row.stress_tier, palette));
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 14.0f * scale);
+
+            const bool can_focus_soldier = row.pos.valid() && !row.off_site_or_missing;
+            ImGui::PushStyleColor(ImGuiCol_Text,
+                                  row.off_site_or_missing ? palette.text_secondary : palette.text_primary);
+            if (ImGui::Selectable((s_name + "##SoldierName").c_str(),
+                                  false,
+                                  ImGuiSelectableFlags_None,
+                                  ImVec2(soldier_col_w - 22.0f * scale, 17.0f * scale))) {
+                if (can_focus_soldier) {
+                    emitFocusCoord(row.pos, out_commands);
+                }
+            }
+            ImGui::PopStyleColor();
+            if (ImGui::IsItemHovered()) {
+                ImGui::BeginTooltip();
+                ImGui::TextColored(palette.border_gold, "%s", s_name.c_str());
+                ImGui::Text("当前任务: %s", s_job.c_str());
+                if (row.off_site_or_missing) {
+                    ImGui::TextColored(palette.warning, "该士兵当前离城或失踪");
+                } else if (can_focus_soldier) {
+                    ImGui::TextColored(palette.info, "左键点击定焦视角 (%d, %d, Z:%d)",
+                                       row.pos.x, row.pos.y, row.pos.z);
+                }
+                ImGui::EndTooltip();
+            }
+
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 14.0f * scale);
+            if (row.off_site_or_missing) {
+                ImGui::TextColored(palette.warning, "[离城/失踪]");
+            } else {
+                ImGui::TextColored(palette.text_secondary, "%s", s_job.c_str());
+            }
+
+            int32_t soldier_craftable_missing = 0;
+
+            // 列 1..10: 10 个装备槽位三色矩阵
+            for (size_t s = 0; s < kEquipSlotCount; ++s) {
+                ImGui::TableSetColumnIndex(1 + static_cast<int>(s));
+                ImGui::PushID(static_cast<int>(s));
+
+                const EquipSlotDiag& slot = row.slots[s];
+                if (slot.state == EquipSlotState::Missing && slot.craftable) {
+                    soldier_craftable_missing += std::max(1, slot.missing_count);
+                }
+
+                const ImVec2 p0 = ImGui::GetCursorScreenPos();
+                const float cw = ImGui::GetContentRegionAvail().x;
+                const float ch = 32.0f * scale;
+                const ImVec2 p1(p0.x + cw, p0.y + ch);
+
+                ImGui::InvisibleButton("##SlotBtn", ImVec2(cw, ch));
+                const bool hovered = ImGui::IsItemHovered();
+                const bool left_clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+                const bool right_clicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float rounding = 3.0f * scale;
+
+                const bool ordered_optimistic =
+                    (row.unit_id >= 0) &&
+                    (pending_replenish_keys_.find(makeEquipOrderKey(sq.squad_id, row.unit_id, static_cast<int32_t>(s))) !=
+                         pending_replenish_keys_.end() ||
+                     pending_replenish_keys_.find(makeEquipOrderKey(sq.squad_id, row.unit_id, -1)) !=
+                         pending_replenish_keys_.end() ||
+                     pending_replenish_keys_.find(makeEquipOrderKey(sq.squad_id, -1, -1)) !=
+                         pending_replenish_keys_.end());
+
+                if (slot.state == EquipSlotState::Unspecified) {
+                    dl->AddRectFilled(p0,
+                                      p1,
+                                      ImGui::ColorConvertFloat4ToU32(
+                                          ImVec4(palette.bg_obsidian.x, palette.bg_obsidian.y, palette.bg_obsidian.z, 0.45f)),
+                                      rounding);
+                    dl->AddRect(p0, p1, palette.col_border_shadow, rounding, 0, 1.0f);
+                    const ImVec2 dsz = ImGui::CalcTextSize("-");
+                    dl->AddText(ImVec2(p0.x + (cw - dsz.x) * 0.5f, p0.y + (ch - dsz.y) * 0.5f),
+                                palette.col_text_secondary,
+                                "-");
+                } else {
+                    ImVec4 accent = palette.healthy;
+                    const char* badge = "齐";
+                    if (slot.state == EquipSlotState::AssignedPending) {
+                        accent = palette.warning;
+                        badge = "待领";
+                    } else if (slot.state == EquipSlotState::Missing) {
+                        accent = palette.crisis;
+                        badge = ordered_optimistic ? "已下单" : "缺";
+                    }
+
+                    const float mix = hovered ? 0.50f : 0.34f;
+                    const ImU32 fill = ImGui::ColorConvertFloat4ToU32(
+                        ImVec4(accent.x * mix + palette.bg_obsidian.x * (1.0f - mix),
+                               accent.y * mix + palette.bg_obsidian.y * (1.0f - mix),
+                               accent.z * mix + palette.bg_obsidian.z * (1.0f - mix),
+                               0.95f));
+                    const ImU32 rim = hovered ? palette.col_text_primary : ImGui::ColorConvertFloat4ToU32(accent);
+                    dl->AddRectFilled(p0, p1, fill, rounding);
+                    dl->AddRect(p0, p1, rim, rounding, 0, hovered ? 1.5f : 1.0f);
+
+                    const ImVec2 bsz = ImGui::CalcTextSize(badge);
+                    dl->AddText(ImVec2(p0.x + (cw - bsz.x) * 0.5f, p0.y + (ch - bsz.y) * 0.5f),
+                                palette.col_text_primary,
+                                badge);
+
+                    // 右上角微标：待领可定位点 / 缺口可补造点
+                    if (slot.state == EquipSlotState::AssignedPending && slot.pending_item_pos.valid()) {
+                        dl->AddCircleFilled(ImVec2(p1.x - 5.0f * scale, p0.y + 5.0f * scale),
+                                            2.5f * scale,
+                                            palette.col_info);
+                    } else if (slot.state == EquipSlotState::Missing && slot.craftable && !ordered_optimistic) {
+                        dl->AddCircleFilled(ImVec2(p1.x - 5.0f * scale, p0.y + 5.0f * scale),
+                                            2.5f * scale,
+                                            palette.col_border_gold);
+                    }
+                }
+
+                // 交互处理
+                if (left_clicked) {
+                    if (slot.state == EquipSlotState::AssignedPending && slot.pending_item_pos.valid()) {
+                        emitFocusCoord(slot.pending_item_pos, out_commands);
+                    } else if (slot.state == EquipSlotState::Missing && slot.craftable && row.unit_id >= 0) {
+                        emitReplenishOrder(
+                            sq.squad_id,
+                            row.unit_id,
+                            static_cast<int32_t>(s),
+                            "已为「" + s_name + "」提交" + kEquipSlotLabels[s] + "补造工单",
+                            out_commands);
+                    }
+                }
+                if (right_clicked && slot.state == EquipSlotState::Missing && slot.craftable && row.unit_id >= 0) {
+                    open_slot_menu_ = true;
+                    slot_menu_squad_id_ = sq.squad_id;
+                    slot_menu_unit_id_ = row.unit_id;
+                    slot_menu_slot_idx_ = static_cast<int32_t>(s);
+                    slot_menu_soldier_name_ = s_name;
+                }
+
+                if (hovered) {
+                    const std::string spec_tr = slot.spec_summary.empty()
+                        ? std::string("无特殊要求")
+                        : svToStr(i18n.translateTerm(slot.spec_summary, config.glossary_mode));
+                    const std::string item_tr = slot.item_summary.empty()
+                        ? std::string()
+                        : svToStr(i18n.translateTerm(slot.item_summary, config.glossary_mode));
+
+                    ImGui::BeginTooltip();
+                    ImGui::TextColored(palette.border_gold, "%s · %s", s_name.c_str(), kEquipSlotLabels[s]);
+                    ImGui::Separator();
+                    ImGui::Text("装备策略: %s", spec_tr.c_str());
+                    if (!item_tr.empty()) {
+                        ImGui::Text("当前详情: %s", item_tr.c_str());
+                    }
+                    if (slot.state != EquipSlotState::Unspecified) {
+                        ImGui::Text("需求 %d · 已分配 %d · 已穿戴 %d · 缺口 %d",
+                                    slot.required_count,
+                                    slot.assigned_count,
+                                    slot.worn_count,
+                                    slot.missing_count);
+                    }
+                    if (slot.state == EquipSlotState::AssignedPending && slot.pending_item_pos.valid()) {
+                        ImGui::TextColored(palette.info,
+                                           "左键点击定位待拾取装备 (%d, %d, Z:%d)",
+                                           slot.pending_item_pos.x,
+                                           slot.pending_item_pos.y,
+                                           slot.pending_item_pos.z);
+                    } else if (slot.state == EquipSlotState::Missing) {
+                        if (slot.craftable && row.unit_id >= 0) {
+                            ImGui::TextColored(palette.healthy, "左键一键补造此槽位 · 右键更多补造选项");
+                        } else if (slot.item_summary.find("在途") != std::string::npos) {
+                            ImGui::TextColored(palette.info, "对应补造工单已在途生产中，无需重复下单");
+                        } else {
+                            ImGui::TextColored(palette.text_secondary, "该规格无法自动映射为标准制造工单");
+                        }
+                    }
+                    ImGui::EndTooltip();
+                }
+
+                ImGui::PopID();
+            }
+
+            // 列 11: 整行士兵一键补造
+            ImGui::TableSetColumnIndex(1 + static_cast<int>(kEquipSlotCount));
+            const bool can_order_row = (soldier_craftable_missing > 0 && row.unit_id >= 0);
+            ImGui::BeginDisabled(!can_order_row);
+            if (ImGui::SmallButton("补造全套")) {
+                emitReplenishOrder(sq.squad_id,
+                                   row.unit_id,
+                                   -1,
+                                   "已为士兵「" + s_name + "」提交全部缺口装备补造工单",
+                                   out_commands);
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::SetTooltip(can_order_row
+                                      ? "为该士兵全部可制造缺口槽位一键下达补造工单"
+                                      : "该士兵当前无可制造装备缺口");
+            }
+
+            ImGui::PopID();
+        }
+
+        ImGui::EndTable();
+    }
+    ImGui::PopStyleVar();
+
+    // 右键槽位快捷菜单
+    if (open_slot_menu_) {
+        ImGui::OpenPopup("##M4SlotContextMenu");
+        open_slot_menu_ = false;
+    }
+    if (ImGui::BeginPopup("##M4SlotContextMenu")) {
+        const char* slot_lbl = (slot_menu_slot_idx_ >= 0 && static_cast<size_t>(slot_menu_slot_idx_) < kEquipSlotCount)
+            ? kEquipSlotLabels[static_cast<size_t>(slot_menu_slot_idx_)]
+            : "装备";
+        ImGui::TextColored(palette.border_gold, "%s · %s", slot_menu_soldier_name_.c_str(), slot_lbl);
+        ImGui::Separator();
+        if (ImGui::MenuItem("补造该士兵此槽位装备")) {
+            emitReplenishOrder(slot_menu_squad_id_,
+                               slot_menu_unit_id_,
+                               slot_menu_slot_idx_,
+                               "已为「" + slot_menu_soldier_name_ + "」提交" + slot_lbl + "补造工单",
+                               out_commands);
+        }
+        if (ImGui::MenuItem("补造该士兵全部缺口装备")) {
+            emitReplenishOrder(slot_menu_squad_id_,
+                               slot_menu_unit_id_,
+                               -1,
+                               "已为士兵「" + slot_menu_soldier_name_ + "」提交全部缺口装备补造工单",
+                               out_commands);
+        }
+        if (ImGui::MenuItem("补造整支军团全部缺口装备")) {
+            emitReplenishOrder(slot_menu_squad_id_,
+                               -1,
+                               -1,
+                               "已为「" + active_sq_name + "」提交整支军团缺口装备补造工单",
+                               out_commands);
+        }
+        ImGui::EndPopup();
+    }
+}
+
+bool M4Military::render(const ImVec2& display_size,
+                        float top_bar_h,
+                        float bottom_reserve,
+                        float scale,
+                        const FortressSnapshot& snapshot,
+                        const ModConfig& config,
+                        const I18nManager& i18n,
+                        const FontManager& fonts,
+                        const ThemePalette& palette,
+                        std::vector<UiCommand>& out_commands,
+                        ImVec2* out_win_pos,
+                        ImVec2* out_win_size,
+                        bool* out_jump_to_orders) {
+    if (!open_) {
+        return false;
+    }
+
+    if (out_jump_to_orders != nullptr) {
+        *out_jump_to_orders = false;
+    }
+
+    // 严格遵守安全边距：顶部 top_bar_h + 8*scale，底部按 bottom_reserve 避让现代底坞或原版工具栏
+    const float margin_x = std::min(14.0f * scale, std::max(0.0f, (display_size.x - 160.0f) * 0.5f));
+    const float win_x = margin_x;
+    const float win_y = top_bar_h + 8.0f * scale;
+    const float win_w = std::max(160.0f, display_size.x - win_x * 2.0f);
+    // 非接管模式保留 1px 缝隙防止 HudRect 右下边界包含判定触及原版底栏
+    const float bottom_guard = std::max(0.0f, bottom_reserve) + (snapshot.ui_takeover_active ? 0.0f : 1.0f);
+    const float win_h = std::max(80.0f, display_size.y - win_y - bottom_guard);
+
+    ImGui::SetNextWindowPos(ImVec2(win_x, win_y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(win_w, win_h), ImGuiCond_Always);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * scale, 8.0f * scale));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg,
+                          ImVec4(palette.bg_obsidian.x, palette.bg_obsidian.y, palette.bg_obsidian.z, 0.97f));
+
+    bool rendered = false;
+    if (ImGui::Begin("##ModernUiMilitary", nullptr, kMilitaryWindowFlags)) {
+        rendered = true;
+        const ImVec2 wp = ImGui::GetWindowPos();
+        const ImVec2 ws = ImGui::GetWindowSize();
+        if (out_win_pos != nullptr) {
+            *out_win_pos = wp;
+        }
+        if (out_win_size != nullptr) {
+            *out_win_size = ws;
+        }
+
+        const auto& mil_ptr = snapshot.military;
+
+        // 1) 顶部标题 + 本要塞军团态势 + 已过滤外部文明透明指示 + 关闭按钮
+        if (fonts.titleFont() != nullptr) {
+            ImGui::PushFont(fonts.titleFont());
+        }
+        ImGui::TextColored(palette.border_gold, "军团排班与装备缺口矩阵");
+        if (fonts.titleFont() != nullptr) {
+            ImGui::PopFont();
+        }
+
+        if (mil_ptr != nullptr) {
+            const MilitarySnapshot& mil = *mil_ptr;
+            syncOptimisticGeneration(mil.military_generation);
+
+            const int32_t filtered_ext =
+                std::max<int32_t>(0, mil.total_world_squads - static_cast<int32_t>(mil.squads.size()));
+
+            ImGui::SameLine(0.0f, 12.0f * scale);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.text_primary, "本要塞军团: %zu 支", mil.squads.size());
+
+            ImGui::SameLine(0.0f, 10.0f * scale);
+            ImGui::TextColored(palette.text_secondary,
+                               "(已过滤外部文明军团 %d 支 / 世界共 %d 支)",
+                               filtered_ext,
+                               mil.total_world_squads);
+        }
+
+        // 右上角关闭按钮
+        ImGui::SameLine();
+        const char* close_label = "× 关闭";
+        const float close_w = ImGui::CalcTextSize(close_label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        const float close_x = ImGui::GetWindowContentRegionMax().x - close_w;
+        if (close_x > ImGui::GetCursorPosX() + 6.0f * scale) {
+            ImGui::SetCursorPosX(close_x);
+        }
+        if (ImGui::Button(close_label)) {
+            setOpen(false);
+        }
+
+        ImGui::Separator();
+
+        if (mil_ptr == nullptr) {
+            ImGui::Spacing();
+            ImGui::TextColored(palette.text_secondary, "正在同步要塞军团排班与装备快照...");
+            drawCarvedPanelDecor(ImGui::GetWindowDrawList(),
+                                 wp,
+                                 ImVec2(wp.x + ws.x, wp.y + ws.y),
+                                 palette,
+                                 scale,
+                                 true);
+            ImGui::End();
+            ImGui::PopStyleColor();
+            ImGui::PopStyleVar();
+            return rendered;
+        }
+
+        const MilitarySnapshot& mil = *mil_ptr;
+
+        // 维护默认选中军团
+        const SquadSnapshot* sel_sq = nullptr;
+        for (const auto& sq : mil.squads) {
+            if (sq.squad_id == selected_squad_id_) {
+                sel_sq = &sq;
+                break;
+            }
+        }
+        if (sel_sq == nullptr && !mil.squads.empty()) {
+            sel_sq = &mil.squads.front();
+            selected_squad_id_ = sel_sq->squad_id;
+        }
+
+        // 汇总全军与当前军团缺口统计
+        int32_t total_equipped = 0;
+        int32_t total_pending = 0;
+        int32_t total_missing = 0;
+        int32_t total_craftable = 0;
+        for (const auto& sq : mil.squads) {
+            total_equipped += sq.equipped_slots;
+            total_pending += sq.pending_pickup_slots;
+            total_missing += sq.missing_slots;
+            total_craftable += sq.craftable_missing_items;
+        }
+
+        // 2) 子页签切换 + 装备缺口汇总 + 一键补造本军团缺口装备按钮
+        auto viewTabBtn = [&](const char* lbl, ViewMode target) {
+            const bool active = (view_mode_ == target);
+            if (active) {
+                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
+                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
+            }
+            if (ImGui::Button(lbl)) {
+                if (view_mode_ != target) {
+                    cancelBrush();
+                    view_mode_ = target;
+                }
+            }
+            if (active) {
+                ImGui::PopStyleColor(2);
+            }
+        };
+
+        viewTabBtn("12月排班涂刷矩阵 (Regime)", ViewMode::ScheduleRegime);
+        ImGui::SameLine(0.0f, 5.0f * scale);
+        viewTabBtn("士兵装备缺口矩阵 (Assign & Gaps)", ViewMode::EquipmentGaps);
+
+        ImGui::SameLine(0.0f, 12.0f * scale);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(palette.healthy, "全军齐:%d", total_equipped);
+        ImGui::SameLine(0.0f, 6.0f * scale);
+        ImGui::TextColored(palette.warning, "待领:%d", total_pending);
+        ImGui::SameLine(0.0f, 6.0f * scale);
+        ImGui::TextColored(total_missing > 0 ? palette.crisis : palette.text_secondary, "缺货:%d", total_missing);
+
+        // 醒目「一键补造本军团缺口装备」按钮
+        const int32_t sel_craftable = (sel_sq != nullptr) ? sel_sq->craftable_missing_items : 0;
+        const bool can_replenish_sq = (sel_sq != nullptr && sel_craftable > 0);
+        char cta_buf[96];
+        if (sel_sq != nullptr) {
+            std::snprintf(cta_buf, sizeof(cta_buf), "一键补造本军团缺口装备 (%d)", sel_craftable);
+        } else {
+            std::snprintf(cta_buf, sizeof(cta_buf), "一键补造本军团缺口装备 (0)");
+        }
+        const float cta_w = ImGui::CalcTextSize(cta_buf).x + ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f * scale;
+        if (ImGui::GetContentRegionAvail().x > cta_w + 10.0f * scale) {
+            ImGui::SameLine();
+            ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - cta_w);
+        }
+
+        ImGui::BeginDisabled(!can_replenish_sq);
+        if (can_replenish_sq) {
+            ImGui::PushStyleColor(ImGuiCol_Button,
+                                  ImVec4(palette.warning.x * 0.45f + palette.bg_obsidian.x * 0.55f,
+                                         palette.warning.y * 0.45f + palette.bg_obsidian.y * 0.55f,
+                                         palette.warning.z * 0.45f + palette.bg_obsidian.z * 0.55f,
+                                         1.0f));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                                  ImVec4(palette.warning.x * 0.62f + palette.bg_obsidian.x * 0.38f,
+                                         palette.warning.y * 0.62f + palette.bg_obsidian.y * 0.38f,
+                                         palette.warning.z * 0.62f + palette.bg_obsidian.z * 0.38f,
+                                         1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
+        }
+        if (ImGui::Button(cta_buf, ImVec2(cta_w, 0.0f)) && sel_sq != nullptr) {
+            const std::string sq_tr = sel_sq->display_name.empty()
+                ? ("军团 #" + std::to_string(sel_sq->squad_id))
+                : svToStr(i18n.translateTerm(sel_sq->display_name, config.glossary_mode));
+            emitReplenishOrder(sel_sq->squad_id,
+                               -1,
+                               -1,
+                               "已为「" + sq_tr + "」提交缺口装备补造工单（自动扣减在途同款工单防重复）",
+                               out_commands);
+        }
+        if (can_replenish_sq) {
+            ImGui::PopStyleColor(3);
+        }
+        ImGui::EndDisabled();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+            if (can_replenish_sq) {
+                ImGui::SetTooltip("为当前选中军团的全部可制造装备与弹药缺口生成原版制造工单\n全军可补造缺口总计: %d 件",
+                                  total_craftable);
+            } else {
+                ImGui::SetTooltip("当前选中军团暂无可自动补造的缺口装备（全军可补造: %d 件）", total_craftable);
+            }
+        }
+
+        // 3) 补造提交即时反馈条（支持一键切往 M3 工单面板查看）
+        if (show_replenish_banner_) {
+            if (ImGui::GetTime() > replenish_banner_expire_) {
+                show_replenish_banner_ = false;
+            } else {
+                ImGui::PushStyleColor(ImGuiCol_ChildBg,
+                                      ImVec4(palette.healthy.x * 0.20f + palette.bg_obsidian.x * 0.80f,
+                                             palette.healthy.y * 0.20f + palette.bg_obsidian.y * 0.80f,
+                                             palette.healthy.z * 0.20f + palette.bg_obsidian.z * 0.80f,
+                                             0.96f));
+                ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
+                if (ImGui::BeginChild("##M4ReplenishBanner",
+                                      ImVec2(0.0f, 30.0f * scale),
+                                      ImGuiChildFlags_Borders,
+                                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::TextColored(palette.healthy, "✓ %s", replenish_banner_text_.c_str());
+                    ImGui::SameLine(0.0f, 10.0f * scale);
+                    if (ImGui::SmallButton("前往工单面板查看 →")) {
+                        if (out_jump_to_orders != nullptr) {
+                            *out_jump_to_orders = true;
+                        }
+                    }
+                    ImGui::SameLine(0.0f, 6.0f * scale);
+                    if (ImGui::SmallButton("×##CloseBanner")) {
+                        show_replenish_banner_ = false;
+                    }
+                }
+                ImGui::EndChild();
+                ImGui::PopStyleColor(2);
+            }
+        }
+
+        // 4) 空军团兜底提示或主视图渲染
+        if (mil.squads.empty()) {
+            ImGui::Spacing();
+            const int32_t filtered_ext = std::max<int32_t>(0, mil.total_world_squads);
+            ImGui::TextColored(palette.text_secondary,
+                               "当前要塞尚未组建本方军团（已过滤外部文明军团 %d 支）。",
+                               filtered_ext);
+            ImGui::TextColored(palette.text_secondary,
+                               "请先在原版军事界面创建小队后返回本面板进行 12 月排班涂刷与装备查缺补漏。");
+        } else if (view_mode_ == ViewMode::ScheduleRegime) {
+            renderScheduleRegimeView(scale, snapshot, mil, config, i18n, palette, out_commands);
+        } else {
+            renderEquipmentGapsView(scale, mil, config, i18n, palette, out_commands);
+        }
+
+        drawCarvedPanelDecor(ImGui::GetWindowDrawList(),
+                             wp,
+                             ImVec2(wp.x + ws.x, wp.y + ws.y),
+                             palette,
+                             scale,
+                             true);
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    return rendered;
+}
+
+} // namespace modern_ui

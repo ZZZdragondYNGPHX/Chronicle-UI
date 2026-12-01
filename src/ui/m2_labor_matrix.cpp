@@ -1,0 +1,1967 @@
+#include "m2_labor_matrix.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace modern_ui {
+
+namespace {
+
+constexpr ImGuiWindowFlags kMatrixWindowFlags =
+    ImGuiWindowFlags_NoDecoration |
+    ImGuiWindowFlags_NoMove |
+    ImGuiWindowFlags_NoSavedSettings |
+    ImGuiWindowFlags_NoFocusOnAppearing |
+    ImGuiWindowFlags_NoScrollbar |
+    ImGuiWindowFlags_NoScrollWithMouse;
+
+constexpr ImGuiTableFlags kMatrixTableFlags =
+    ImGuiTableFlags_Borders |
+    ImGuiTableFlags_RowBg |
+    ImGuiTableFlags_ScrollX |
+    ImGuiTableFlags_ScrollY |
+    ImGuiTableFlags_SizingFixedFit |
+    ImGuiTableFlags_NoHostExtendX;
+
+inline char asciiLower(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+bool containsCaseInsensitive(std::string_view haystack, std::string_view needle) noexcept {
+    if (needle.empty()) {
+        return true;
+    }
+    if (haystack.size() < needle.size()) {
+        return false;
+    }
+    const size_t limit = haystack.size() - needle.size();
+    for (size_t i = 0; i <= limit; ++i) {
+        size_t j = 0;
+        while (j < needle.size() && asciiLower(haystack[i + j]) == asciiLower(needle[j])) {
+            ++j;
+        }
+        if (j == needle.size()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string svToStr(std::string_view sv) {
+    return std::string(sv.data(), sv.size());
+}
+
+ImU32 stressColorU32(uint8_t tier, const ThemePalette& palette) noexcept {
+    switch (tier) {
+        case 0: return palette.col_healthy;
+        case 1: return palette.col_info;
+        case 2: return palette.col_warning;
+        case 3: return palette.col_crisis;
+        default: return palette.col_info;
+    }
+}
+
+const char* stressLabel(uint8_t tier) noexcept {
+    switch (tier) {
+        case 0: return "愉悦振奋";
+        case 1: return "情绪平稳";
+        case 2: return "高压紧绷";
+        case 3: return "濒临崩溃";
+        default: return "情绪平稳";
+    }
+}
+
+const char* workDetailModeShort(WorkDetailMode mode) noexcept {
+    switch (mode) {
+        case WorkDetailMode::Everybody:    return "全员";
+        case WorkDetailMode::Nobody:       return "禁用";
+        case WorkDetailMode::OnlySelected: return "仅选";
+    }
+    return "仅选";
+}
+
+ImVec4 workDetailModeColor(WorkDetailMode mode, const ThemePalette& palette) noexcept {
+    switch (mode) {
+        case WorkDetailMode::Everybody:    return palette.healthy;
+        case WorkDetailMode::Nobody:       return palette.text_secondary;
+        case WorkDetailMode::OnlySelected: return palette.border_gold;
+    }
+    return palette.border_gold;
+}
+
+WorkDetailMode nextWorkDetailMode(WorkDetailMode cur, bool cannot_be_everybody) noexcept {
+    switch (cur) {
+        case WorkDetailMode::OnlySelected:
+            return cannot_be_everybody ? WorkDetailMode::Nobody : WorkDetailMode::Everybody;
+        case WorkDetailMode::Everybody:
+            return WorkDetailMode::Nobody;
+        case WorkDetailMode::Nobody:
+            return WorkDetailMode::OnlySelected;
+    }
+    return WorkDetailMode::OnlySelected;
+}
+
+int32_t maxSkillForWorkDetail(const CitizenLaborRow& row, const WorkDetailSnapshot& wd) noexcept {
+    int32_t best = -1;
+    for (size_t l = 0; l < kUnitLaborCount; ++l) {
+        if (wd.allowed_labors[l]) {
+            const int32_t r = static_cast<int32_t>(row.labor_skill_ratings[l]);
+            if (r > best) {
+                best = r;
+            }
+        }
+    }
+    return best;
+}
+
+std::string translateWorkDetailLabel(const WorkDetailSnapshot& wd,
+                                     const I18nManager& i18n,
+                                     GlossaryMode mode) {
+    if (wd.is_modern_ui_managed) {
+        constexpr std::string_view kPrefix = "modern-ui:";
+        std::string_view sv(wd.display_name);
+        if (sv.starts_with(kPrefix)) {
+            std::string_view inner = sv.substr(kPrefix.size());
+            if (mode == GlossaryMode::GlossaryLookup) {
+                return std::string("细·") + svToStr(i18n.translateTerm(inner, mode));
+            }
+            return std::string("细·") + svToStr(inner);
+        }
+    }
+    return svToStr(i18n.translateTerm(wd.display_name, mode));
+}
+
+std::string translateLaborLabel(const LaborDefInfo& labor,
+                                const I18nManager& i18n,
+                                GlossaryMode mode) {
+    if (mode == GlossaryMode::Original) {
+        return !labor.caption.empty() ? labor.caption : labor.key;
+    }
+    if (!labor.caption.empty()) {
+        std::string_view t = i18n.translateTerm(labor.caption, mode);
+        if (t != labor.caption) {
+            return svToStr(t);
+        }
+    }
+    if (!labor.key.empty()) {
+        std::string_view t = i18n.translateTerm(labor.key, mode);
+        if (t != labor.key) {
+            return svToStr(t);
+        }
+    }
+    return !labor.caption.empty() ? labor.caption : labor.key;
+}
+
+const char* laborToolTag(int32_t labor_id) noexcept {
+    switch (labor_id) {
+        case 0:  return "镐"; // MINE
+        case 10: return "斧"; // CUTWOOD
+        case 44: return "弩"; // HUNT
+        default: return nullptr;
+    }
+}
+
+const char* laborToolDesc(int32_t labor_id) noexcept {
+    switch (labor_id) {
+        case 0:  return "需要装备矿镐 (Pick)";
+        case 10: return "需要装备伐木斧 (Battle Axe)";
+        case 44: return "需要装备猎弩与箭矢 (Crossbow)";
+        default: return "需要专用工具";
+    }
+}
+
+bool isMedicalOccupationLocked(uint8_t mask, int32_t labor_id) noexcept {
+    if (labor_id == 18) return (mask & 0x1u) != 0;
+    if (labor_id == 19) return (mask & 0x2u) != 0;
+    if (labor_id == 20) return (mask & 0x4u) != 0;
+    return false;
+}
+
+// 技能等级热力图配色：未习得(-1) / 初涉(0..2) / 熟练(3..7) / 大师(8..14) / 传奇(15+)
+struct HeatmapStyle {
+    ImU32 fill = 0;
+    ImU32 border = 0;
+    ImU32 text = 0;
+    float border_thickness = 1.0f;
+};
+
+HeatmapStyle computeHeatmapStyle(int32_t rating,
+                                 bool active,
+                                 bool muted,
+                                 const ThemePalette& palette) noexcept {
+    HeatmapStyle st{};
+    const float boost = active ? 1.0f : 0.62f;
+    const float alpha = muted ? 0.38f : (active ? 0.90f : 0.52f);
+
+    if (rating < 0) {
+        st.fill = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(palette.bg_obsidian.x * (active ? 1.25f : 0.95f),
+                   palette.bg_obsidian.y * (active ? 1.20f : 0.95f),
+                   palette.bg_obsidian.z * (active ? 1.15f : 0.95f),
+                   active ? 0.85f : 0.35f));
+        st.border = active ? palette.col_border_gold : palette.col_border_shadow;
+        st.text = palette.col_text_secondary;
+    } else if (rating <= 2) {
+        // 初涉/学徒：柔和橄榄古铜
+        st.fill = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(0.28f * boost, 0.27f * boost, 0.17f * boost, alpha));
+        st.border = active ? palette.col_border_gold : IM_COL32(105, 98, 62, 140);
+        st.text = active ? palette.col_text_primary : palette.col_text_secondary;
+    } else if (rating <= 7) {
+        // 熟练：暖琥珀青铜
+        st.fill = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(0.20f * boost, 0.37f * boost, 0.33f * boost, alpha));
+        st.border = active ? palette.col_border_gold : IM_COL32(76, 134, 118, 165);
+        st.text = palette.col_text_primary;
+    } else if (rating <= 14) {
+        // 大师：锻打琥珀金
+        st.fill = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(0.55f * boost, 0.40f * boost, 0.14f * boost, alpha));
+        st.border = active ? IM_COL32(232, 184, 88, 240) : IM_COL32(184, 137, 66, 190);
+        st.text = IM_COL32(252, 240, 206, 255);
+    } else {
+        // 传奇 (15+)：鎏金填充 + 翠玉/亮金描边
+        st.fill = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(0.66f * boost, 0.50f * boost, 0.15f * boost, std::min(0.96f, alpha + 0.08f)));
+        st.border = active ? IM_COL32(98, 218, 128, 250) : IM_COL32(240, 200, 82, 220);
+        st.text = IM_COL32(255, 249, 224, 255);
+        st.border_thickness = 1.6f;
+    }
+
+    if (muted) {
+        st.border = palette.col_border_shadow;
+        st.text = palette.col_text_secondary;
+    }
+    return st;
+}
+
+// 矢量对勾（完全不依赖字体字形覆盖，在所有字体/回退字体下均锐利清晰）
+void drawVectorCheckmark(ImDrawList* dl, ImVec2 center, float size, ImU32 color, float thickness) {
+    const ImVec2 p0(center.x - size * 0.44f, center.y + size * 0.02f);
+    const ImVec2 p1(center.x - size * 0.12f, center.y + size * 0.36f);
+    const ImVec2 p2(center.x + size * 0.46f, center.y - size * 0.34f);
+    dl->AddLine(p0, p1, color, thickness);
+    dl->AddLine(p1, p2, color, thickness);
+}
+
+void drawCompactBadge(ImDrawList* dl,
+                      ImVec2& cursor,
+                      const char* text,
+                      ImU32 accent_col,
+                      const ThemePalette& palette,
+                      float scale) {
+    const ImVec2 txt_sz = ImGui::CalcTextSize(text);
+    const ImVec2 pad(3.0f * scale, 1.0f * scale);
+    const ImVec2 max_p(cursor.x + txt_sz.x + pad.x * 2.0f, cursor.y + txt_sz.y + pad.y * 2.0f);
+    const ImVec4 af = ImGui::ColorConvertU32ToFloat4(accent_col);
+    const ImU32 fill = ImGui::ColorConvertFloat4ToU32(
+        ImVec4(af.x * 0.32f + palette.bg_obsidian.x * 0.68f,
+               af.y * 0.32f + palette.bg_obsidian.y * 0.68f,
+               af.z * 0.32f + palette.bg_obsidian.z * 0.68f,
+               0.95f));
+    dl->AddRectFilled(cursor, max_p, fill, 2.5f * scale);
+    dl->AddRect(cursor, max_p, accent_col, 2.5f * scale, 0, 1.0f);
+    dl->AddText(ImVec2(cursor.x + pad.x, cursor.y + pad.y), palette.col_text_primary, text);
+    cursor.x = max_p.x + 3.0f * scale;
+}
+
+bool matchExpertCategory(std::string_view cat_key, int tab_idx) noexcept {
+    switch (tab_idx) {
+        case 0: return true; // 全部
+        case 1: return cat_key == "Mining" || cat_key == "Stoneworking";
+        case 2: return cat_key == "Woodworking";
+        case 3: return cat_key == "Farming" || cat_key == "Fishing" || cat_key == "Hunting";
+        case 4: return cat_key == "Healthcare";
+        case 5: return cat_key == "Metalsmithing";
+        case 6: return cat_key == "Crafts" || cat_key == "Jewelry";
+        case 7: return cat_key == "Engineering";
+        case 8: return cat_key == "Hauling" || cat_key == "Other" || cat_key == "None" || cat_key.empty();
+        default: return true;
+    }
+}
+
+void emitFocusCoordCmd(const WorldCoord& coord, std::vector<UiCommand>& out_commands) {
+    if (!coord.valid()) {
+        return;
+    }
+    UiCommand cmd{};
+    cmd.type = CommandType::FocusCoord;
+    cmd.target_coord = coord;
+    out_commands.push_back(std::move(cmd));
+}
+
+} // namespace
+
+void M2LaborMatrix::setOpen(bool open) {
+    if (open_ == open) {
+        return;
+    }
+    if (!open && brush_active_) {
+        cancelBrush();
+    }
+    open_ = open;
+    if (!open_) {
+        open_col_menu_ = false;
+    }
+}
+
+void M2LaborMatrix::resetSessionState() noexcept {
+    cancelBrush();
+    clearOptimisticState();
+}
+
+void M2LaborMatrix::syncOptimisticGeneration(uint64_t generation) {
+    if (optimistic_gen_ != generation) {
+        clearOptimisticState();
+        optimistic_gen_ = generation;
+    }
+}
+
+void M2LaborMatrix::clearOptimisticState() noexcept {
+    pending_wd_members_.clear();
+    pending_expert_labors_.clear();
+    pending_wd_modes_.clear();
+    pending_only_assigned_.clear();
+    has_pending_children_chores_ = false;
+}
+
+bool M2LaborMatrix::effectiveWorkDetailMember(const WorkDetailSnapshot& wd, int32_t unit_id) const noexcept {
+    const uint64_t key = makeCellKey(wd.index, unit_id);
+    if (brush_active_ && !brush_is_expert_ && brush_visited_.find(key) != brush_visited_.end()) {
+        return brush_target_val_;
+    }
+    if (auto it = pending_wd_members_.find(key); it != pending_wd_members_.end()) {
+        return it->second;
+    }
+    return std::binary_search(wd.assigned_unit_ids.begin(), wd.assigned_unit_ids.end(), unit_id);
+}
+
+WorkDetailMode M2LaborMatrix::effectiveWorkDetailMode(const WorkDetailSnapshot& wd) const noexcept {
+    if (auto it = pending_wd_modes_.find(wd.index); it != pending_wd_modes_.end()) {
+        return it->second;
+    }
+    return wd.mode;
+}
+
+bool M2LaborMatrix::effectiveExpertLabor(const CitizenLaborRow& row, int32_t labor_id) const noexcept {
+    if (labor_id < 0 || static_cast<size_t>(labor_id) >= kUnitLaborCount) {
+        return false;
+    }
+    const uint64_t key = makeCellKey(labor_id, row.unit_id);
+    if (brush_active_ && brush_is_expert_ && brush_visited_.find(key) != brush_visited_.end()) {
+        return brush_target_val_;
+    }
+    if (auto it = pending_expert_labors_.find(key); it != pending_expert_labors_.end()) {
+        return it->second;
+    }
+    return row.active_labors[static_cast<size_t>(labor_id)];
+}
+
+bool M2LaborMatrix::effectiveOnlyAssigned(const CitizenLaborRow& row) const noexcept {
+    if (auto it = pending_only_assigned_.find(row.unit_id); it != pending_only_assigned_.end()) {
+        return it->second;
+    }
+    return row.only_do_assigned_jobs;
+}
+
+bool M2LaborMatrix::effectiveChildrenDoChores(const LaborMatrixSnapshot& labor) const noexcept {
+    if (has_pending_children_chores_) {
+        return pending_children_chores_;
+    }
+    return labor.children_do_chores;
+}
+
+void M2LaborMatrix::beginBrush(bool is_expert, bool target_val, uint64_t generation) {
+    brush_active_ = true;
+    brush_is_expert_ = is_expert;
+    brush_target_val_ = target_val;
+    brush_generation_ = generation;
+    brush_visited_.clear();
+    brush_touched_.clear();
+    brush_wd_raw_names_.clear();
+}
+
+void M2LaborMatrix::applyBrushCell(int32_t col_id,
+                                   const std::string& wd_raw_name,
+                                   int32_t unit_id,
+                                   uint64_t generation) {
+    const uint64_t key = makeCellKey(col_id, unit_id);
+    if (!brush_visited_.insert(key).second) {
+        return;
+    }
+    syncOptimisticGeneration(generation);
+    brush_touched_[col_id].push_back(unit_id);
+    if (brush_is_expert_) {
+        pending_expert_labors_[key] = brush_target_val_;
+    } else {
+        brush_wd_raw_names_[col_id] = wd_raw_name;
+        pending_wd_members_[key] = brush_target_val_;
+    }
+}
+
+void M2LaborMatrix::commitBrush(std::vector<UiCommand>& out_commands, uint64_t current_generation) {
+    if (!brush_active_) {
+        return;
+    }
+    const uint64_t commit_gen = (current_generation != 0) ? current_generation : brush_generation_;
+    syncOptimisticGeneration(commit_gen);
+    for (auto& [col_id, unit_ids] : brush_touched_) {
+        if (unit_ids.empty()) {
+            continue;
+        }
+        for (int32_t uid : unit_ids) {
+            const uint64_t key = makeCellKey(col_id, uid);
+            if (brush_is_expert_) {
+                pending_expert_labors_[key] = brush_target_val_;
+            } else {
+                pending_wd_members_[key] = brush_target_val_;
+            }
+        }
+        UiCommand cmd{};
+        cmd.bool_arg = brush_target_val_;
+        cmd.unit_ids = std::move(unit_ids);
+        if (brush_is_expert_) {
+            cmd.type = CommandType::SetExpertLabor;
+            cmd.labor_id = col_id;
+        } else {
+            cmd.type = CommandType::SetWorkDetailMembership;
+            cmd.work_detail_index = col_id;
+            if (auto it = brush_wd_raw_names_.find(col_id); it != brush_wd_raw_names_.end()) {
+                cmd.work_detail_raw_name = it->second;
+            }
+        }
+        out_commands.push_back(std::move(cmd));
+    }
+    brush_active_ = false;
+    brush_visited_.clear();
+    brush_touched_.clear();
+    brush_wd_raw_names_.clear();
+}
+
+void M2LaborMatrix::cancelBrush() noexcept {
+    if (brush_is_expert_) {
+        for (uint64_t key : brush_visited_) {
+            pending_expert_labors_.erase(key);
+        }
+    } else {
+        for (uint64_t key : brush_visited_) {
+            pending_wd_members_.erase(key);
+        }
+    }
+    brush_active_ = false;
+    brush_visited_.clear();
+    brush_touched_.clear();
+    brush_wd_raw_names_.clear();
+}
+
+void M2LaborMatrix::emitBatchTopKWorkDetail(const LaborMatrixSnapshot& labor,
+                                            const WorkDetailSnapshot& wd,
+                                            const std::vector<size_t>& candidate_indices,
+                                            size_t top_k,
+                                            std::vector<UiCommand>& out_commands) {
+    syncOptimisticGeneration(labor.labor_generation);
+
+    std::vector<size_t> ranked = candidate_indices;
+    std::sort(ranked.begin(), ranked.end(), [&](size_t a, size_t b) {
+        const auto& ca = labor.citizens[a];
+        const auto& cb = labor.citizens[b];
+        const int32_t ra = maxSkillForWorkDetail(ca, wd);
+        const int32_t rb = maxSkillForWorkDetail(cb, wd);
+        if (ra != rb) {
+            return ra > rb;
+        }
+        if (ca.display_name != cb.display_name) {
+            return ca.display_name < cb.display_name;
+        }
+        return ca.unit_id < cb.unit_id;
+    });
+
+    const size_t pick_n = std::min(top_k, ranked.size());
+    std::vector<int32_t> top_ids;
+    top_ids.reserve(pick_n);
+    std::unordered_set<int32_t> top_set;
+    top_set.reserve(pick_n * 2 + 1);
+    for (size_t i = 0; i < pick_n; ++i) {
+        const int32_t uid = labor.citizens[ranked[i]].unit_id;
+        top_ids.push_back(uid);
+        top_set.insert(uid);
+    }
+
+    // 1. 若当前组模式不是 OnlySelected，先切回 OnlySelected
+    if (effectiveWorkDetailMode(wd) != WorkDetailMode::OnlySelected) {
+        UiCommand mode_cmd{};
+        mode_cmd.type = CommandType::SetWorkDetailMode;
+        mode_cmd.work_detail_index = wd.index;
+        mode_cmd.work_detail_raw_name = wd.raw_name;
+        mode_cmd.work_detail_mode = WorkDetailMode::OnlySelected;
+        out_commands.push_back(std::move(mode_cmd));
+        pending_wd_modes_[wd.index] = WorkDetailMode::OnlySelected;
+    }
+
+    // 2. 启用前 K 名高技能市民
+    if (!top_ids.empty()) {
+        UiCommand add_cmd{};
+        add_cmd.type = CommandType::SetWorkDetailMembership;
+        add_cmd.bool_arg = true;
+        add_cmd.work_detail_index = wd.index;
+        add_cmd.work_detail_raw_name = wd.raw_name;
+        add_cmd.unit_ids = top_ids;
+        out_commands.push_back(std::move(add_cmd));
+        for (int32_t uid : top_ids) {
+            pending_wd_members_[makeCellKey(wd.index, uid)] = true;
+        }
+    }
+
+    // 3. 移除当前已指派但不在前 K 名的市民
+    std::vector<int32_t> remove_ids;
+    std::unordered_set<int32_t> seen_remove;
+    for (int32_t uid : wd.assigned_unit_ids) {
+        if (top_set.find(uid) == top_set.end() && seen_remove.insert(uid).second) {
+            remove_ids.push_back(uid);
+        }
+    }
+    for (const auto& c : labor.citizens) {
+        if (top_set.find(c.unit_id) == top_set.end() &&
+            effectiveWorkDetailMember(wd, c.unit_id) &&
+            seen_remove.insert(c.unit_id).second) {
+            remove_ids.push_back(c.unit_id);
+        }
+    }
+    if (!remove_ids.empty()) {
+        UiCommand rem_cmd{};
+        rem_cmd.type = CommandType::SetWorkDetailMembership;
+        rem_cmd.bool_arg = false;
+        rem_cmd.work_detail_index = wd.index;
+        rem_cmd.work_detail_raw_name = wd.raw_name;
+        rem_cmd.unit_ids = remove_ids;
+        out_commands.push_back(std::move(rem_cmd));
+        for (int32_t uid : remove_ids) {
+            pending_wd_members_[makeCellKey(wd.index, uid)] = false;
+        }
+    }
+}
+
+void M2LaborMatrix::emitBatchTopKExpertLabor(const LaborMatrixSnapshot& labor,
+                                             int32_t labor_id,
+                                             const std::vector<size_t>& candidate_indices,
+                                             size_t top_k,
+                                             std::vector<UiCommand>& out_commands) {
+    if (labor_id < 0 || static_cast<size_t>(labor_id) >= kUnitLaborCount) {
+        return;
+    }
+    syncOptimisticGeneration(labor.labor_generation);
+
+    std::vector<size_t> ranked;
+    ranked.reserve(candidate_indices.size());
+    for (size_t idx : candidate_indices) {
+        const auto& c = labor.citizens[idx];
+        if (isMedicalOccupationLocked(c.medical_occupation_locks, labor_id)) {
+            continue;
+        }
+        ranked.push_back(idx);
+    }
+
+    std::sort(ranked.begin(), ranked.end(), [&](size_t a, size_t b) {
+        const auto& ca = labor.citizens[a];
+        const auto& cb = labor.citizens[b];
+        const int32_t ra = static_cast<int32_t>(ca.labor_skill_ratings[static_cast<size_t>(labor_id)]);
+        const int32_t rb = static_cast<int32_t>(cb.labor_skill_ratings[static_cast<size_t>(labor_id)]);
+        if (ra != rb) {
+            return ra > rb;
+        }
+        if (ca.display_name != cb.display_name) {
+            return ca.display_name < cb.display_name;
+        }
+        return ca.unit_id < cb.unit_id;
+    });
+
+    const size_t pick_n = std::min(top_k, ranked.size());
+    std::vector<int32_t> top_ids;
+    top_ids.reserve(pick_n);
+    std::unordered_set<int32_t> top_set;
+    top_set.reserve(pick_n * 2 + 1);
+    for (size_t i = 0; i < pick_n; ++i) {
+        const int32_t uid = labor.citizens[ranked[i]].unit_id;
+        top_ids.push_back(uid);
+        top_set.insert(uid);
+    }
+
+    if (!top_ids.empty()) {
+        UiCommand add_cmd{};
+        add_cmd.type = CommandType::SetExpertLabor;
+        add_cmd.bool_arg = true;
+        add_cmd.labor_id = labor_id;
+        add_cmd.unit_ids = top_ids;
+        out_commands.push_back(std::move(add_cmd));
+        for (int32_t uid : top_ids) {
+            pending_expert_labors_[makeCellKey(labor_id, uid)] = true;
+        }
+    }
+
+    std::vector<int32_t> remove_ids;
+    for (const auto& c : labor.citizens) {
+        if (isMedicalOccupationLocked(c.medical_occupation_locks, labor_id)) {
+            continue;
+        }
+        if (top_set.find(c.unit_id) == top_set.end() && effectiveExpertLabor(c, labor_id)) {
+            remove_ids.push_back(c.unit_id);
+        }
+    }
+    if (!remove_ids.empty()) {
+        UiCommand rem_cmd{};
+        rem_cmd.type = CommandType::SetExpertLabor;
+        rem_cmd.bool_arg = false;
+        rem_cmd.labor_id = labor_id;
+        rem_cmd.unit_ids = remove_ids;
+        out_commands.push_back(std::move(rem_cmd));
+        for (int32_t uid : remove_ids) {
+            pending_expert_labors_[makeCellKey(labor_id, uid)] = false;
+        }
+    }
+}
+
+void M2LaborMatrix::emitBatchSetWorkDetail(const WorkDetailSnapshot& wd,
+                                           const LaborMatrixSnapshot& labor,
+                                           const std::vector<size_t>& target_indices,
+                                           bool enable,
+                                           std::vector<UiCommand>& out_commands) {
+    if (target_indices.empty()) {
+        return;
+    }
+    syncOptimisticGeneration(labor.labor_generation);
+
+    std::vector<int32_t> ids;
+    ids.reserve(target_indices.size());
+    for (size_t idx : target_indices) {
+        const int32_t uid = labor.citizens[idx].unit_id;
+        ids.push_back(uid);
+        pending_wd_members_[makeCellKey(wd.index, uid)] = enable;
+    }
+
+    UiCommand cmd{};
+    cmd.type = CommandType::SetWorkDetailMembership;
+    cmd.bool_arg = enable;
+    cmd.work_detail_index = wd.index;
+    cmd.work_detail_raw_name = wd.raw_name;
+    cmd.unit_ids = std::move(ids);
+    out_commands.push_back(std::move(cmd));
+}
+
+void M2LaborMatrix::emitBatchSetExpertLabor(int32_t labor_id,
+                                            const LaborMatrixSnapshot& labor,
+                                            const std::vector<size_t>& target_indices,
+                                            bool enable,
+                                            std::vector<UiCommand>& out_commands) {
+    if (target_indices.empty() || labor_id < 0 || static_cast<size_t>(labor_id) >= kUnitLaborCount) {
+        return;
+    }
+    syncOptimisticGeneration(labor.labor_generation);
+
+    std::vector<int32_t> ids;
+    ids.reserve(target_indices.size());
+    for (size_t idx : target_indices) {
+        const auto& c = labor.citizens[idx];
+        if (isMedicalOccupationLocked(c.medical_occupation_locks, labor_id)) {
+            continue;
+        }
+        ids.push_back(c.unit_id);
+        pending_expert_labors_[makeCellKey(labor_id, c.unit_id)] = enable;
+    }
+    if (ids.empty()) {
+        return;
+    }
+
+    UiCommand cmd{};
+    cmd.type = CommandType::SetExpertLabor;
+    cmd.bool_arg = enable;
+    cmd.labor_id = labor_id;
+    cmd.unit_ids = std::move(ids);
+    out_commands.push_back(std::move(cmd));
+}
+
+bool M2LaborMatrix::render(const ImVec2& display_size,
+                           float top_bar_h,
+                           float bottom_reserve,
+                           float scale,
+                           const FortressSnapshot& snapshot,
+                           const ModConfig& config,
+                           const I18nManager& i18n,
+                           const FontManager& fonts,
+                           const ThemePalette& palette,
+                           std::vector<UiCommand>& out_commands,
+                           ImVec2* out_win_pos,
+                           ImVec2* out_win_size) {
+    if (!open_) {
+        return false;
+    }
+
+    // 严格遵守安全边距：顶部紧贴顶栏 +6*scale，底部按 bottom_reserve 避让现代底坞或原版工具栏
+    const float margin_x = std::min(14.0f * scale, std::max(0.0f, (display_size.x - 160.0f) * 0.5f));
+    const float win_x = margin_x;
+    const float win_y = top_bar_h + 6.0f * scale;
+    const float win_w = std::max(160.0f, display_size.x - win_x * 2.0f);
+    const float bottom_guard = std::max(0.0f, bottom_reserve);
+    const float win_h = std::max(80.0f, display_size.y - win_y - bottom_guard);
+
+    ImGui::SetNextWindowPos(ImVec2(win_x, win_y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(win_w, win_h), ImGuiCond_Always);
+
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * scale, 8.0f * scale));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg,
+                          ImVec4(palette.bg_obsidian.x, palette.bg_obsidian.y, palette.bg_obsidian.z, 0.97f));
+
+    bool rendered = false;
+    if (ImGui::Begin("##ModernUiLaborMatrix", nullptr, kMatrixWindowFlags)) {
+        rendered = true;
+        const ImVec2 wp = ImGui::GetWindowPos();
+        const ImVec2 ws = ImGui::GetWindowSize();
+        if (out_win_pos != nullptr) {
+            *out_win_pos = wp;
+        }
+        if (out_win_size != nullptr) {
+            *out_win_size = ws;
+        }
+
+        const auto& labor_ptr = snapshot.labor;
+
+        // 1) 顶部石刻标题栏 + 人口摘要 + 儿童家务开关 + 关闭按钮
+        if (fonts.titleFont() != nullptr) {
+            ImGui::PushFont(fonts.titleFont());
+        }
+        ImGui::TextColored(palette.border_gold, "矮人职责调度矩阵");
+        if (fonts.titleFont() != nullptr) {
+            ImGui::PopFont();
+        }
+
+        if (labor_ptr != nullptr) {
+            const LaborMatrixSnapshot& labor = *labor_ptr;
+            syncOptimisticGeneration(labor.labor_generation);
+
+            if (labor.automatic_professions_disabled && brush_active_) {
+                cancelBrush();
+            }
+
+            ImGui::SameLine(0.0f, 12.0f * scale);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.text_secondary,
+                               "成年劳力 %d · 儿童 %d",
+                               static_cast<int>(labor.assignable_adult_count),
+                               static_cast<int>(labor.child_count));
+
+            ImGui::SameLine(0.0f, 14.0f * scale);
+            bool children_chores = effectiveChildrenDoChores(labor);
+            ImGui::BeginDisabled(labor.automatic_professions_disabled);
+            if (ImGui::Checkbox("儿童分担家务", &children_chores)) {
+                UiCommand cmd{};
+                cmd.type = CommandType::SetChildrenDoChores;
+                cmd.bool_arg = children_chores;
+                out_commands.push_back(std::move(cmd));
+                has_pending_children_chores_ = true;
+                pending_children_chores_ = children_chores;
+            }
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                ImGui::SetTooltip("控制要塞儿童是否参与搬运、清扫与收割等基础家务");
+            }
+        }
+
+        // 右上角关闭按钮
+        ImGui::SameLine();
+        const char* close_label = "× 关闭";
+        const float close_w = ImGui::CalcTextSize(close_label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        const float close_x = ImGui::GetWindowContentRegionMax().x - close_w;
+        if (close_x > ImGui::GetCursorPosX() + 6.0f * scale) {
+            ImGui::SetCursorPosX(close_x);
+        }
+        if (ImGui::Button(close_label)) {
+            setOpen(false);
+        }
+
+        ImGui::Separator();
+
+        // 快照未就绪兜底提示
+        if (labor_ptr == nullptr) {
+            ImGui::Spacing();
+            ImGui::TextColored(palette.text_secondary, "正在同步要塞市民职责快照...");
+            drawCarvedPanelDecor(ImGui::GetWindowDrawList(),
+                                 wp,
+                                 ImVec2(wp.x + ws.x, wp.y + ws.y),
+                                 palette,
+                                 scale,
+                                 true);
+            ImGui::End();
+            ImGui::PopStyleColor();
+            ImGui::PopStyleVar();
+            return rendered;
+        }
+
+        const LaborMatrixSnapshot& labor = *labor_ptr;
+        const bool read_only = labor.automatic_professions_disabled;
+
+        // 2) Autolabor / 只读告警横幅
+        if (labor.automatic_professions_disabled || labor.autolabor_active) {
+            const bool is_crisis = labor.automatic_professions_disabled;
+            const ImVec4 accent = is_crisis ? palette.crisis : palette.warning;
+            const char* banner_txt = is_crisis
+                ? "检测到原版自动职业已停用 (legacy autolabor 接管)，当前处于只读检视模式"
+                : "检测到 DFHack labormanager (auto: 托管组) 正在运行，手动调整可能被自动重平衡";
+
+            const float avail_w = std::max(80.0f, ImGui::GetContentRegionAvail().x);
+            const ImVec2 txt_sz = ImGui::CalcTextSize(banner_txt, nullptr, false, avail_w - 16.0f * scale);
+            const float bh = txt_sz.y + 8.0f * scale;
+            const ImVec2 b0 = ImGui::GetCursorScreenPos();
+            const ImVec2 b1(b0.x + avail_w, b0.y + bh);
+
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(b0,
+                              b1,
+                              ImGui::ColorConvertFloat4ToU32(ImVec4(
+                                  accent.x * 0.28f + palette.bg_obsidian.x * 0.72f,
+                                  accent.y * 0.28f + palette.bg_obsidian.y * 0.72f,
+                                  accent.z * 0.28f + palette.bg_obsidian.z * 0.72f,
+                                  0.95f)),
+                              3.0f * scale);
+            dl->AddRect(b0, b1, ImGui::ColorConvertFloat4ToU32(accent), 3.0f * scale, 0, 1.2f);
+            dl->AddText(ImGui::GetFont(),
+                        ImGui::GetFontSize(),
+                        ImVec2(b0.x + 8.0f * scale, b0.y + 4.0f * scale),
+                        palette.col_text_primary,
+                        banner_txt,
+                        nullptr,
+                        avail_w - 16.0f * scale);
+            ImGui::Dummy(ImVec2(avail_w, bh));
+        }
+
+        // 3) 双视图切换 + 搜索框 + 市民状态过滤栏
+        size_t modern_ui_group_count = 0;
+        std::array<bool, kUnitLaborCount> auto_managed_labors{};
+        for (const auto& wd : labor.work_details) {
+            if (wd.is_modern_ui_managed) {
+                ++modern_ui_group_count;
+            }
+            if (wd.is_autolabor_managed) {
+                for (size_t l = 0; l < kUnitLaborCount; ++l) {
+                    if (wd.allowed_labors[l]) {
+                        auto_managed_labors[l] = true;
+                    }
+                }
+            }
+        }
+
+        auto viewButton = [&](const char* label, ViewMode target) {
+            const bool active = (view_mode_ == target);
+            if (active) {
+                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
+                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
+            }
+            if (ImGui::Button(label)) {
+                if (view_mode_ != target) {
+                    if (brush_active_) {
+                        cancelBrush();
+                    }
+                    view_mode_ = target;
+                    if ((view_mode_ == ViewMode::WorkDetails && sort_kind_ == SortKind::ExpertLaborSkill) ||
+                        (view_mode_ == ViewMode::ExpertLabors && sort_kind_ == SortKind::WorkDetailSkill)) {
+                        sort_kind_ = SortKind::Name;
+                        sort_col_id_ = -1;
+                        sort_ascending_ = true;
+                    }
+                }
+            }
+            if (active) {
+                ImGui::PopStyleColor(2);
+            }
+        };
+
+        viewButton("劳动组矩阵", ViewMode::WorkDetails);
+        ImGui::SameLine(0.0f, 4.0f * scale);
+        viewButton("82项精细工种", ViewMode::ExpertLabors);
+
+        if (view_mode_ == ViewMode::WorkDetails && modern_ui_group_count > 0) {
+            ImGui::SameLine(0.0f, 10.0f * scale);
+            char detail_lbl[48];
+            std::snprintf(detail_lbl, sizeof(detail_lbl), "显示细分项(%zu)", modern_ui_group_count);
+            ImGui::Checkbox(detail_lbl, &show_modern_ui_groups_);
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("显示由专家矩阵自动拆分生成的 modern-ui: 单工种辅助劳动组");
+            }
+        }
+
+        ImGui::SameLine(0.0f, 12.0f * scale);
+        const float search_w = std::clamp(win_w * 0.22f, 140.0f * scale, 240.0f * scale);
+        ImGui::SetNextItemWidth(search_w);
+        ImGui::InputTextWithHint("##LaborSearchInput",
+                                 "搜索姓名 / 职业 / 当前任务...",
+                                 search_buf_,
+                                 sizeof(search_buf_));
+        ImGui::SameLine(0.0f, 4.0f * scale);
+        if (ImGui::Button("清空")) {
+            search_buf_[0] = '\0';
+        }
+
+        // 市民状态筛选胶囊按钮（宽度不足时自动换行）
+        const float filter_min_w = 270.0f * scale;
+        if (ImGui::GetContentRegionAvail().x > filter_min_w) {
+            ImGui::SameLine(0.0f, 10.0f * scale);
+        }
+
+        auto filterPill = [&](const char* label, CitizenFilter target) {
+            const bool active = (citizen_filter_ == target);
+            if (active) {
+                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
+                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
+            }
+            if (ImGui::Button(label)) {
+                citizen_filter_ = target;
+            }
+            if (active) {
+                ImGui::PopStyleColor(2);
+            }
+        };
+
+        filterPill("全部", CitizenFilter::All);
+        ImGui::SameLine(0.0f, 3.0f * scale);
+        filterPill("空闲", CitizenFilter::Idle);
+        ImGui::SameLine(0.0f, 3.0f * scale);
+        filterPill("仅做指派", CitizenFilter::OnlyAssigned);
+        ImGui::SameLine(0.0f, 3.0f * scale);
+        filterPill("军役", CitizenFilter::Military);
+        ImGui::SameLine(0.0f, 3.0f * scale);
+        filterPill("受伤或高压", CitizenFilter::WoundedOrStress);
+
+        // 4) 专家视图分类过滤栏
+        if (view_mode_ == ViewMode::ExpertLabors) {
+            static constexpr std::pair<ExpertCategory, const char*> kCategoryTabs[] = {
+                {ExpertCategory::All,           "全部"},
+                {ExpertCategory::MiningStone,   "采掘石工"},
+                {ExpertCategory::Woodworking,   "伐木木工"},
+                {ExpertCategory::FarmingHunt,   "农牧渔猎"},
+                {ExpertCategory::Healthcare,    "医疗照护"},
+                {ExpertCategory::Metalsmithing, "冶金锻造"},
+                {ExpertCategory::CraftsJewelry, "工艺珠宝"},
+                {ExpertCategory::Engineering,   "工程器械"},
+                {ExpertCategory::HaulingOther,  "搬运杂务"},
+            };
+
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f * scale, 2.5f * scale));
+            for (size_t i = 0; i < sizeof(kCategoryTabs) / sizeof(kCategoryTabs[0]); ++i) {
+                const auto [cat, lbl] = kCategoryTabs[i];
+                if (i > 0) {
+                    const float btn_est = ImGui::CalcTextSize(lbl).x + 16.0f * scale;
+                    if (ImGui::GetContentRegionAvail().x > btn_est) {
+                        ImGui::SameLine(0.0f, 3.0f * scale);
+                    }
+                }
+                const bool active = (expert_category_ == cat);
+                if (active) {
+                    ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
+                    ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
+                }
+                if (ImGui::Button(lbl)) {
+                    if (expert_category_ != cat) {
+                        if (brush_active_) {
+                            cancelBrush();
+                        }
+                        expert_category_ = cat;
+                    }
+                }
+                if (active) {
+                    ImGui::PopStyleColor(2);
+                }
+            }
+            ImGui::PopStyleVar();
+        }
+
+        // 5) 过滤与排序可见市民行索引
+        const std::string_view search_sv(search_buf_);
+        filtered_indices_.clear();
+        filtered_indices_.reserve(labor.citizens.size());
+
+        for (size_t i = 0; i < labor.citizens.size(); ++i) {
+            const CitizenLaborRow& row = labor.citizens[i];
+            switch (citizen_filter_) {
+                case CitizenFilter::All:
+                    break;
+                case CitizenFilter::Idle:
+                    if (!row.is_idle) {
+                        continue;
+                    }
+                    break;
+                case CitizenFilter::OnlyAssigned:
+                    if (!effectiveOnlyAssigned(row)) {
+                        continue;
+                    }
+                    break;
+                case CitizenFilter::Military:
+                    if (!row.in_military) {
+                        continue;
+                    }
+                    break;
+                case CitizenFilter::WoundedOrStress:
+                    if (!row.injured && row.stress_tier < 2) {
+                        continue;
+                    }
+                    break;
+            }
+
+            if (!search_sv.empty()) {
+                const std::string_view job_raw = row.current_job.empty()
+                    ? std::string_view("No Job")
+                    : std::string_view(row.current_job);
+                const std::string_view prof_zh = i18n.translateTerm(row.raw_profession, GlossaryMode::GlossaryLookup);
+                const std::string_view job_zh = i18n.translateTerm(job_raw, GlossaryMode::GlossaryLookup);
+
+                const bool matched =
+                    containsCaseInsensitive(row.display_name, search_sv) ||
+                    containsCaseInsensitive(row.nickname, search_sv) ||
+                    containsCaseInsensitive(row.raw_profession, search_sv) ||
+                    containsCaseInsensitive(prof_zh, search_sv) ||
+                    containsCaseInsensitive(job_raw, search_sv) ||
+                    containsCaseInsensitive(job_zh, search_sv);
+                if (!matched) {
+                    continue;
+                }
+            }
+
+            filtered_indices_.push_back(i);
+        }
+
+        // 组装当前可见列
+        visible_wds_.clear();
+        visible_labors_.clear();
+        const WorkDetailSnapshot* sort_wd_ptr = nullptr;
+
+        if (view_mode_ == ViewMode::WorkDetails) {
+            visible_wds_.reserve(labor.work_details.size());
+            for (const auto& wd : labor.work_details) {
+                if (wd.is_modern_ui_managed && !show_modern_ui_groups_) {
+                    continue;
+                }
+                visible_wds_.push_back(&wd);
+                if (sort_kind_ == SortKind::WorkDetailSkill && wd.index == sort_col_id_) {
+                    sort_wd_ptr = &wd;
+                }
+            }
+        } else {
+            visible_labors_.reserve(labor.valid_labors.size());
+            for (const auto& def : labor.valid_labors) {
+                if (def.labor_id < 0 || static_cast<size_t>(def.labor_id) >= kUnitLaborCount) {
+                    continue;
+                }
+                if (std::string_view(def.key).starts_with("UNUSED_")) {
+                    continue;
+                }
+                if (!matchExpertCategory(def.category_key, static_cast<int>(expert_category_))) {
+                    continue;
+                }
+                visible_labors_.push_back(&def);
+            }
+        }
+
+        // 执行市民排序
+        std::sort(filtered_indices_.begin(), filtered_indices_.end(), [&](size_t a, size_t b) {
+            const CitizenLaborRow& ca = labor.citizens[a];
+            const CitizenLaborRow& cb = labor.citizens[b];
+            switch (sort_kind_) {
+                case SortKind::Name:
+                    if (ca.display_name != cb.display_name) {
+                        return sort_ascending_ ? (ca.display_name < cb.display_name)
+                                               : (ca.display_name > cb.display_name);
+                    }
+                    return ca.unit_id < cb.unit_id;
+
+                case SortKind::Stress:
+                    if (ca.stress != cb.stress) {
+                        return sort_ascending_ ? (ca.stress < cb.stress) : (ca.stress > cb.stress);
+                    }
+                    if (ca.display_name != cb.display_name) {
+                        return ca.display_name < cb.display_name;
+                    }
+                    return ca.unit_id < cb.unit_id;
+
+                case SortKind::WorkDetailSkill:
+                    if (sort_wd_ptr != nullptr) {
+                        const int32_t ra = maxSkillForWorkDetail(ca, *sort_wd_ptr);
+                        const int32_t rb = maxSkillForWorkDetail(cb, *sort_wd_ptr);
+                        if (ra != rb) {
+                            return sort_ascending_ ? (ra < rb) : (ra > rb);
+                        }
+                    }
+                    if (ca.display_name != cb.display_name) {
+                        return ca.display_name < cb.display_name;
+                    }
+                    return ca.unit_id < cb.unit_id;
+
+                case SortKind::ExpertLaborSkill:
+                    if (sort_col_id_ >= 0 && static_cast<size_t>(sort_col_id_) < kUnitLaborCount) {
+                        const int32_t ra = static_cast<int32_t>(ca.labor_skill_ratings[static_cast<size_t>(sort_col_id_)]);
+                        const int32_t rb = static_cast<int32_t>(cb.labor_skill_ratings[static_cast<size_t>(sort_col_id_)]);
+                        if (ra != rb) {
+                            return sort_ascending_ ? (ra < rb) : (ra > rb);
+                        }
+                    }
+                    if (ca.display_name != cb.display_name) {
+                        return ca.display_name < cb.display_name;
+                    }
+                    return ca.unit_id < cb.unit_id;
+            }
+            return ca.unit_id < cb.unit_id;
+        });
+
+        // 统计各动态列当前生效人数
+        const size_t dyn_col_count = (view_mode_ == ViewMode::WorkDetails)
+            ? visible_wds_.size()
+            : visible_labors_.size();
+        std::vector<int32_t> col_active_counts(dyn_col_count, 0);
+        if (view_mode_ == ViewMode::WorkDetails) {
+            for (size_t c = 0; c < visible_wds_.size(); ++c) {
+                const WorkDetailSnapshot& wd = *visible_wds_[c];
+                const WorkDetailMode mode = effectiveWorkDetailMode(wd);
+                if (mode == WorkDetailMode::Nobody) {
+                    col_active_counts[c] = 0;
+                    continue;
+                }
+                int32_t cnt = 0;
+                for (const auto& citizen : labor.citizens) {
+                    const bool is_mem = effectiveWorkDetailMember(wd, citizen.unit_id);
+                    if (mode == WorkDetailMode::OnlySelected) {
+                        if (is_mem) {
+                            ++cnt;
+                        }
+                    } else {
+                        if (!effectiveOnlyAssigned(citizen) || is_mem) {
+                            ++cnt;
+                        }
+                    }
+                }
+                col_active_counts[c] = cnt;
+            }
+        } else {
+            for (size_t c = 0; c < visible_labors_.size(); ++c) {
+                const int32_t lid = visible_labors_[c]->labor_id;
+                int32_t cnt = 0;
+                for (const auto& citizen : labor.citizens) {
+                    if (effectiveExpertLabor(citizen, lid)) {
+                        ++cnt;
+                    }
+                }
+                col_active_counts[c] = cnt;
+            }
+        }
+
+        // 次级状态提示行（筛选计数 + 拖拽涂刷说明）
+        ImGui::TextColored(palette.text_secondary,
+                           "显示 %zu / %zu 位市民 · %zu 项职责列 · 左键按住拖拽可涂刷批选 · 右键列头可按技能优选",
+                           filtered_indices_.size(),
+                           labor.citizens.size(),
+                           dyn_col_count);
+
+        // 6) 虚拟化冻结矩阵主表
+        const int total_cols = static_cast<int>(2 + dyn_col_count);
+        const float table_h = std::max(60.0f, ImGui::GetContentRegionAvail().y - 2.0f * scale);
+        const float col0_w = 186.0f * scale;
+        const float col1_w = 178.0f * scale;
+        const float dyn_col_w = (view_mode_ == ViewMode::WorkDetails) ? (82.0f * scale) : (66.0f * scale);
+        const float header_h = (view_mode_ == ViewMode::WorkDetails) ? (54.0f * scale) : (40.0f * scale);
+        const float row_h = 30.0f * scale;
+
+        char table_id[64];
+        std::snprintf(table_id,
+                      sizeof(table_id),
+                      "##LaborMatrixTbl_%u_%u_%d",
+                      static_cast<unsigned>(view_mode_),
+                      static_cast<unsigned>(expert_category_),
+                      total_cols);
+
+        const bool popup_open = ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+
+        ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(3.0f * scale, 2.0f * scale));
+        if (ImGui::BeginTable(table_id, total_cols, kMatrixTableFlags, ImVec2(0.0f, table_h))) {
+            ImGui::TableSetupScrollFreeze(2, 1);
+            ImGui::TableSetupColumn("##ColCitizen", ImGuiTableColumnFlags_WidthFixed, col0_w);
+            ImGui::TableSetupColumn("##ColAssign", ImGuiTableColumnFlags_WidthFixed, col1_w);
+            for (size_t c = 0; c < dyn_col_count; ++c) {
+                char col_tag[32];
+                std::snprintf(col_tag, sizeof(col_tag), "##ColDyn%zu", c);
+                ImGui::TableSetupColumn(col_tag, ImGuiTableColumnFlags_WidthFixed, dyn_col_w);
+            }
+
+            // ---- 冻结表头行 ----
+            ImGui::TableNextRow(ImGuiTableRowFlags_Headers, header_h);
+
+            // Col 0 表头：市民（按名排序） / 压力（按压力排序）
+            if (ImGui::TableSetColumnIndex(0)) {
+                ImGui::AlignTextToFramePadding();
+                char name_lbl[32];
+                std::snprintf(name_lbl,
+                              sizeof(name_lbl),
+                              "市民%s",
+                              (sort_kind_ == SortKind::Name) ? (sort_ascending_ ? " ▲" : " ▼") : "");
+                if (ImGui::SmallButton(name_lbl)) {
+                    if (sort_kind_ == SortKind::Name) {
+                        sort_ascending_ = !sort_ascending_;
+                    } else {
+                        sort_kind_ = SortKind::Name;
+                        sort_col_id_ = -1;
+                        sort_ascending_ = true;
+                    }
+                }
+                ImGui::SameLine(0.0f, 6.0f * scale);
+                char stress_lbl[32];
+                std::snprintf(stress_lbl,
+                              sizeof(stress_lbl),
+                              "压力%s",
+                              (sort_kind_ == SortKind::Stress) ? (sort_ascending_ ? " ▲" : " ▼") : "");
+                if (ImGui::SmallButton(stress_lbl)) {
+                    if (sort_kind_ == SortKind::Stress) {
+                        sort_ascending_ = !sort_ascending_;
+                    } else {
+                        sort_kind_ = SortKind::Stress;
+                        sort_col_id_ = -1;
+                        sort_ascending_ = false;
+                    }
+                }
+            }
+
+            // Col 1 表头
+            if (ImGui::TableSetColumnIndex(1)) {
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(palette.text_secondary, "指派策略 / 当前任务");
+            }
+
+            // 动态列表头
+            for (size_t c = 0; c < dyn_col_count; ++c) {
+                if (!ImGui::TableSetColumnIndex(static_cast<int>(2 + c))) {
+                    continue;
+                }
+                ImGui::PushID(static_cast<int>(10000 + c));
+
+                if (view_mode_ == ViewMode::WorkDetails) {
+                    const WorkDetailSnapshot& wd = *visible_wds_[c];
+                    const std::string title = translateWorkDetailLabel(wd, i18n, config.glossary_mode);
+                    const WorkDetailMode eff_mode = effectiveWorkDetailMode(wd);
+                    const bool is_sorted = (sort_kind_ == SortKind::WorkDetailSkill && sort_col_id_ == wd.index);
+
+                    char hdr_line[128];
+                    std::snprintf(hdr_line,
+                                  sizeof(hdr_line),
+                                  "%s(%d)%s",
+                                  title.c_str(),
+                                  static_cast<int>(col_active_counts[c]),
+                                  is_sorted ? (sort_ascending_ ? "▲" : "▼") : "");
+
+                    const float avail_w = std::max(10.0f, ImGui::GetContentRegionAvail().x);
+                    const float title_h = ImGui::GetTextLineHeight() + 4.0f * scale;
+                    const ImVec2 tp = ImGui::GetCursorScreenPos();
+                    ImGui::InvisibleButton("##WdHdrSort", ImVec2(avail_w, title_h));
+                    const bool hdr_hovered = ImGui::IsItemHovered();
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+                        if (is_sorted) {
+                            sort_ascending_ = !sort_ascending_;
+                        } else {
+                            sort_kind_ = SortKind::WorkDetailSkill;
+                            sort_col_id_ = wd.index;
+                            sort_ascending_ = false;
+                        }
+                    }
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                        open_col_menu_ = true;
+                        col_menu_is_expert_ = false;
+                        col_menu_target_id_ = wd.index;
+                    }
+
+                    ImDrawList* dl = ImGui::GetWindowDrawList();
+                    if (hdr_hovered || is_sorted) {
+                        dl->AddRectFilled(tp,
+                                          ImVec2(tp.x + avail_w, tp.y + title_h),
+                                          ImGui::ColorConvertFloat4ToU32(is_sorted ? palette.bg_active : palette.bg_hover),
+                                          2.0f * scale);
+                    }
+                    dl->PushClipRect(tp, ImVec2(tp.x + avail_w, tp.y + title_h), true);
+                    dl->AddText(ImVec2(tp.x + 2.0f * scale, tp.y + 2.0f * scale),
+                                is_sorted ? palette.col_border_gold : palette.col_text_primary,
+                                hdr_line);
+                    dl->PopClipRect();
+
+                    if (hdr_hovered) {
+                        ImGui::BeginTooltip();
+                        ImGui::TextColored(palette.border_gold, "%s", title.c_str());
+                        if (title != wd.display_name) {
+                            ImGui::TextColored(palette.text_secondary, "原名: %s", wd.display_name.c_str());
+                        }
+                        ImGui::Text("模式: %s · 生效人数: %d · 名单勾选: %zu",
+                                    workDetailModeShort(eff_mode),
+                                    static_cast<int>(col_active_counts[c]),
+                                    wd.assigned_unit_ids.size());
+                        if (wd.is_autolabor_managed) {
+                            ImGui::TextColored(palette.warning, "DFHack auto: 托管组（只读）");
+                        }
+                        if (wd.cannot_be_everybody) {
+                            ImGui::TextColored(palette.text_secondary, "此组禁止设为[全员]");
+                        }
+                        ImGui::Separator();
+                        ImGui::TextDisabled("左键按技能排序 · 右键打开批量操作");
+                        ImGui::EndTooltip();
+                    }
+
+                    // 组模式切换胶囊按钮：[全员] / [仅选] / [禁用]
+                    const ImVec4 mode_col = workDetailModeColor(eff_mode, palette);
+                    ImGui::BeginDisabled(read_only || wd.is_autolabor_managed);
+                    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.0f * scale, 1.5f * scale));
+                    ImGui::PushStyleColor(ImGuiCol_Button,
+                                          ImVec4(mode_col.x * 0.25f + palette.bg_obsidian.x * 0.75f,
+                                                 mode_col.y * 0.25f + palette.bg_obsidian.y * 0.75f,
+                                                 mode_col.z * 0.25f + palette.bg_obsidian.z * 0.75f,
+                                                 0.95f));
+                    ImGui::PushStyleColor(ImGuiCol_Border, mode_col);
+                    if (ImGui::Button(workDetailModeShort(eff_mode), ImVec2(avail_w, 0.0f))) {
+                        const WorkDetailMode next_mode = nextWorkDetailMode(eff_mode, wd.cannot_be_everybody);
+                        syncOptimisticGeneration(labor.labor_generation);
+                        pending_wd_modes_[wd.index] = next_mode;
+                        UiCommand cmd{};
+                        cmd.type = CommandType::SetWorkDetailMode;
+                        cmd.work_detail_index = wd.index;
+                        cmd.work_detail_raw_name = wd.raw_name;
+                        cmd.work_detail_mode = next_mode;
+                        out_commands.push_back(std::move(cmd));
+                    }
+                    ImGui::PopStyleColor(2);
+                    ImGui::PopStyleVar();
+                    ImGui::EndDisabled();
+
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                        open_col_menu_ = true;
+                        col_menu_is_expert_ = false;
+                        col_menu_target_id_ = wd.index;
+                    }
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                        ImGui::SetTooltip("点击切换劳动组执行模式 (仅选 -> %s禁用)",
+                                          wd.cannot_be_everybody ? "" : "全员 -> ");
+                    }
+                } else {
+                    const LaborDefInfo& def = *visible_labors_[c];
+                    const std::string title = translateLaborLabel(def, i18n, config.glossary_mode);
+                    const bool is_sorted = (sort_kind_ == SortKind::ExpertLaborSkill && sort_col_id_ == def.labor_id);
+
+                    const float avail_w = std::max(10.0f, ImGui::GetContentRegionAvail().x);
+                    const float btn_h = std::max(24.0f * scale, header_h - 6.0f * scale);
+                    const ImVec2 tp = ImGui::GetCursorScreenPos();
+                    ImGui::InvisibleButton("##ExHdrSort", ImVec2(avail_w, btn_h));
+                    const bool hdr_hovered = ImGui::IsItemHovered();
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Left)) {
+                        if (is_sorted) {
+                            sort_ascending_ = !sort_ascending_;
+                        } else {
+                            sort_kind_ = SortKind::ExpertLaborSkill;
+                            sort_col_id_ = def.labor_id;
+                            sort_ascending_ = false;
+                        }
+                    }
+                    if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                        open_col_menu_ = true;
+                        col_menu_is_expert_ = true;
+                        col_menu_target_id_ = def.labor_id;
+                    }
+
+                    ImDrawList* dl = ImGui::GetWindowDrawList();
+                    if (hdr_hovered || is_sorted) {
+                        dl->AddRectFilled(tp,
+                                          ImVec2(tp.x + avail_w, tp.y + btn_h),
+                                          ImGui::ColorConvertFloat4ToU32(is_sorted ? palette.bg_active : palette.bg_hover),
+                                          2.0f * scale);
+                    }
+                    dl->PushClipRect(tp, ImVec2(tp.x + avail_w, tp.y + btn_h), true);
+                    dl->AddText(ImVec2(tp.x + 2.0f * scale, tp.y + 1.0f * scale),
+                                is_sorted ? palette.col_border_gold : palette.col_text_primary,
+                                title.c_str());
+
+                    char cnt_line[32];
+                    std::snprintf(cnt_line,
+                                  sizeof(cnt_line),
+                                  "%d人%s",
+                                  static_cast<int>(col_active_counts[c]),
+                                  is_sorted ? (sort_ascending_ ? " ▲" : " ▼") : "");
+                    dl->AddText(ImVec2(tp.x + 2.0f * scale, tp.y + ImGui::GetTextLineHeight() + 2.0f * scale),
+                                palette.col_text_secondary,
+                                cnt_line);
+                    dl->PopClipRect();
+
+                    if (hdr_hovered) {
+                        const std::string cat_zh = svToStr(i18n.translateTerm(def.category_key, config.glossary_mode));
+                        ImGui::BeginTooltip();
+                        ImGui::TextColored(palette.border_gold, "%s", title.c_str());
+                        ImGui::TextColored(palette.text_secondary,
+                                           "英文: %s (%s)",
+                                           def.caption.c_str(),
+                                           def.key.c_str());
+                        ImGui::Text("分类: %s · 启用人数: %d", cat_zh.c_str(), static_cast<int>(col_active_counts[c]));
+                        if (def.skill_id >= 0 && !def.skill_key.empty()) {
+                            const std::string sk_zh = svToStr(i18n.translateTerm(def.skill_key, config.glossary_mode));
+                            ImGui::Text("关联技能: %s", sk_zh.c_str());
+                        } else {
+                            ImGui::TextColored(palette.text_secondary, "关联技能: 无");
+                        }
+                        if (def.requires_tool) {
+                            ImGui::TextColored(palette.warning, "%s", laborToolDesc(def.labor_id));
+                        }
+                        if (auto_managed_labors[static_cast<size_t>(def.labor_id)]) {
+                            ImGui::TextColored(palette.warning, "DFHack auto: 托管组已接管该工种（只读）");
+                        }
+                        ImGui::Separator();
+                        ImGui::TextDisabled("左键按技能排序 · 右键打开批量操作");
+                        ImGui::EndTooltip();
+                    }
+                }
+
+                ImGui::PopID();
+            }
+
+            // ---- 虚拟化市民数据行（ImGuiListClipper） ----
+            ImGuiListClipper clipper;
+            clipper.Begin(static_cast<int>(filtered_indices_.size()), row_h);
+            while (clipper.Step()) {
+                for (int row_pos = clipper.DisplayStart; row_pos < clipper.DisplayEnd; ++row_pos) {
+                    const size_t citizen_idx = filtered_indices_[static_cast<size_t>(row_pos)];
+                    const CitizenLaborRow& row = labor.citizens[citizen_idx];
+                    const bool eff_only_assigned = effectiveOnlyAssigned(row);
+
+                    ImGui::TableNextRow(ImGuiTableRowFlags_None, row_h);
+                    ImGui::PushID(row.unit_id);
+
+                    // 冻结列 0：市民姓名 / 压力色条 / 状态徽章 / [定焦]
+                    if (ImGui::TableSetColumnIndex(0)) {
+                        const ImVec2 p0 = ImGui::GetCursorScreenPos();
+                        const float avail_w = std::max(20.0f, ImGui::GetContentRegionAvail().x);
+                        ImDrawList* dl = ImGui::GetWindowDrawList();
+
+                        // 左侧迷你压力色条
+                        const float bar_w = 4.0f * scale;
+                        const ImU32 st_col = stressColorU32(row.stress_tier, palette);
+                        dl->AddRectFilled(ImVec2(p0.x, p0.y + 2.0f * scale),
+                                          ImVec2(p0.x + bar_w, p0.y + row_h - 6.0f * scale),
+                                          st_col,
+                                          2.0f * scale);
+
+                        const float focus_btn_w = row.pos.valid() ? (36.0f * scale) : 0.0f;
+                        const float text_x = p0.x + bar_w + 5.0f * scale;
+                        const float text_max_x = p0.x + avail_w - focus_btn_w - (row.pos.valid() ? 3.0f * scale : 0.0f);
+
+                        // 第一行：姓名 + 高亮昵称
+                        dl->PushClipRect(ImVec2(text_x, p0.y), ImVec2(std::max(text_x + 4.0f, text_max_x), p0.y + row_h), true);
+                        const char* name_cstr = row.display_name.empty() ? "未命名市民" : row.display_name.c_str();
+                        dl->AddText(ImVec2(text_x, p0.y + 1.0f * scale), palette.col_text_primary, name_cstr);
+                        if (!row.nickname.empty()) {
+                            const float name_w = ImGui::CalcTextSize(name_cstr).x;
+                            char nick_buf[64];
+                            std::snprintf(nick_buf, sizeof(nick_buf), "「%s」", row.nickname.c_str());
+                            dl->AddText(ImVec2(text_x + name_w + 3.0f * scale, p0.y + 1.0f * scale),
+                                        palette.col_border_gold,
+                                        nick_buf);
+                        }
+
+                        // 第二行：状态徽章（军/伤/渴/饿/困）或职业简标
+                        ImVec2 badge_cur(text_x, p0.y + ImGui::GetTextLineHeight() + 1.0f * scale);
+                        bool drew_badge = false;
+                        if (row.in_military) {
+                            drawCompactBadge(dl, badge_cur, "军", palette.col_info, palette, scale);
+                            drew_badge = true;
+                        }
+                        if (row.injured) {
+                            drawCompactBadge(dl, badge_cur, "伤", palette.col_crisis, palette, scale);
+                            drew_badge = true;
+                        }
+                        if (row.thirsty) {
+                            drawCompactBadge(dl, badge_cur, "渴", palette.col_warning, palette, scale);
+                            drew_badge = true;
+                        }
+                        if (row.hungry) {
+                            drawCompactBadge(dl, badge_cur, "饿", palette.col_warning, palette, scale);
+                            drew_badge = true;
+                        }
+                        if (row.drowsy) {
+                            drawCompactBadge(dl, badge_cur, "困", palette.col_info, palette, scale);
+                            drew_badge = true;
+                        }
+                        if (!drew_badge) {
+                            const std::string prof = svToStr(i18n.translateTerm(row.raw_profession, config.glossary_mode));
+                            dl->AddText(badge_cur, palette.col_text_secondary, prof.c_str());
+                        }
+                        dl->PopClipRect();
+
+                        // 悬停热区（左侧信息区域）
+                        const float info_w = std::max(8.0f, text_max_x - p0.x);
+                        ImGui::InvisibleButton("##UnitInfoHover", ImVec2(info_w, row_h - 4.0f * scale));
+                        if (ImGui::IsItemHovered()) {
+                            const std::string prof = svToStr(i18n.translateTerm(row.raw_profession, config.glossary_mode));
+                            ImGui::BeginTooltip();
+                            ImGui::TextColored(palette.border_gold, "%s", name_cstr);
+                            if (!row.nickname.empty()) {
+                                ImGui::SameLine();
+                                ImGui::TextColored(palette.text_primary, "「%s」", row.nickname.c_str());
+                            }
+                            ImGui::Text("职业: %s", prof.c_str());
+                            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(st_col),
+                                               "情绪压力: %s (%d)",
+                                               stressLabel(row.stress_tier),
+                                               static_cast<int>(row.stress));
+                            if (row.top_skill_rating >= 0 && !row.top_skill_key.empty()) {
+                                const std::string top_sk = svToStr(i18n.translateTerm(row.top_skill_key, config.glossary_mode));
+                                ImGui::Text("最高技能: %s Lv.%d", top_sk.c_str(), static_cast<int>(row.top_skill_rating));
+                            }
+                            if (row.pos.valid()) {
+                                ImGui::TextColored(palette.text_secondary,
+                                                   "位置: (%d, %d, Z:%d)",
+                                                   row.pos.x,
+                                                   row.pos.y,
+                                                   row.pos.z);
+                            }
+                            ImGui::EndTooltip();
+                        }
+
+                        // [定焦] 按钮
+                        if (row.pos.valid()) {
+                            ImGui::SameLine(0.0f, 2.0f * scale);
+                            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(3.0f * scale, 2.0f * scale));
+                            if (ImGui::SmallButton("定焦")) {
+                                emitFocusCoordCmd(row.pos, out_commands);
+                            }
+                            ImGui::PopStyleVar();
+                            if (ImGui::IsItemHovered()) {
+                                ImGui::SetTooltip("定位镜头到该市民 (%d, %d, Z:%d)", row.pos.x, row.pos.y, row.pos.z);
+                            }
+                        }
+                    }
+
+                    // 冻结列 1：[全职]/[专职] 切换按钮 + 当前任务
+                    if (ImGui::TableSetColumnIndex(1)) {
+                        const ImVec4 pill_col = eff_only_assigned ? palette.warning : palette.info;
+                        ImGui::BeginDisabled(read_only);
+                        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f * scale, 2.0f * scale));
+                        ImGui::PushStyleColor(ImGuiCol_Button,
+                                              ImVec4(pill_col.x * 0.28f + palette.bg_obsidian.x * 0.72f,
+                                                     pill_col.y * 0.28f + palette.bg_obsidian.y * 0.72f,
+                                                     pill_col.z * 0.28f + palette.bg_obsidian.z * 0.72f,
+                                                     0.95f));
+                        ImGui::PushStyleColor(ImGuiCol_Border, pill_col);
+                        if (ImGui::SmallButton(eff_only_assigned ? "专职" : "全职")) {
+                            const bool next_only = !eff_only_assigned;
+                            syncOptimisticGeneration(labor.labor_generation);
+                            pending_only_assigned_[row.unit_id] = next_only;
+                            UiCommand cmd{};
+                            cmd.type = CommandType::SetUnitOnlyAssignedJobs;
+                            cmd.bool_arg = next_only;
+                            cmd.unit_ids.push_back(row.unit_id);
+                            out_commands.push_back(std::move(cmd));
+                        }
+                        ImGui::PopStyleColor(2);
+                        ImGui::PopStyleVar();
+                        ImGui::EndDisabled();
+
+                        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+                            ImGui::SetTooltip(eff_only_assigned
+                                ? "当前: [专职] (仅执行明确勾选的工种，忽略[全员]组)\n点击切回[全职]"
+                                : "当前: [全职] (执行[全员]组及所有已勾选工种)\n点击切换为[专职]");
+                        }
+
+                        ImGui::SameLine(0.0f, 5.0f * scale);
+                        const std::string_view job_raw = row.current_job.empty()
+                            ? (row.is_idle ? std::string_view("Idle") : std::string_view("No Job"))
+                            : std::string_view(row.current_job);
+                        const std::string job_txt = svToStr(i18n.translateTerm(job_raw, config.glossary_mode));
+                        ImGui::TextColored(row.is_idle ? palette.text_secondary : palette.text_primary,
+                                           "%s",
+                                           job_txt.c_str());
+                        if (ImGui::IsItemHovered()) {
+                            ImGui::SetTooltip("当前任务: %s%s%s",
+                                              job_txt.c_str(),
+                                              (job_txt != job_raw) ? "\n原文: " : "",
+                                              (job_txt != job_raw) ? std::string(job_raw).c_str() : "");
+                        }
+                    }
+
+                    // 动态矩阵单元格
+                    for (size_t c = 0; c < dyn_col_count; ++c) {
+                        if (!ImGui::TableSetColumnIndex(static_cast<int>(2 + c))) {
+                            continue;
+                        }
+                        ImGui::PushID(static_cast<int>(c));
+
+                        const ImVec2 cell_min = ImGui::GetCursorScreenPos();
+                        const float cell_w = std::max(4.0f, ImGui::GetContentRegionAvail().x);
+                        const float cell_h = std::max(8.0f, row_h - 4.0f * scale);
+                        const ImVec2 cell_max(cell_min.x + cell_w, cell_min.y + cell_h);
+
+                        ImGui::InvisibleButton("##Cell", ImVec2(cell_w, cell_h));
+                        const bool item_hovered = ImGui::IsItemHovered();
+
+                        ImDrawList* dl = ImGui::GetWindowDrawList();
+                        const ImVec2 clip_min = dl->GetClipRectMin();
+                        const ImVec2 clip_max = dl->GetClipRectMax();
+                        const ImVec2 vis_min(std::max(cell_min.x, clip_min.x), std::max(cell_min.y, clip_min.y));
+                        const ImVec2 vis_max(std::min(cell_max.x, clip_max.x), std::min(cell_max.y, clip_max.y));
+                        const ImVec2 mp = ImGui::GetIO().MousePos;
+                        const bool mouse_in_visible_cell =
+                            (vis_max.x > vis_min.x && vis_max.y > vis_min.y) &&
+                            (mp.x >= vis_min.x && mp.x <= vis_max.x && mp.y >= vis_min.y && mp.y <= vis_max.y);
+
+                        if (view_mode_ == ViewMode::WorkDetails) {
+                            const WorkDetailSnapshot& wd = *visible_wds_[c];
+                            const WorkDetailMode eff_mode = effectiveWorkDetailMode(wd);
+                            const bool editable = !read_only && !wd.is_autolabor_managed;
+                            bool is_member = effectiveWorkDetailMember(wd, row.unit_id);
+
+                            if (editable && !popup_open) {
+                                if (item_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                                    beginBrush(false, !is_member, labor.labor_generation);
+                                    applyBrushCell(wd.index, wd.raw_name, row.unit_id, labor.labor_generation);
+                                    is_member = brush_target_val_;
+                                } else if (brush_active_ && !brush_is_expert_ &&
+                                           ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                                           mouse_in_visible_cell) {
+                                    applyBrushCell(wd.index, wd.raw_name, row.unit_id, labor.labor_generation);
+                                    is_member = brush_target_val_;
+                                }
+                            }
+
+                            const int32_t rating = maxSkillForWorkDetail(row, wd);
+                            const bool effectively_on =
+                                (eff_mode == WorkDetailMode::OnlySelected && is_member) ||
+                                (eff_mode == WorkDetailMode::Everybody && (!eff_only_assigned || is_member));
+                            const bool is_muted = (eff_mode == WorkDetailMode::Nobody);
+
+                            const HeatmapStyle hs = computeHeatmapStyle(rating, effectively_on, is_muted, palette);
+                            const float rounding = 2.5f * scale;
+                            dl->AddRectFilled(cell_min, cell_max, hs.fill, rounding);
+                            dl->AddRect(cell_min,
+                                        cell_max,
+                                        item_hovered ? palette.col_text_primary : hs.border,
+                                        rounding,
+                                        0,
+                                        item_hovered ? 1.5f : hs.border_thickness);
+
+                            // 状态符号（左侧）
+                            const float left_x = cell_min.x + 5.0f * scale;
+                            const float mid_y = (cell_min.y + cell_max.y) * 0.5f;
+                            if (eff_mode == WorkDetailMode::OnlySelected) {
+                                if (is_member) {
+                                    drawVectorCheckmark(dl,
+                                                        ImVec2(left_x + 5.0f * scale, mid_y),
+                                                        10.0f * scale,
+                                                        palette.col_text_primary,
+                                                        2.0f * scale);
+                                }
+                            } else if (eff_mode == WorkDetailMode::Everybody) {
+                                if (!eff_only_assigned) {
+                                    const ImVec2 tag_sz = ImGui::CalcTextSize("全");
+                                    dl->AddText(ImVec2(left_x, mid_y - tag_sz.y * 0.5f),
+                                                palette.col_healthy,
+                                                "全");
+                                    if (is_member) {
+                                        drawVectorCheckmark(dl,
+                                                            ImVec2(left_x + tag_sz.x + 6.0f * scale, mid_y),
+                                                            8.5f * scale,
+                                                            palette.col_text_primary,
+                                                            1.8f * scale);
+                                    }
+                                } else if (is_member) {
+                                    drawVectorCheckmark(dl,
+                                                        ImVec2(left_x + 5.0f * scale, mid_y),
+                                                        10.0f * scale,
+                                                        palette.col_text_primary,
+                                                        2.0f * scale);
+                                }
+                            } else {
+                                // Nobody
+                                const ImVec2 tag_sz = ImGui::CalcTextSize("禁");
+                                dl->AddText(ImVec2(left_x, mid_y - tag_sz.y * 0.5f),
+                                            palette.col_text_secondary,
+                                            "禁");
+                            }
+
+                            // 技能等级数字（右侧）
+                            if (rating >= 0) {
+                                char num_buf[16];
+                                std::snprintf(num_buf, sizeof(num_buf), "%d", static_cast<int>(rating));
+                                const ImVec2 nsz = ImGui::CalcTextSize(num_buf);
+                                dl->AddText(ImVec2(cell_max.x - nsz.x - 5.0f * scale, mid_y - nsz.y * 0.5f),
+                                            hs.text,
+                                            num_buf);
+                            }
+
+                            if (item_hovered && !brush_active_) {
+                                const std::string wd_title = translateWorkDetailLabel(wd, i18n, config.glossary_mode);
+                                ImGui::BeginTooltip();
+                                ImGui::TextColored(palette.border_gold,
+                                                   "%s · %s",
+                                                   row.display_name.c_str(),
+                                                   wd_title.c_str());
+                                if (rating >= 0) {
+                                    ImGui::Text("组内最高技能等级: Lv.%d", static_cast<int>(rating));
+                                } else {
+                                    ImGui::TextColored(palette.text_secondary, "组内技能: 未习得 / 无关联技能");
+                                }
+                                ImGui::Text("组名单勾选: %s", is_member ? "已勾选" : "未勾选");
+                                if (eff_mode == WorkDetailMode::Everybody) {
+                                    if (!eff_only_assigned) {
+                                        ImGui::TextColored(palette.healthy,
+                                                           "当前组为[全员]模式，非专职市民自动生效；点列头切为[仅选]可按勾选名单限制");
+                                    } else {
+                                        ImGui::TextColored(palette.warning,
+                                                           "该市民为[专职]模式，由勾选名单直接决定是否执行");
+                                    }
+                                } else if (eff_mode == WorkDetailMode::Nobody) {
+                                    ImGui::TextColored(palette.text_secondary,
+                                                       "当前组为[禁用]模式；点列头切为[仅选]后生效");
+                                }
+                                if (read_only) {
+                                    ImGui::TextColored(palette.crisis, "当前处于只读检视模式");
+                                } else if (wd.is_autolabor_managed) {
+                                    ImGui::TextColored(palette.warning, "DFHack auto: 托管组不可手动勾选");
+                                }
+                                ImGui::EndTooltip();
+                            }
+                        } else {
+                            // View 2: 82 项精细工种单元格
+                            const LaborDefInfo& def = *visible_labors_[c];
+                            const int32_t lid = def.labor_id;
+                            const bool med_locked = isMedicalOccupationLocked(row.medical_occupation_locks, lid);
+                            const bool auto_locked = auto_managed_labors[static_cast<size_t>(lid)];
+                            const bool editable = !read_only && !med_locked && !auto_locked;
+                            bool is_active = effectiveExpertLabor(row, lid);
+
+                            if (editable && !popup_open) {
+                                if (item_hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+                                    beginBrush(true, !is_active, labor.labor_generation);
+                                    applyBrushCell(lid, std::string{}, row.unit_id, labor.labor_generation);
+                                    is_active = brush_target_val_;
+                                } else if (brush_active_ && brush_is_expert_ &&
+                                           ImGui::IsMouseDown(ImGuiMouseButton_Left) &&
+                                           mouse_in_visible_cell) {
+                                    applyBrushCell(lid, std::string{}, row.unit_id, labor.labor_generation);
+                                    is_active = brush_target_val_;
+                                }
+                            }
+
+                            const int32_t rating = static_cast<int32_t>(row.labor_skill_ratings[static_cast<size_t>(lid)]);
+                            const HeatmapStyle hs = computeHeatmapStyle(rating, is_active, false, palette);
+                            const float rounding = 2.5f * scale;
+                            dl->AddRectFilled(cell_min, cell_max, hs.fill, rounding);
+                            dl->AddRect(cell_min,
+                                        cell_max,
+                                        item_hovered ? palette.col_text_primary : hs.border,
+                                        rounding,
+                                        0,
+                                        item_hovered ? 1.5f : hs.border_thickness);
+
+                            const float left_x = cell_min.x + 5.0f * scale;
+                            const float mid_y = (cell_min.y + cell_max.y) * 0.5f;
+
+                            if (is_active) {
+                                drawVectorCheckmark(dl,
+                                                    ImVec2(left_x + 4.5f * scale, mid_y),
+                                                    9.5f * scale,
+                                                    palette.col_text_primary,
+                                                    2.0f * scale);
+                            }
+
+                            // 医院岗位锁定 / auto: 托管锁定 / 专用工具角标
+                            if (med_locked) {
+                                const ImVec2 lsz = ImGui::CalcTextSize("锁");
+                                dl->AddText(ImVec2(left_x + (is_active ? 12.0f * scale : 0.0f), mid_y - lsz.y * 0.5f),
+                                            palette.col_warning,
+                                            "锁");
+                            } else if (auto_locked) {
+                                const ImVec2 asz = ImGui::CalcTextSize("自");
+                                dl->AddText(ImVec2(left_x + (is_active ? 12.0f * scale : 0.0f), mid_y - asz.y * 0.5f),
+                                            palette.col_warning,
+                                            "自");
+                            } else if (def.requires_tool) {
+                                const char* tool_tag = laborToolTag(lid);
+                                if (tool_tag != nullptr) {
+                                    const ImVec2 tsz = ImGui::CalcTextSize(tool_tag);
+                                    dl->AddText(ImVec2(left_x + (is_active ? 12.0f * scale : 0.0f), mid_y - tsz.y * 0.5f),
+                                                palette.col_border_gold,
+                                                tool_tag);
+                                } else {
+                                    dl->AddCircleFilled(ImVec2(cell_max.x - 4.0f * scale, cell_min.y + 4.0f * scale),
+                                                        2.2f * scale,
+                                                        palette.col_border_gold);
+                                }
+                            }
+
+                            if (rating >= 0) {
+                                char num_buf[16];
+                                std::snprintf(num_buf, sizeof(num_buf), "%d", static_cast<int>(rating));
+                                const ImVec2 nsz = ImGui::CalcTextSize(num_buf);
+                                dl->AddText(ImVec2(cell_max.x - nsz.x - 4.0f * scale, mid_y - nsz.y * 0.5f),
+                                            hs.text,
+                                            num_buf);
+                            }
+
+                            if (item_hovered && !brush_active_) {
+                                const std::string labor_zh = translateLaborLabel(def, i18n, GlossaryMode::GlossaryLookup);
+                                ImGui::BeginTooltip();
+                                ImGui::TextColored(palette.border_gold,
+                                                   "%s (%s)",
+                                                   labor_zh.c_str(),
+                                                   def.caption.empty() ? def.key.c_str() : def.caption.c_str());
+                                ImGui::Text("市民: %s · 指派策略: %s",
+                                            row.display_name.c_str(),
+                                            eff_only_assigned ? "专职 (仅做指派)" : "全职 (常规)");
+                                if (def.skill_id >= 0 && !def.skill_key.empty()) {
+                                    const std::string sk_zh = svToStr(i18n.translateTerm(def.skill_key, config.glossary_mode));
+                                    if (rating >= 0) {
+                                        ImGui::Text("关联技能: %s Lv.%d", sk_zh.c_str(), static_cast<int>(rating));
+                                    } else {
+                                        ImGui::Text("关联技能: %s (未习得)", sk_zh.c_str());
+                                    }
+                                } else {
+                                    ImGui::TextColored(palette.text_secondary, "关联技能: 无");
+                                }
+                                ImGui::Text("当前生效: %s", is_active ? "已启用" : "未启用");
+                                if (def.requires_tool) {
+                                    ImGui::TextColored(palette.warning, "%s", laborToolDesc(lid));
+                                }
+                                if (med_locked) {
+                                    ImGui::TextColored(palette.warning, "医院岗位强制启用该医疗工种（医师/诊断师/外科医生/正骨师）");
+                                }
+                                if (auto_locked) {
+                                    ImGui::TextColored(palette.warning, "DFHack auto: 托管组已接管该工种（只读）");
+                                }
+
+                                // 列出覆盖此工种的所有劳动组及模式
+                                ImGui::Separator();
+                                ImGui::TextColored(palette.text_secondary, "覆盖该工种的劳动组:");
+                                bool any_cover = false;
+                                for (const auto& wd : labor.work_details) {
+                                    if (!wd.allowed_labors[static_cast<size_t>(lid)]) {
+                                        continue;
+                                    }
+                                    any_cover = true;
+                                    const std::string wd_lbl = translateWorkDetailLabel(wd, i18n, config.glossary_mode);
+                                    const WorkDetailMode wm = effectiveWorkDetailMode(wd);
+                                    const bool mem = effectiveWorkDetailMember(wd, row.unit_id);
+                                    ImGui::Text("  · %s [%s]%s",
+                                                wd_lbl.c_str(),
+                                                workDetailModeShort(wm),
+                                                mem ? " (已勾选)" : "");
+                                }
+                                if (!any_cover) {
+                                    ImGui::TextColored(palette.text_secondary, "  · 无（点击后将自动创建细分项持久化）");
+                                }
+                                ImGui::EndTooltip();
+                            }
+                        }
+
+                        ImGui::PopID();
+                    }
+
+                    ImGui::PopID();
+                }
+            }
+            clipper.End();
+
+            ImGui::EndTable();
+        }
+        ImGui::PopStyleVar();
+
+        // 左键松开（含同帧点击抬起）时统一按列打包提交涂刷命令
+        if (brush_active_ && !ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
+            commitBrush(out_commands, labor.labor_generation);
+        }
+
+        // 7) 列头右键批量操作上下文菜单
+        if (open_col_menu_) {
+            ImGui::OpenPopup("##LaborColContextMenu");
+            open_col_menu_ = false;
+        }
+        if (ImGui::BeginPopup("##LaborColContextMenu")) {
+            if (!col_menu_is_expert_) {
+                const WorkDetailSnapshot* target_wd = nullptr;
+                for (const auto& wd : labor.work_details) {
+                    if (wd.index == col_menu_target_id_) {
+                        target_wd = &wd;
+                        break;
+                    }
+                }
+                if (target_wd != nullptr) {
+                    const std::string title = translateWorkDetailLabel(*target_wd, i18n, config.glossary_mode);
+                    ImGui::TextColored(palette.border_gold, "%s", title.c_str());
+                    ImGui::Separator();
+                    const bool disabled = read_only || target_wd->is_autolabor_managed;
+                    ImGui::BeginDisabled(disabled);
+                    if (ImGui::MenuItem("按高技能优选前 5 人")) {
+                        emitBatchTopKWorkDetail(labor, *target_wd, filtered_indices_, 5, out_commands);
+                    }
+                    if (ImGui::MenuItem("按高技能优选前 10 人")) {
+                        emitBatchTopKWorkDetail(labor, *target_wd, filtered_indices_, 10, out_commands);
+                    }
+                    ImGui::Separator();
+                    if (ImGui::MenuItem("全选当前筛选市民")) {
+                        emitBatchSetWorkDetail(*target_wd, labor, filtered_indices_, true, out_commands);
+                    }
+                    if (ImGui::MenuItem("清空当前筛选市民")) {
+                        emitBatchSetWorkDetail(*target_wd, labor, filtered_indices_, false, out_commands);
+                    }
+                    ImGui::EndDisabled();
+                } else {
+                    ImGui::TextDisabled("目标劳动组已失效");
+                }
+            } else {
+                const LaborDefInfo* target_def = nullptr;
+                for (const auto& def : labor.valid_labors) {
+                    if (def.labor_id == col_menu_target_id_) {
+                        target_def = &def;
+                        break;
+                    }
+                }
+                if (target_def != nullptr) {
+                    const std::string title = translateLaborLabel(*target_def, i18n, config.glossary_mode);
+                    ImGui::TextColored(palette.border_gold, "%s", title.c_str());
+                    ImGui::Separator();
+                    const bool auto_locked = (target_def->labor_id >= 0 &&
+                                              static_cast<size_t>(target_def->labor_id) < kUnitLaborCount) &&
+                                             auto_managed_labors[static_cast<size_t>(target_def->labor_id)];
+                    const bool disabled = read_only || auto_locked;
+                    ImGui::BeginDisabled(disabled);
+                    if (ImGui::MenuItem("按高技能优选前 5 人")) {
+                        emitBatchTopKExpertLabor(labor, target_def->labor_id, filtered_indices_, 5, out_commands);
+                    }
+                    if (ImGui::MenuItem("按高技能优选前 10 人")) {
+                        emitBatchTopKExpertLabor(labor, target_def->labor_id, filtered_indices_, 10, out_commands);
+                    }
+                    ImGui::Separator();
+                    if (ImGui::MenuItem("全选当前筛选市民")) {
+                        emitBatchSetExpertLabor(target_def->labor_id, labor, filtered_indices_, true, out_commands);
+                    }
+                    if (ImGui::MenuItem("清空当前筛选市民")) {
+                        emitBatchSetExpertLabor(target_def->labor_id, labor, filtered_indices_, false, out_commands);
+                    }
+                    ImGui::EndDisabled();
+                } else {
+                    ImGui::TextDisabled("目标工种已失效");
+                }
+            }
+            ImGui::EndPopup();
+        }
+
+        drawCarvedPanelDecor(ImGui::GetWindowDrawList(),
+                             wp,
+                             ImVec2(wp.x + ws.x, wp.y + ws.y),
+                             palette,
+                             scale,
+                             true);
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    return rendered;
+}
+
+} // namespace modern_ui

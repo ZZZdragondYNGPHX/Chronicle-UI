@@ -16,6 +16,9 @@
 #include "df/material.h"
 #include "df/material_flags.h"
 #include "df/building_constructionst.h"
+#include "df/building_actual.h"
+#include "df/buildingitemst.h"
+#include "df/building_item_role_type.h"
 #include "df/building_def.h"
 #include "df/building_def_item.h"
 #include "df/building_siegeenginest.h"
@@ -88,7 +91,14 @@ bool available(df::item* item) {
         if(Items::getHolderUnit(cur) || (cur!=item && toolUse(cur,df::tool_uses::HEAVY_OBJECT_HAULING))) return false;
         auto parent=Items::getContainer(cur);
         if(!parent) {
-            if(!f.on_ground || f.in_inventory) return false;
+            if(f.in_inventory) return false;
+            if(!f.on_ground) {
+                auto* holder=virtual_cast<df::building_actual>(Items::getHolderBuilding(cur));
+                if(!holder || std::none_of(holder->contained_items.begin(),holder->contained_items.end(),
+                    [cur](const auto* entry) {
+                        return entry && entry->item==cur && entry->use_mode==df::building_item_role_type::TEMP;
+                    })) return false;
+            }
             break;
         }
         cur=parent;

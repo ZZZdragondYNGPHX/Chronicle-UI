@@ -22,6 +22,10 @@ DFhackDataExport bool plugin_dev=false;
 DFHACK_PLUGIN_IS_ENABLED(enabled);
 using namespace DFHack;
 namespace {
+const char* languageName(modern_ui::UiLanguage language) noexcept {
+    return language==modern_ui::UiLanguage::ZhCn?"zh_CN":language==modern_ui::UiLanguage::EnUs?"en_US":"auto";
+}
+
 command_result command(color_ostream& out,std::vector<std::string>& args) {
     CoreSuspender suspend;
     const std::string action=args.empty()?"status":args[0];
@@ -32,8 +36,13 @@ command_result command(color_ostream& out,std::vector<std::string>& args) {
             std::ostringstream json; json.imbue(std::locale::classic()); json<<std::setprecision(12);
             json<<"{\"enabled\":"<<(status.enabled?"true":"false")<<",\"rendered_frames\":"<<t.rendered_frames<<",\"snapshot_seq\":"<<t.snapshot_seq
                 <<",\"last_snapshot_us\":"<<t.last_snapshot_us<<",\"last_render_us\":"<<t.last_render_us
-                <<",\"theme\":"<<modern_ui::jsonQuote(c.theme==modern_ui::ThemeId::DarkSlate?"slate":"warm")
+                <<",\"theme\":"<<modern_ui::jsonQuote("parchment")
+                <<",\"compact_icon_dock\":"<<(c.compact_icon_dock?"true":"false")
+                <<",\"minimap_visible\":"<<(c.minimap_visible?"true":"false")
                 <<",\"glossary_mode\":"<<modern_ui::jsonQuote(c.glossary_mode==modern_ui::GlossaryMode::Original?"original":"lookup")
+                <<",\"ui_language\":"<<modern_ui::jsonQuote(languageName(c.ui_language))
+                <<",\"resolved_ui_language\":"<<modern_ui::jsonQuote(languageName(l.resolved_ui_language))
+                <<",\"dfcn_templates\":"<<l.dfcn_templates
                 <<",\"hud_visible\":"<<(c.hud_visible?"true":"false")<<",\"dfcn_detected\":"<<(l.dfcn_detected?"true":"false")
                 <<",\"dfcn_entries\":"<<l.dfcn_entries<<",\"builtin_entries\":"<<l.builtin_entries<<",\"active_font_path\":"<<modern_ui::jsonQuote(l.active_font_path)
                 <<",\"event_shim_connected\":"<<(status.event_shim_connected?"true":"false")<<",\"ui_scale\":"<<c.ui_scale
@@ -110,9 +119,9 @@ command_result command(color_ostream& out,std::vector<std::string>& args) {
             }
             json<<"}}\n";
             out.print("{}",json.str());
-        } else out.print("modern-ui: {}, frames={}, snapshot={}, snapshot_us={:.1f}, render_us={:.1f}, theme={}, glossary={}, hud={}, shim={}\n",
+        } else out.print("modern-ui: {}, frames={}, snapshot={}, snapshot_us={:.1f}, render_us={:.1f}, theme={}, glossary={}, hud={}, shim={}, lang={}\n",
             status.enabled?"enabled":"disabled",t.rendered_frames,t.snapshot_seq,t.last_snapshot_us,t.last_render_us,
-            c.theme==modern_ui::ThemeId::DarkSlate?"slate":"warm",c.glossary_mode==modern_ui::GlossaryMode::Original?"original":"lookup",c.hud_visible,status.event_shim_connected);
+            "parchment",c.glossary_mode==modern_ui::GlossaryMode::Original?"original":"lookup",c.hud_visible,status.event_shim_connected,languageName(c.ui_language));
         return CR_OK;
     }
     if((action=="enable"||action=="disable")&&args.size()==1) {
@@ -145,8 +154,11 @@ command_result command(color_ostream& out,std::vector<std::string>& args) {
     }
     if(args.size()!=2) return CR_WRONG_USAGE;
     if(action=="theme") {
-        if(args[1]!="warm"&&args[1]!="slate") return CR_WRONG_USAGE;
-        config.theme=args[1]=="slate"?modern_ui::ThemeId::DarkSlate:modern_ui::ThemeId::CarvedStoneWarm;
+        if(args[1]!="parchment"&&args[1]!="warm") return CR_WRONG_USAGE;
+        config.theme=modern_ui::ThemeId::AgedParchment;
+    } else if(action=="lang") {
+        if(args[1]!="auto"&&args[1]!="zh_CN"&&args[1]!="en_US") return CR_WRONG_USAGE;
+        config.ui_language=args[1]=="zh_CN"?modern_ui::UiLanguage::ZhCn:args[1]=="en_US"?modern_ui::UiLanguage::EnUs:modern_ui::UiLanguage::Auto;
     } else if(action=="glossary") {
         if(args[1]!="lookup"&&args[1]!="original") return CR_WRONG_USAGE;
         config.glossary_mode=args[1]=="original"?modern_ui::GlossaryMode::Original:modern_ui::GlossaryMode::GlossaryLookup;
@@ -159,7 +171,7 @@ command_result command(color_ostream& out,std::vector<std::string>& args) {
 }
 DFhackCExport command_result plugin_init(color_ostream& out,std::vector<PluginCommand>& commands) {
     commands.emplace_back("modern-ui","Modern fortress UI and status telemetry.",command,false,false,
-        "modern-ui [status [--json]|enable|disable|legacy-passthrough <on|off>|theme <warm|slate>|glossary <lookup|original>|scale <0.8..2.0>|hotkey reset|hotkey <action> <chord|none>]");
+        "modern-ui [status [--json]|enable|disable|legacy-passthrough <on|off>|theme <parchment>|lang <auto|zh_CN|en_US>|glossary <lookup|original>|scale <0.8..2.0>|hotkey reset|hotkey <action> <chord|none>]");
     const auto hack=Core::getInstance().getHackPath();
     // DFHack can live in a separate Steam app; DF runs with its game root as cwd.
     enabled=modern_ui::initializeBridge(std::filesystem::current_path(),hack,out);

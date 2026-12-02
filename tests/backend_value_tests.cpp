@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <stdexcept>
 #if defined(_WIN32)
@@ -207,8 +208,9 @@ int main() {
             map_cache.world_map_rgba={123}; map_cache.sites.push_back({}); clearPhase10Cache(map_cache);
             require(!map_cache.world_data && map_cache.world_width==0 && map_cache.world_height==0 && map_cache.signature==Phase10WorldSignature{} && map_cache.world_map_rgba.empty() && map_cache.sites.empty() && map_cache.generation==9,"unload clears identity and data while preserving snapshot generations");
             require(phase10UpdateCacheSignature(map_cache,&world_token,65,65,changed),"explicit invalidation rebuilds even when address dimensions and content are reused");
-            require(phase10TitleTopRowY(50)==25 && phase10TitleTopRowY(59)==25 && phase10TitleTopRowY(60)==33 && phase10TitleTopRowY(80)==43,"title list row follows native sixty-row boundary");
-            require(phase10TitleMainChoiceY(60,6,0)==26 && phase10TitleMainChoiceY(60,7,0)==25 && phase10TitleMainChoiceY(60,8,0)==24 && phase10TitleMainChoiceY(80,8,2)==47,"main menu centering and choice spacing");
+            require(phase10TitleMainChoiceY(50,6,0)==25 && phase10TitleMainChoiceY(59,6,0)==25 && phase10TitleMainChoiceY(60,6,0)==33,"title choices and lists follow native sixty-row boundary");
+            require(phase10TitleMainChoiceY(66,6,0)==36 && phase10TitleMainChoiceY(66,7,0)==35 && phase10TitleMainChoiceY(66,8,0)==34,"single-save title list stays below sort header when Start is absent");
+            require(phase10TitleMainChoiceY(60,7,0)==32 && phase10TitleMainChoiceY(60,8,0)==31 && phase10TitleMainChoiceY(80,8,2)==47,"main menu centering and choice spacing");
             require(phase10TitleMainChoiceY(61,6,0)==33 && phase10GameTypeRowY(60,0)==21 && phase10GameTypeRowY(80,2)==33,"game type grid row calculation");
             const CommandType commands[]={CommandType::LifecycleTitleLoadSave,CommandType::LifecycleTitleStartWorld,CommandType::LifecycleTitleOpenNative,CommandType::LifecycleTitleQuit,CommandType::LifecycleChooseGameType,CommandType::LifecycleSiteSetLocation,CommandType::LifecycleSiteSelectCiv,CommandType::LifecycleSiteConfirmEmbark,CommandType::LifecycleSiteBackToTitle,CommandType::LifecycleEmbarkEnterCustom,CommandType::LifecycleEmbarkQuickStart,CommandType::LifecycleEmbarkSetDwarfName,CommandType::LifecycleEmbarkAdjustSkill,CommandType::LifecycleEmbarkAdjustSupply,CommandType::LifecycleEmbarkAdjustAnimal,CommandType::LifecycleEmbarkSetNames,CommandType::LifecycleEmbarkApplyProfile,CommandType::LifecycleEmbarkLaunch,CommandType::LifecycleEmbarkBackToSite,CommandType::LifecycleToggleLegacyPassthrough};
             for(int i=0;i<20;++i) require(int(commands[i])==80+i,"all Phase 10 command numbers are stable");
@@ -287,6 +289,8 @@ int main() {
         require(!phase9RefreshDue(true,4,4,true,131,100) && phase9RefreshDue(true,4,4,true,132,100),"open panels refresh every 32 frames");
         require(phase9RefreshDue(false,4,4,true,100,100) && phase9RefreshDue(true,3,4,true,100,100) && phase9RefreshDue(true,4,4,false,100,100),"first open dirty and reopened panels refresh immediately");
         require(phase9LogCategory("UNIT_COMBAT_REPORT")=="Combat" && phase9LogCategory("ARTIFACT_CREATED")=="MoodArtifact" && phase9LogCategory("CARAVAN_ARRIVAL")=="TradeDiplomacy" && phase9LogCategory("DIG_CANCEL_WARM")=="General","report category boundaries");
+        for(const auto* key:{"CITIZEN_DEATH","PET_DEATH","CITIZEN_MISSING","PET_MISSING"})
+            require(phase9LogCategory(key)=="DeathMissing","death and missing reports are not routine notices");
         const NoblePositionEntry noble_slot;
         const CaravanSummaryEntry caravan;
         const BarterGoodEntry barter_good;
@@ -436,20 +440,73 @@ int main() {
         require(normalizeAndValidateHotkeys(hotkeys,hot_error),"multiple unbound actions valid");
         TempDirectory tmp; ConfigStore store(tmp.path); ModConfig config; std::string error;
         require(store.load(config,error),"missing config must use defaults");
-        config.theme=ThemeId::DarkSlate; config.glossary_mode=GlossaryMode::Original; config.ui_scale=1.5f; config.hud_visible=false;
+        require(config.theme==ThemeId::AgedParchment && !config.compact_icon_dock && config.minimap_visible,
+                "default theme and dock/minimap preferences");
+        config.theme=ThemeId::AgedParchment; config.glossary_mode=GlossaryMode::Original; config.ui_scale=1.5f; config.hud_visible=false; config.compact_icon_dock=true; config.minimap_visible=false;
         config.custom_font_path="/字体/a\"b\\c\nfont.ttc"; config.custom_glossary_path="/词表/lookup.json";
         config.hotkeys.toggle_hud="alt+f12"; config.hotkeys.toggle_glossary="";
         require(store.save(config,error),"config save"); ModConfig loaded;
+        {
+            std::ifstream saved(store.path());
+            const std::string json((std::istreambuf_iterator<char>(saved)),std::istreambuf_iterator<char>{});
+            require(json.find("\"theme\": \"parchment\"")!=std::string::npos,"saved theme uses canonical parchment name");
+        }
         require(store.load(loaded,error),"config round trip");
         require(loaded.theme==config.theme&&loaded.glossary_mode==config.glossary_mode&&loaded.ui_scale==1.5f&&!loaded.hud_visible&&loaded.custom_font_path==config.custom_font_path&&loaded.custom_glossary_path==config.custom_glossary_path,"config round trip fields");
+        require(loaded.compact_icon_dock && !loaded.minimap_visible,"dock/minimap preferences round trip");
         auto expected_hotkeys=config.hotkeys;
         require(normalizeAndValidateHotkeys(expected_hotkeys,error)&&loaded.hotkeys==expected_hotkeys,"all six hotkeys round trip");
         require(config.hotkeys.toggle_hud=="alt+f12","save does not mutate input");
         require(loaded.hotkeys.toggle_hud=="Alt+F12"&&loaded.hotkeys.toggle_glossary.empty()&&loaded.hotkeys.toggle_labor=="Ctrl+1","hotkey normalized round trip");
         const auto write=[&](const std::string& json) { std::ofstream out(store.path()); out<<json; };
+        for(const auto language:{UiLanguage::Auto,UiLanguage::ZhCn,UiLanguage::EnUs}) {
+            config.ui_language=language;
+            require(store.save(config,error),"UI language save");
+            std::ifstream saved(store.path());
+            const std::string json((std::istreambuf_iterator<char>(saved)),std::istreambuf_iterator<char>{});
+            const std::string name=language==UiLanguage::ZhCn?"zh_CN":language==UiLanguage::EnUs?"en_US":"auto";
+            require(json.find("\"ui_language\": \""+name+"\"")!=std::string::npos,"UI language uses canonical spelling");
+            require(store.load(loaded,error)&&loaded.ui_language==language,"UI language round trip");
+        }
+        config.ui_language=UiLanguage::Auto;
+        write("{}"); ModConfig legacy_language;
+        require(store.load(legacy_language,error)&&legacy_language.ui_language==UiLanguage::Auto,"missing UI language defaults to auto");
+        require(store.load(loaded,error)&&loaded.ui_language==UiLanguage::EnUs,"missing UI language preserves supplied value");
+        for(const char* value:{"\"invalid\"","\"zh\"","\"en_us\"","null","false","3","[]","{}"}) {
+            write(std::string("{\"ui_language\":")+value+",\"hud_visible\":true,\"ui_scale\":1.25}");
+            const auto before=loaded;
+            require(!store.load(loaded,error)&&!error.empty(),"invalid UI language rejected");
+            require(loaded.ui_language==before.ui_language&&loaded.hud_visible==before.hud_visible&&
+                    loaded.ui_scale==before.ui_scale&&loaded.hotkeys==before.hotkeys&&
+                    loaded.custom_font_path==before.custom_font_path,"invalid UI language preserves config transactionally");
+        }
         const auto prior_hotkeys=loaded.hotkeys;
+        for(const char* theme:{"parchment","warm","slate"}) {
+            write(std::string("{\"theme\":\"")+theme+"\"}");
+            require(store.load(loaded,error)&&loaded.theme==ThemeId::AgedParchment,"current and legacy themes normalize to parchment");
+        }
+        for(const char* value:{"\"invalid\"","null","false","3","[]","{}"}) {
+            write(std::string("{\"theme\":")+value+",\"hud_visible\":true,\"ui_scale\":1.25}");
+            const auto before=loaded;
+            require(!store.load(loaded,error)&&!error.empty(),"invalid theme rejected");
+            require(loaded.theme==before.theme&&loaded.hud_visible==before.hud_visible&&loaded.ui_scale==before.ui_scale&&
+                    loaded.hotkeys==before.hotkeys&&loaded.custom_font_path==before.custom_font_path,"invalid theme preserves config transactionally");
+        }
         write(R"({"theme":"warm"})");
         require(store.load(loaded,error)&&loaded.hotkeys==prior_hotkeys,"legacy config preserves supplied hotkey defaults");
+        require(loaded.compact_icon_dock && !loaded.minimap_visible,"missing preferences preserve supplied values");
+        ModConfig legacy_defaults;
+        require(store.load(legacy_defaults,error) && !legacy_defaults.compact_icon_dock && legacy_defaults.minimap_visible,
+                "legacy config keeps default dock/minimap preferences");
+        write(R"({"compact_icon_dock":false,"minimap_visible":true})");
+        require(store.load(loaded,error) && !loaded.compact_icon_dock && loaded.minimap_visible,"both preference booleans decode");
+        for(const char* field:{"compact_icon_dock","minimap_visible"}) for(const char* value:{"0","1","null","\"true\"","[]","{}"}) {
+            write(std::string("{\"theme\":\"slate\",\"")+field+"\":"+value+"}");
+            const auto before=loaded;
+            require(!store.load(loaded,error) && error==std::string("Invalid type: ")+field,"invalid preference type rejected");
+            require(loaded.theme==before.theme && loaded.compact_icon_dock==before.compact_icon_dock &&
+                    loaded.minimap_visible==before.minimap_visible,"preference failure preserves config transactionally");
+        }
         write(R"({"hotkeys":{"toggle_labor":"alt+shift+b"}})");
         require(store.load(loaded,error)&&loaded.hotkeys.toggle_labor=="Alt+Shift+B"&&loaded.hotkeys.toggle_hud==prior_hotkeys.toggle_hud,"partial hotkey override");
         for(const char* json:{R"({"theme":"slate","hotkeys":null})",R"({"hotkeys":true})",R"({"hotkeys":3})",R"({"hotkeys":[]})",R"({"hotkeys":"F2"})",R"({"hotkeys":{"toggle_hud":"F2","toggle_hud":"F3"}})",R"({"hotkeys":{"unknown":"F2"}})",R"({"hotkeys":{"toggle_hud":false}})",R"({"hotkeys":{"toggle_hud":{}}})",R"({"hotkeys":{"toggle_hud":"F9","toggle_glossary":"f9"}})",R"({"hotkeys":{"toggle_hud":"Ctrl+Shift+F1"}})"}) {

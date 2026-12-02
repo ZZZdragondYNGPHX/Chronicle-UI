@@ -46,6 +46,7 @@
 #include "df/gamest.h"
 #include "df/game_mode.h"
 #include "df/general_ref_building_display_furniturest.h"
+#include "df/general_ref_building_holderst.h"
 #include "df/general_ref_entity_itemownerst.h"
 #include "df/general_ref_entity_stolenst.h"
 #include "df/global_objects.h"
@@ -463,7 +464,7 @@ std::shared_ptr<Phase9TradeSnapshot> collectTrade(int selected) {
     if(active) s->active_depot_id=active->id;
     for(auto raw:world->buildings.other.TRADE_DEPOT) if(auto b=virtual_cast<df::building_tradedepotst>(raw);b && !b->flags.bits.almost_deleted) {
         TradeDepotEntry r;r.building_id=b->id;r.display_name=bname(b);r.x=b->centerx;r.y=b->centery;r.z=b->z;r.constructed=complete(b);r.trader_requested=b->trade_flags.bits.trader_requested;r.anyone_can_trade=b->trade_flags.bits.anyone_can_trade;
-        auto trader=traderAtDepot(b);r.broker_present=trader!=nullptr;r.broker_name=name(trader);r.broker_appraisal_skill=std::max(0,skill(trader,df::job_skill::APPRAISAL));r.appraisal_exact=hasAppraisal(trader);
+        auto trader=traderAtDepot(b);r.broker_present=trader!=nullptr;r.broker_name=name(trader?trader:officer(PR::TRADE));r.broker_appraisal_skill=std::max(0,skill(trader,df::job_skill::APPRAISAL));r.appraisal_exact=hasAppraisal(trader);
         for(auto ci:b->contained_items) if(ci && ci->item && static_cast<int>(ci->use_mode)==0 && !ci->item->flags.bits.trader && ci->item->flags.bits.in_building && !Items::getContainer(ci->item)) ++r.in_depot_item_count;
         s->depots.push_back(std::move(r));
     }
@@ -472,7 +473,7 @@ std::shared_ptr<Phase9TradeSnapshot> collectTrade(int selected) {
     if(active) {
         std::vector<df::item*> priority,other;
         std::unordered_set<int> stored;for(auto ci:active->contained_items) if(ci && ci->item && static_cast<int>(ci->use_mode)==0) stored.insert(ci->item->id);
-        for(auto i:world->items.other.IN_PLAY) if(i && !i->flags.bits.trader && !i->flags.bits.removed && !i->flags.bits.garbage_collect && !i->flags.bits.construction && !Items::getContainer(i) && !Items::getHolderUnit(i)) {
+        for(auto i:world->items.other.IN_PLAY) if(i && !i->flags.bits.trader && !i->flags.bits.removed && !i->flags.bits.garbage_collect && !i->flags.bits.construction && !Items::getContainer(i) && (!Items::getHolderUnit(i) || marked(i,active))) {
             bool at=Items::getHolderBuilding(i)==active && stored.contains(i->id), pending=marked(i,active);
             if(at) {if(canTradeFortressSubtree(i,active,true)) priority.push_back(i);}
             else if(pending) priority.push_back(i);
@@ -499,7 +500,7 @@ std::shared_ptr<Phase9TradeSnapshot> collectTrade(int selected) {
 bool markTrade(const Phase9CommandPayload& p,color_ostream& out) {
     auto b=depot(p.depot_building_id);if(!b) return fail(out,"贸易站不存在或尚未完工");
     std::vector<df::item*> goods;std::set<int> ids(p.fortress_item_ids.begin(),p.fortress_item_ids.end());
-    for(int id:ids) {auto i=df::item::find(id);if(!i || i->flags.bits.trader || Items::getContainer(i) || Items::getHolderUnit(i) || i->flags.bits.construction) return fail(out,"只能标记本要塞的顶层可搬运货物");
+    for(int id:ids) {auto i=df::item::find(id);if(!i || i->flags.bits.trader || Items::getContainer(i) || (Items::getHolderUnit(i) && !marked(i,b)) || i->flags.bits.construction) return fail(out,"只能标记本要塞的顶层可搬运货物");
         if(Items::getHolderBuilding(i)==b && !depotStored(b,i)) return fail(out,"贸易站建筑材料不能标记为货物");
         if(p.mark_for_trade && Items::getHolderBuilding(i)==b && !canTradeFortressSubtree(i,b,true)) return fail(out,"物品或容器内容当前不可交易");
         if(p.mark_for_trade && Items::getHolderBuilding(i)!=b && !marked(i,b) && (!Items::canTradeWithContents(i) || !canTradeFortressSubtree(i,b,true))) return fail(out,"物品当前不可搬往贸易站");
@@ -959,6 +960,12 @@ bool executePhase9Command(const UiCommand& command,DFHack::color_ostream& out) {
         plotinfo->nobles.bookkeeper_settings=static_cast<df::record_precision_level_type>(p.precision_level);return true;
     case CommandType::SetTradeDepotFlags: {auto b=depot(p.depot_building_id);if(!b) return fail(out,"贸易站不存在或尚未完工");b->trade_flags.bits.trader_requested=p.trader_requested;b->trade_flags.bits.anyone_can_trade=p.anyone_can_trade;
         if(!p.trader_requested) {auto jobs=b->jobs;for(auto j:jobs) if(j && j->job_type==df::job_type::TradeAtDepot) if(!Job::removeJob(j)) return fail(out,"无法取消贸易站交易任务");}
+        else if(std::none_of(b->jobs.begin(),b->jobs.end(),[](const auto* j){return j && j->job_type==df::job_type::TradeAtDepot;})) {
+            // The native request creates this job immediately, with no fixed destination or worker.
+            auto job=new df::job();job->job_type=df::job_type::TradeAtDepot;
+            auto holder=df::allocate<df::general_ref_building_holderst>();holder->building_id=b->id;
+            job->general_refs.push_back(holder);b->jobs.push_back(job);Job::linkIntoWorld(job);Job::checkBuildingsNow();
+        }
         return true;}
     case CommandType::SetItemTradeMark:return markTrade(p,out);
     case CommandType::ExecuteCaravanTrade:return trade(p,out);

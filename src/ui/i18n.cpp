@@ -4,8 +4,15 @@
 #include <array>
 #include <cctype>
 #include <cstdlib>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 #include <utility>
 #include <vector>
 
@@ -31,23 +38,34 @@ std::string toAsciiLowerString(std::string_view sv) {
     return out;
 }
 
-bool hasRestrictedDfcnFlag(std::string_view flags) noexcept {
-    for (char c : flags) {
-        switch (c) {
-            case 'h':
-            case 'q':
-            case 't':
-            case 'a':
-            case 'b':
-            case 'u':
-            case 'v':
-            case 'D':
-                return true;
-            default:
-                break;
-        }
+bool hasInternalDomain(std::string_view source) noexcept {
+    for (const auto prefix : {"DFHack ", "Announcement combat ", "Preference reason:",
+                              "Vanilla mod description:", "Book title phrase:"}) {
+        if (source.starts_with(prefix)) return true;
     }
     return false;
+}
+
+bool hasChinese(std::string_view text) noexcept {
+    for (size_t i = 0; i + 2 < text.size(); ++i) {
+        const auto a = static_cast<unsigned char>(text[i]);
+        const auto b = static_cast<unsigned char>(text[i + 1]);
+        const auto c = static_cast<unsigned char>(text[i + 2]);
+        if ((a & 0xF0) != 0xE0 || (b & 0xC0) != 0x80 || (c & 0xC0) != 0x80) continue;
+        const auto cp = ((a & 15u) << 12) | ((b & 63u) << 6) | (c & 63u);
+        if (cp >= 0x3400u && cp <= 0x9FFFu) return true;
+    }
+    return false;
+}
+
+bool isInteger(std::string_view text) noexcept {
+    if (!text.empty() && (text.front() == '-' || text.front() == '+')) text.remove_prefix(1);
+    return !text.empty() && std::all_of(text.begin(), text.end(), [](char c) { return c >= '0' && c <= '9'; });
+}
+
+bool asciiEqual(std::string_view a, std::string_view b) noexcept {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(),
+        [](char x, char y) { return asciiToLower(x) == asciiToLower(y); });
 }
 
 bool isRegularFileSafe(const fs::path& p) noexcept {
@@ -189,9 +207,9 @@ bool I18nManager::GlossaryLayer::find(std::string_view key, std::string_view& ou
         return true;
     }
 
-    // ASCII 小写折叠：<= 128 字节走栈缓冲，完全零堆分配
-    if (key.size() <= 128) {
-        std::array<char, 128> buf{};
+    // ASCII 小写折叠：<= 512 字节走栈缓冲，完全零堆分配
+    if (key.size() <= 512) {
+        std::array<char, 512> buf{};
         bool has_upper = false;
         for (size_t i = 0; i < key.size(); ++i) {
             char c = key[i];
@@ -509,65 +527,91 @@ bool I18nManager::loadJsonFileIntoLayer(const std::string& path, GlossaryLayer& 
     return loaded_any;
 }
 
-void I18nManager::parseDfcnTranslationsTsv(const std::string& path) {
-    if (!isRegularFileSafe(path)) {
-        return;
+void I18nManager::addTemplate(std::string_view source, std::string_view replacement) {
+    TemplateRule rule;
+    size_t start = 0;
+    while (start < source.size()) {
+        const auto open = source.find_first_of("{}", start);
+        if (open == std::string_view::npos) break;
+        if (source[open] != '{' || open + 2 >= source.size() || source[open + 2] != '}' ||
+            std::string_view("dsepnk").find(source[open + 1]) == std::string_view::npos) return;
+        rule.literals.emplace_back(source.substr(start, open - start));
+        rule.captures.push_back(source[open + 1]);
+        start = open + 3;
     }
-    std::ifstream ifs(path, std::ios::binary);
-    if (!ifs.is_open()) {
-        return;
+    rule.literals.emplace_back(source.substr(start));
+    if (rule.captures.empty()) return;
+    size_t total = 0, longest = 0;
+    std::string bucket;
+    for (const auto& literal : rule.literals) {
+        total += literal.size();
+        longest = std::max(longest, literal.size());
+        if (bucket.empty() && !literal.empty()) bucket = toAsciiLowerString(std::string_view(literal).substr(0, 4));
     }
+    if (total < 6 || longest < 4) return;
 
-    // 64KB 读缓冲以加速流式单遍解析
-    std::vector<char> io_buf(64 * 1024);
-    ifs.rdbuf()->pubsetbuf(io_buf.data(), static_cast<std::streamsize>(io_buf.size()));
-
-    std::string line;
-    line.reserve(256);
-
-    while (std::getline(ifs, line)) {
-        if (!line.empty() && line.back() == '\r') {
-            line.pop_back();
-        }
-        if (line.empty() || line[0] == '#') {
-            continue;
-        }
-
-        std::string_view sv(line);
-        const size_t tab1 = sv.find('\t');
-        if (tab1 == std::string_view::npos) {
-            continue;
-        }
-        std::string_view source = sv.substr(0, tab1);
-        if (source.empty() || source.size() > 80) {
-            continue;
-        }
-        if (source.starts_with("DFHack ")) {
-            continue;
-        }
-        if (source.find('{') != std::string_view::npos) {
-            continue;
-        }
-
-        const size_t tab2 = sv.find('\t', tab1 + 1);
-        std::string_view replacement = (tab2 == std::string_view::npos)
-            ? sv.substr(tab1 + 1)
-            : sv.substr(tab1 + 1, tab2 - tab1 - 1);
-        if (replacement.empty() || replacement.find('{') != std::string_view::npos) {
-            continue;
-        }
-
-        if (tab2 != std::string_view::npos) {
-            const size_t tab3 = sv.find('\t', tab2 + 1);
-            std::string_view flags = (tab3 == std::string_view::npos)
-                ? sv.substr(tab2 + 1)
-                : sv.substr(tab2 + 1, tab3 - tab2 - 1);
-            if (hasRestrictedDfcnFlag(flags)) {
-                continue;
+    std::array<size_t, 256> sequential{};
+    start = 0;
+    while (start < replacement.size()) {
+        const auto open = replacement.find_first_of("{}", start);
+        if (open == std::string_view::npos) break;
+        const auto close = replacement.find('}', open + 1);
+        if (replacement[open] != '{' || close == std::string_view::npos) return;
+        const auto token = replacement.substr(open + 1, close - open - 1);
+        if (token.empty() || std::string_view("dsepnk").find(token.front()) == std::string_view::npos) return;
+        size_t occurrence = 0;
+        if (token.size() == 1) occurrence = ++sequential[static_cast<unsigned char>(token.front())];
+        else {
+            for (char c : token.substr(1)) {
+                if (c < '0' || c > '9' || occurrence > rule.captures.size()) return;
+                occurrence = occurrence * 10 + static_cast<size_t>(c - '0');
             }
+            if (!occurrence) return;
         }
+        size_t capture = 0, count = 0;
+        for (; capture < rule.captures.size(); ++capture) {
+            if (rule.captures[capture] == token.front() && ++count == occurrence) break;
+        }
+        if (capture == rule.captures.size()) return;
+        rule.output.push_back({std::string(replacement.substr(start, open - start)), capture});
+        start = close + 1;
+    }
+    rule.output.push_back({std::string(replacement.substr(start)), std::string_view::npos});
+    template_buckets_[bucket].push_back(templates_.size());
+    templates_.push_back(std::move(rule));
+}
 
-        dfcn_.insert(source, replacement, false);
+void I18nManager::parseDfcnTranslationsTsv(const std::string& path) {
+    if (!isRegularFileSafe(path)) return;
+    std::ifstream ifs(path, std::ios::binary);
+    if (!ifs) {
+        std::fprintf(stderr, "modern-ui: cannot open optional DFCN TSV, skipping: %s\n", path.c_str());
+        return;
+    }
+    std::string line;
+    while (std::getline(ifs, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty() || line[0] == '#') continue;
+        const std::string_view sv(line);
+        const auto tab1 = sv.find('\t');
+        if (tab1 == std::string_view::npos) continue;
+        const auto source = sv.substr(0, tab1);
+        if (source.empty() || source.size() > 512 || hasInternalDomain(source)) continue;
+        const auto tab2 = sv.find('\t', tab1 + 1);
+        const auto replacement = sv.substr(tab1 + 1, tab2 == std::string_view::npos ? tab2 : tab2 - tab1 - 1);
+        const auto flags = tab2 == std::string_view::npos ? std::string_view{} : sv.substr(tab2 + 1, sv.find('\t', tab2 + 1) - tab2 - 1);
+        if (replacement.empty() || flags.find_first_of("qabuvD") != std::string_view::npos) continue;
+        const bool full_ui = flags.find('P') != std::string_view::npos;
+        const bool scoped = flags.find('h') != std::string_view::npos;
+        const bool templated = flags.find('t') != std::string_view::npos;
+        if (source.find_first_of("{}") != std::string_view::npos) {
+            if (templated && (full_ui || !scoped)) addTemplate(source, replacement);
+        } else if (!templated && (!scoped || full_ui) && replacement.find_first_of("{}") == std::string_view::npos) {
+            dfcn_.insert(source, replacement, false);
+        }
+    }
+    if (ifs.bad()) {
+        std::fprintf(stderr, "modern-ui: optional DFCN TSV read failed, skipping remainder: %s\n", path.c_str());
     }
 }
 
@@ -577,6 +621,7 @@ void I18nManager::parseDfcnProceduralTsv(const std::string& path) {
     }
     std::ifstream ifs(path, std::ios::binary);
     if (!ifs.is_open()) {
+        std::fprintf(stderr, "modern-ui: cannot open optional DFCN TSV, skipping: %s\n", path.c_str());
         return;
     }
 
@@ -600,7 +645,7 @@ void I18nManager::parseDfcnProceduralTsv(const std::string& path) {
             continue;
         }
         std::string_view source = sv.substr(0, tab1);
-        if (source.empty() || source.size() > 80 || source.find('{') != std::string_view::npos) {
+        if (source.empty() || source.size() > 512 || source.find('{') != std::string_view::npos) {
             continue;
         }
 
@@ -608,17 +653,33 @@ void I18nManager::parseDfcnProceduralTsv(const std::string& path) {
         std::string_view replacement = (tab2 == std::string_view::npos)
             ? sv.substr(tab1 + 1)
             : sv.substr(tab1 + 1, tab2 - tab1 - 1);
-        if (replacement.empty() || replacement.find('{') != std::string_view::npos) {
+        if (tab2 != std::string_view::npos) {
+            const auto tab3 = sv.find('\t', tab2 + 1);
+            if (fs::path(path).filename() == "instrument-translations.tsv") {
+                source = replacement;
+                replacement = sv.substr(tab2 + 1, tab3 == std::string_view::npos ? tab3 : tab3 - tab2 - 1);
+            } else if (replacement == "HEAD" || replacement == "ADJ" || replacement == "OF") {
+                replacement = sv.substr(tab2 + 1, tab3 == std::string_view::npos ? tab3 : tab3 - tab2 - 1);
+            }
+        }
+        if (source.empty() || source.size() > 512 || source.find_first_of("{}") != std::string_view::npos ||
+            hasInternalDomain(source) || replacement.empty() || replacement.find_first_of("{}") != std::string_view::npos) {
             continue;
         }
 
         // 不覆盖 translations.tsv 中已收录的条目
         dfcn_.insert(source, replacement, false);
     }
+    if (ifs.bad()) {
+        std::fprintf(stderr, "modern-ui: optional DFCN TSV read failed, skipping remainder: %s\n", path.c_str());
+    }
 }
 
 void I18nManager::discoverAndLoadDfcn(const std::string& game_root_path) {
     dfcn_.clear();
+    templates_.clear();
+    template_buckets_.clear();
+    status_.dfcn_templates = 0;
     status_.dfcn_detected = false;
     status_.dfcn_runtime_dir.clear();
     status_.dfcn_entries = 0;
@@ -641,6 +702,7 @@ void I18nManager::discoverAndLoadDfcn(const std::string& game_root_path) {
         }
         if (isRegularFileSafe(candidate / "translations.tsv") ||
             isRegularFileSafe(candidate / "procedural-terms.tsv") ||
+            isRegularFileSafe(candidate / "instrument-translations.tsv") ||
             isRegularFileSafe(candidate / "font.otf")) {
             std::error_code ec;
             fs::path norm = fs::weakly_canonical(candidate, ec);
@@ -658,13 +720,17 @@ void I18nManager::discoverAndLoadDfcn(const std::string& game_root_path) {
 
     dfcn_.reserve(40000);
     parseDfcnTranslationsTsv((found_dir / "translations.tsv").string());
-    parseDfcnProceduralTsv((found_dir / "procedural-terms.tsv").string());
+    for (const auto name : {"procedural-terms.tsv", "instrument-translations.tsv"}) {
+        parseDfcnProceduralTsv((found_dir / name).string());
+    }
+    status_.dfcn_templates = templates_.size();
     status_.dfcn_entries = dfcn_.exact.size();
 }
 
 void I18nManager::loadAll(const std::string& game_root_path,
                           const std::string& hack_root_path,
                           const std::string& custom_glossary_path) {
+    dynamic_cache_.clear();
     builtin_.clear();
     builtin_.reserve(512);
     loadEmbeddedFallback();
@@ -688,11 +754,13 @@ void I18nManager::loadAll(const std::string& game_root_path,
     status_.builtin_entries = builtin_.exact.size();
 
     discoverAndLoadDfcn(game_root_path);
+    setUiLanguage(configured_ui_language_);
     reloadUserGlossary(game_root_path, custom_glossary_path);
 }
 
 void I18nManager::reloadUserGlossary(const std::string& game_root_path,
                                      const std::string& custom_glossary_path) {
+    dynamic_cache_.clear();
     user_.clear();
     status_.user_entries = 0;
 
@@ -707,21 +775,233 @@ void I18nManager::reloadUserGlossary(const std::string& game_root_path,
     status_.user_entries = user_.exact.size();
 }
 
-std::string_view I18nManager::translateTerm(std::string_view raw, GlossaryMode mode) const noexcept {
-    if (mode == GlossaryMode::Original || raw.empty()) {
-        return raw;
+bool I18nManager::detectSystemPrefersChinese() noexcept {
+#if defined(_WIN32)
+    return PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_CHINESE;
+#else
+    for (const auto name : {"LC_ALL", "LC_MESSAGES", "LANG"}) {
+        const char* value = std::getenv(name);
+        if (value && value[0] != '\0') return std::string_view(value).starts_with("zh");
     }
+    return false;
+#endif
+}
+
+UiLanguage I18nManager::resolveUiLanguage(UiLanguage configured, bool dfcn_detected, bool system_prefers_zh) noexcept {
+    if (configured == UiLanguage::ZhCn || configured == UiLanguage::EnUs) return configured;
+    return dfcn_detected || system_prefers_zh ? UiLanguage::ZhCn : UiLanguage::EnUs;
+}
+
+void I18nManager::setUiLanguage(UiLanguage configured) noexcept {
+    configured_ui_language_ = configured;
+    status_.resolved_ui_language = resolveUiLanguage(configured, status_.dfcn_detected, detectSystemPrefersChinese());
+}
+
+void I18nManager::trimDynamicCacheIfNeeded() const noexcept {
+    if (dynamic_cache_.size() >= kDynamicCacheLimit) dynamic_cache_.clear();
+}
+
+bool I18nManager::findTerm(std::string_view raw, std::string_view& hit) const noexcept {
+    return user_.find(raw, hit) || dfcn_.find(raw, hit) || builtin_.find(raw, hit);
+}
+
+bool I18nManager::findInflectedTerm(std::string_view raw, std::string_view& hit) const noexcept {
+    if (findTerm(raw, hit)) return hasChinese(hit);
+    // 优先去 s，保留 axes -> axe、boulders -> boulder；再尝试 boxes -> box。
+    if (raw.size() > 2 && raw.ends_with('s') && findTerm(raw.substr(0, raw.size() - 1), hit)) return hasChinese(hit);
+    if (raw.size() > 3 && raw.ends_with("es") && findTerm(raw.substr(0, raw.size() - 2), hit)) return hasChinese(hit);
+    return false;
+}
+
+std::string I18nManager::translateNested(std::string_view raw, unsigned depth) const {
     std::string_view hit;
-    if (user_.find(raw, hit)) {
-        return hit;
+    if (findTerm(raw, hit)) return std::string(hit);
+    return depth <= 2 ? translateDynamic(raw, depth) : std::string{};
+}
+
+std::string I18nManager::matchTemplates(std::string_view raw, unsigned depth) const {
+    const auto lower = toAsciiLowerString(raw);
+    std::vector<size_t> candidates;
+    // 首字面段可能位于捕获之后；只探测 1..4 字节桶，不遍历全部规则。
+    for (size_t pos = 0; pos < lower.size(); ++pos) {
+        for (size_t len = 1; len <= 4 && pos + len <= lower.size(); ++len) {
+            const auto it = template_buckets_.find(std::string_view(lower).substr(pos, len));
+            if (it != template_buckets_.end()) candidates.insert(candidates.end(), it->second.begin(), it->second.end());
+        }
     }
-    if (dfcn_.find(raw, hit)) {
-        return hit;
+    std::sort(candidates.begin(), candidates.end());
+    candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+    for (const auto index : candidates) {
+        const auto& rule = templates_[index];
+        if (raw.size() < rule.literals.front().size() ||
+            !asciiEqual(raw.substr(0, rule.literals.front().size()), rule.literals.front())) continue;
+        std::vector<std::string_view> captures(rule.captures.size());
+        size_t budget = 4096; // 有界回溯，避免连续占位符在渲染线程上组合爆炸。
+        const auto match = [&](const auto& self, size_t slot, size_t pos) -> bool {
+            if (!budget) return false;
+            --budget;
+            if (slot == rule.captures.size()) return pos == raw.size();
+            const auto& next = rule.literals[slot + 1];
+            for (size_t end = pos + 1; end + next.size() <= raw.size(); ++end) {
+                const auto capture = raw.substr(pos, end - pos);
+                if (rule.captures[slot] == 'd' && !isInteger(capture)) continue;
+                if (!asciiEqual(raw.substr(end, next.size()), next)) continue;
+                captures[slot] = capture;
+                if (self(self, slot + 1, end + next.size())) return true;
+                if (!budget) return false;
+            }
+            return false;
+        };
+        if (!match(match, 0, rule.literals.front().size())) continue;
+        std::string result;
+        for (const auto& part : rule.output) {
+            result += part.literal;
+            if (part.capture == std::string_view::npos) continue;
+            const auto capture = captures[part.capture];
+            const auto type = rule.captures[part.capture];
+            if (type == 's') {
+                const auto translated = translateNested(capture, depth + 1);
+                result += hasChinese(translated) ? translated : std::string(capture);
+            } else if (type == 'e' || type == 'p' || type == 'n') {
+                std::string_view hit;
+                result += findTerm(capture, hit) ? hit : capture;
+            } else result += capture;
+        }
+        if (hasChinese(result)) return result;
     }
-    if (builtin_.find(raw, hit)) {
-        return hit;
+    return {};
+}
+
+std::string I18nManager::translateDynamic(std::string_view raw, unsigned depth) const {
+    if (raw.empty() || raw.size() > 512) return {};
+    auto core = raw;
+    bool stripped = true;
+    while (stripped && !core.empty()) {
+        stripped = false;
+        // 数量后缀先剥离，随后剥离核心两侧的品质标记。
+        size_t digits = core.size();
+        while (digits && core[digits - 1] >= '0' && core[digits - 1] <= '9') --digits;
+        if (digits < core.size() && digits && core[digits - 1] == 'x') {
+            core = core.substr(0, digits - 1);
+            stripped = true;
+        } else if (core.ends_with(']')) {
+            const auto open = core.rfind('[');
+            if (open != std::string_view::npos && open && isInteger(core.substr(open + 1, core.size() - open - 2))) {
+                core = core.substr(0, open);
+                stripped = true;
+            }
+        }
+        size_t leading = 0;
+        while (leading < core.size() && core[leading] >= '0' && core[leading] <= '9') ++leading;
+        if (leading && leading < core.size() && core[leading] == ' ') {
+            core.remove_prefix(leading + 1);
+            stripped = true;
+        }
+        for (const auto& [left, right] : {std::pair<std::string_view, std::string_view>{"-", "-"},
+                                        {"+", "+"}, {"*", "*"}, {"≡", "≡"}, {"☼", "☼"},
+                                        {"«", "»"}, {"(", ")"}, {"[", "]"}}) {
+            if (core.size() > left.size() + right.size() && core.starts_with(left) && core.ends_with(right)) {
+                core.remove_prefix(left.size());
+                core.remove_suffix(right.size());
+                stripped = true;
+                break;
+            }
+        }
+        while (!core.empty() && core.front() == ' ') { core.remove_prefix(1); stripped = true; }
+        while (!core.empty() && core.back() == ' ') { core.remove_suffix(1); stripped = true; }
     }
-    return raw;
+    if (core.size() != raw.size() && !core.empty()) {
+        const auto translated = translateNested(core, depth + 1);
+        if (hasChinese(translated)) {
+            const auto offset = static_cast<size_t>(core.data() - raw.data());
+            return std::string(raw.substr(0, offset)) + translated + std::string(raw.substr(offset + core.size()));
+        }
+    }
+    if (auto translated = matchTemplates(raw, depth); !translated.empty()) return translated;
+
+    for (const auto& [prefix, verb] : {std::pair<std::string_view, std::string_view>{"Make ", "制作"},
+                                     {"Construct ", "建造"}, {"Forge ", "锻造"}, {"Smelt ", "熔炼"},
+                                     {"Brew ", "酿造"}, {"Prepare ", "制备"}}) {
+        if (raw.size() <= prefix.size() || !asciiEqual(raw.substr(0, prefix.size()), prefix)) continue;
+        const auto object = raw.substr(prefix.size());
+        std::string_view hit;
+        if (findInflectedTerm(object, hit)) return std::string(verb) + std::string(hit);
+        if (depth < 2) {
+            auto translated = translateDynamic(object, depth + 1);
+            if (hasChinese(translated)) return std::string(verb) + translated;
+        }
+    }
+    for (const auto& [prefix, verb] : {std::pair<std::string_view, std::string_view>{"Encrust ", "镶嵌"}, {"Decorate ", "装饰"}}) {
+        if (raw.size() <= prefix.size() || !asciiEqual(raw.substr(0, prefix.size()), prefix)) continue;
+        const auto lower = toAsciiLowerString(raw);
+        const auto with = lower.find(" with ", prefix.size());
+        if (with == std::string::npos) continue;
+        const auto object = translateNested(raw.substr(prefix.size(), with - prefix.size()), depth + 1);
+        const auto material = translateNested(raw.substr(with + 6), depth + 1);
+        if (hasChinese(object) && hasChinese(material)) return "用" + material + std::string(verb) + object;
+    }
+
+    // 整个短语的单复数变体仍属于词表命中，无需拆成多个词组。
+    std::string_view inflected;
+    if (findInflectedTerm(raw, inflected)) return std::string(inflected);
+
+    // 短复合名词：最长词组优先，所有实词都必须命中，拒绝未知人名与地名。
+    std::array<std::string_view, 6> words{};
+    size_t count = 0, start = 0;
+    while (start < raw.size()) {
+        if (count == words.size()) return {};
+        const auto space = raw.find(' ', start);
+        const auto end = space == std::string_view::npos ? raw.size() : space;
+        if (end == start) return {};
+        words[count++] = raw.substr(start, end - start);
+        start = end + 1;
+    }
+    if (count < 2) return {};
+    std::string result;
+    size_t hits = 0;
+    for (size_t i = 0; i < count;) {
+        bool found = false;
+        for (size_t end = count; end > i; --end) {
+            const auto phrase = raw.substr(static_cast<size_t>(words[i].data() - raw.data()),
+                static_cast<size_t>(words[end - 1].data() + words[end - 1].size() - words[i].data()));
+            std::string_view hit;
+            bool matched = findInflectedTerm(phrase, hit);
+            // DFCN 的形容词前缀有时把分隔空格保存在原文中（如 "Rough-hewn "）。
+            if (!matched && end < count) {
+                const auto with_space = raw.substr(static_cast<size_t>(phrase.data() - raw.data()), phrase.size() + 1);
+                matched = findTerm(with_space, hit) && hasChinese(hit);
+            }
+            if (!matched) continue;
+            result += hit;
+            ++hits;
+            i = end;
+            found = true;
+            break;
+        }
+        if (found) continue;
+        if (i && i + 1 < count) {
+            const auto word = words[i];
+            if (asciiEqual(word, "of") || asciiEqual(word, "with") || asciiEqual(word, "from")) {
+                result += asciiEqual(word, "of") ? "的" : asciiEqual(word, "with") ? "配" : "来自";
+                ++i;
+                continue;
+            }
+        }
+        return {};
+    }
+    return hits >= 2 ? result : std::string{};
+}
+
+std::string_view I18nManager::translateTerm(std::string_view raw, GlossaryMode mode) const noexcept {
+    if (mode == GlossaryMode::Original || raw.empty()) return raw;
+    std::string_view hit;
+    if (findTerm(raw, hit)) return hit;
+    if (const auto it = dynamic_cache_.find(raw); it != dynamic_cache_.end()) return it->second;
+    // 达到上限后停止新增；已有 string_view 在同一帧内持续有效。
+    if (dynamic_cache_.size() >= kDynamicCacheLimit) return raw;
+    auto translated = translateDynamic(raw, 0);
+    if (!hasChinese(translated)) return raw;
+    return dynamic_cache_.try_emplace(std::string(raw), std::move(translated)).first->second;
 }
 
 namespace {
@@ -1128,6 +1408,29 @@ bool matchesTextOrPinyin(std::string_view text, std::string_view query) noexcept
     const std::string_view full_sv(full_buf.data(), full_len);
     const std::string_view init_sv(init_buf.data(), init_len);
     return containsCaseInsensitiveAscii(full_sv, q_sv) || containsCaseInsensitiveAscii(init_sv, q_sv);
+}
+
+std::string plainAnnouncementText(std::string_view text) {
+    std::string result;
+    result.reserve(text.size());
+    for(size_t i=0;i<text.size();) {
+        if(text.substr(i,2)=="[[" || text.substr(i,2)=="]]") {
+            result.push_back(text[i]); i+=2; continue;
+        }
+        if(text[i]=='[') {
+            const auto end=text.find(']',i+1);
+            if(end!=std::string_view::npos) {
+                const auto tag=text.substr(i+1,end-i-1);
+                if(tag=="B") { result.append("\n\n"); i=end+1; continue; }
+                if(tag.starts_with("C:") && tag.size()>2 &&
+                   tag.substr(2).find_first_not_of("0123456789:")==std::string_view::npos) {
+                    i=end+1; continue;
+                }
+            }
+        }
+        result.push_back(text[i++]);
+    }
+    return result;
 }
 
 } // namespace modern_ui

@@ -1,8 +1,11 @@
 #include "m1_hud.h"
 
 #include "bridge/viewport_projector.h"
+#include "modern_widgets.h"
+#include "ui_locale.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -19,38 +22,37 @@ constexpr ImGuiWindowFlags kHudBaseFlags =
     ImGuiWindowFlags_NoFocusOnAppearing |
     ImGuiWindowFlags_NoNav;
 
-constexpr float kWideSingleRowMinEffW = 1260.0f;
 constexpr float kCompactSingleRowMinEffW = 920.0f;
 
 std::string svToStr(std::string_view sv) {
     return std::string(sv.data(), sv.size());
 }
 
-const char* hotkeyActionLabel(HotkeyAction action) noexcept {
+const char* hotkeyActionLabel(HotkeyAction action, bool en) noexcept {
     switch (action) {
-        case HotkeyAction::ToggleHud:      return "显示现代界面";
-        case HotkeyAction::ToggleGlossary: return "切换词表/原文";
-        case HotkeyAction::ToggleLabor:    return "矮人职责矩阵";
-        case HotkeyAction::ToggleOrders:   return "工单流水线看板";
-        case HotkeyAction::ToggleMilitary: return "军团排班面板";
-        case HotkeyAction::ToggleOverlay:  return "空间物流叠层";
+        case HotkeyAction::ToggleHud:      return uiText(en, "显示现代界面", "Toggle Modern HUD");
+        case HotkeyAction::ToggleGlossary: return uiText(en, "切换词表/原文", "Toggle Glossary / Original");
+        case HotkeyAction::ToggleLabor:    return uiText(en, "矮人职责矩阵", "Labor Matrix");
+        case HotkeyAction::ToggleOrders:   return uiText(en, "工单流水线看板", "Work Orders");
+        case HotkeyAction::ToggleMilitary: return uiText(en, "军团排班面板", "Military Schedule");
+        case HotkeyAction::ToggleOverlay:  return uiText(en, "空间物流叠层", "Spatial Overlay");
     }
-    return "显示现代界面";
+    return uiText(en, "显示现代界面", "Toggle Modern HUD");
 }
 
-std::string formatWakeCapsuleLabel(std::string_view chord) {
+std::string formatWakeCapsuleLabel(std::string_view chord, bool en) {
     if (chord.empty()) {
-        return "现代界面";
+        return uiText(en, "现代界面", "Modern UI");
     }
-    std::string out = "现代界面 [";
+    std::string out = uiText(en, "现代界面 [", "Modern UI [");
     out.append(chord.data(), chord.size());
     out.push_back(']');
     return out;
 }
 
-std::string formatTooltipHotkeyTag(std::string_view chord) {
+std::string formatTooltipHotkeyTag(std::string_view chord, bool en) {
     if (chord.empty()) {
-        return "[未绑定]";
+        return uiText(en, "[未绑定]", "[Unbound]");
     }
     std::string out;
     out.reserve(chord.size() + 2);
@@ -89,32 +91,44 @@ std::string formatPrefixHotkeyLabel(std::string_view chord, std::string_view bas
     return out;
 }
 
-std::string translateHotkeyErrorToChinese(std::string_view err) {
+std::string translateHotkeyError(std::string_view err, bool en) {
     if (err.find("DFCN") != std::string_view::npos) {
-        return "已拒绝：Shift+F1/F5/F6/F8 为 DFCN 汉化保留热键";
+        return uiText(en,
+                      "已拒绝：Shift+F1/F5/F6/F8 为 DFCN 汉化保留热键",
+                      "Rejected: Shift+F1/F5/F6/F8 are reserved for DFCN");
     }
     if (err.find("Super/Win") != std::string_view::npos) {
-        return "已拒绝：不支持 Win/Super 修饰键";
+        return uiText(en,
+                      "已拒绝：不支持 Win/Super 修饰键",
+                      "Rejected: Win/Super modifier is not supported");
     }
     if (err.find("Ctrl or Alt") != std::string_view::npos) {
-        return "已拒绝：字母与数字热键必须配合 Ctrl 或 Alt 修饰键";
+        return uiText(en,
+                      "已拒绝：字母与数字热键必须配合 Ctrl 或 Alt 修饰键",
+                      "Rejected: letter/digit hotkeys require Ctrl or Alt");
     }
     if (err.find("Escape") != std::string_view::npos) {
-        return "已拒绝：Esc 保留用于关闭面板与取消录制";
+        return uiText(en,
+                      "已拒绝：Esc 保留用于关闭面板与取消录制",
+                      "Rejected: Esc is reserved for closing panels and canceling");
     }
     if (err.find("Duplicate hotkey") != std::string_view::npos) {
-        return "已拒绝：该热键已被其他动作占用";
+        return uiText(en,
+                      "已拒绝：该热键已被其他动作占用",
+                      "Rejected: hotkey is already bound to another action");
     }
-    return "已拒绝：仅支持 F1-F12 或 Ctrl/Alt + 字母/数字组合键";
+    return uiText(en,
+                  "已拒绝：仅支持 F1-F12 或 Ctrl/Alt + 字母/数字组合键",
+                  "Rejected: only F1-F12 or Ctrl/Alt + letter/digit chords are supported");
 }
 
-const char* stressTierLabel(uint8_t tier) noexcept {
+const char* stressTierLabel(uint8_t tier, bool en) noexcept {
     switch (tier) {
-        case 0: return "愉悦振奋";
-        case 1: return "情绪平稳";
-        case 2: return "高压紧绷";
-        case 3: return "濒临崩溃";
-        default: return "情绪平稳";
+        case 0: return uiText(en, "愉悦振奋", "Elated");
+        case 1: return uiText(en, "情绪平稳", "Calm");
+        case 2: return uiText(en, "高压紧绷", "Stressed");
+        case 3: return uiText(en, "濒临崩溃", "Critical");
+        default: return uiText(en, "情绪平稳", "Calm");
     }
 }
 
@@ -138,13 +152,13 @@ float stressTierFraction(uint8_t tier) noexcept {
     }
 }
 
-const char* severityLabel(AlertSeverity sev) noexcept {
+const char* severityLabel(AlertSeverity sev, bool en) noexcept {
     switch (sev) {
-        case AlertSeverity::Crisis:  return "危机";
-        case AlertSeverity::Warning: return "警告";
-        case AlertSeverity::Info:    return "通知";
+        case AlertSeverity::Crisis:  return uiText(en, "危机", "Crisis");
+        case AlertSeverity::Warning: return uiText(en, "警告", "Warning");
+        case AlertSeverity::Info:    return uiText(en, "通知", "Notice");
     }
-    return "通知";
+    return uiText(en, "通知", "Notice");
 }
 
 ImVec4 severityColorVec(AlertSeverity sev, const ThemePalette& palette) noexcept {
@@ -156,71 +170,166 @@ ImVec4 severityColorVec(AlertSeverity sev, const ThemePalette& palette) noexcept
     return palette.info;
 }
 
-void drawTopBarDivider(const ThemePalette& palette, float scale, float gap = 7.0f) {
-    ImGui::SameLine(0.0f, gap * scale);
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float h = ImGui::GetFrameHeight();
-    ImGui::GetWindowDrawList()->AddLine(
-        ImVec2(p.x, p.y + 3.0f * scale),
-        ImVec2(p.x, p.y + h - 3.0f * scale),
-        palette.col_border_shadow,
-        1.0f);
-    ImGui::Dummy(ImVec2(1.0f, h));
-    ImGui::SameLine(0.0f, gap * scale);
+IconId seasonIconId(std::string_view key) noexcept {
+    if (key == "summer") return IconId::SeasonSummer;
+    if (key == "autumn") return IconId::SeasonAutumn;
+    if (key == "winter") return IconId::SeasonWinter;
+    return IconId::SeasonSpring;
 }
 
-void renderMetricChip(const char* label,
-                      int32_t value,
-                      const ImVec4& value_col,
-                      const ThemePalette& palette,
-                      float scale,
-                      bool pulse_alert = false,
-                      bool compact = false) {
-    char buf[64];
-    std::snprintf(buf, sizeof(buf), "%s %d", label, static_cast<int>(value));
+ImU32 seasonIconColor(std::string_view key, const ThemePalette& palette) noexcept {
+    if (key == "summer") return palette.col_warning;
+    if (key == "autumn") return palette.col_accent_primary;
+    if (key == "winter") return palette.col_info;
+    return palette.col_healthy;
+}
 
-    const ImVec2 text_sz = ImGui::CalcTextSize(buf);
-    const ImVec2 pad = compact ? ImVec2(4.5f * scale, 2.0f * scale) : ImVec2(6.0f * scale, 2.5f * scale);
-    const ImVec2 sz(text_sz.x + pad.x * 2.0f, text_sz.y + pad.y * 2.0f);
-    const ImVec2 p0 = ImGui::GetCursorScreenPos();
-    const ImVec2 p1(p0.x + sz.x, p0.y + sz.y);
-
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    ImVec4 bg = palette.bg_panel;
-    ImVec4 border = palette.border_shadow;
-    ImVec4 txt = value_col;
-
-    if (pulse_alert) {
-        const float wave = 0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 6.5f);
-        bg = ImVec4(
-            palette.crisis.x * (0.28f + 0.25f * wave) + palette.bg_obsidian.x * 0.55f,
-            palette.crisis.y * (0.20f + 0.12f * wave) + palette.bg_obsidian.y * 0.55f,
-            palette.crisis.z * 0.18f + palette.bg_obsidian.z * 0.55f,
-            0.96f);
-        border = ImVec4(
-            palette.warning.x * (1.0f - wave) + palette.crisis.x * wave,
-            palette.warning.y * (1.0f - wave) + palette.crisis.y * wave,
-            palette.warning.z * (1.0f - wave) + palette.crisis.z * wave,
-            0.95f);
-        txt = ImVec4(1.0f, 0.88f - 0.35f * wave, 0.72f - 0.35f * wave, 1.0f);
+IconId stressTierIcon(uint8_t tier) noexcept {
+    switch (tier) {
+        case 0: return IconId::MoodHappy;
+        case 1: return IconId::MoodNeutral;
+        case 2: return IconId::MoodStressed;
+        case 3: return IconId::MoodCrisis;
+        default: return IconId::MoodNeutral;
     }
+}
 
-    dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(bg), 3.0f * scale);
-    dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(border), 3.0f * scale, 0, 1.0f);
+IconId alertSeverityIcon(AlertSeverity sev) noexcept {
+    switch (sev) {
+        case AlertSeverity::Crisis:  return IconId::AlertCrisis;
+        case AlertSeverity::Warning: return IconId::AlertWarning;
+        case AlertSeverity::Info:    return IconId::AlertInfo;
+    }
+    return IconId::AlertInfo;
+}
 
-    // 区分标签次要色与数值高亮色
-    const ImVec2 label_sz = ImGui::CalcTextSize(label);
-    dl->AddText(ImVec2(p0.x + pad.x, p0.y + pad.y),
-                pulse_alert ? ImGui::ColorConvertFloat4ToU32(txt) : palette.col_text_secondary,
-                label);
+ImVec4 alertSeverityContainer(AlertSeverity sev, const ThemePalette& palette) noexcept {
+    switch (sev) {
+        case AlertSeverity::Crisis:  return palette.crisis_container;
+        case AlertSeverity::Warning: return palette.warning_container;
+        case AlertSeverity::Info:    return palette.info_container;
+    }
+    return palette.info_container;
+}
 
-    char num_buf[32];
-    std::snprintf(num_buf, sizeof(num_buf), " %d", static_cast<int>(value));
-    dl->AddText(ImVec2(p0.x + pad.x + label_sz.x, p0.y + pad.y),
-                ImGui::ColorConvertFloat4ToU32(txt),
-                num_buf);
+std::string truncateUtf8ToWidth(const std::string& text,
+                                ImFont* font,
+                                float font_size,
+                                float max_width) {
+    if (text.empty() || max_width <= 8.0f) {
+        return text;
+    }
+    ImFont* f = (font != nullptr) ? font : ImGui::GetFont();
+    if (f == nullptr) {
+        return text;
+    }
+    const float sz = (font_size > 0.0f) ? font_size : f->FontSize;
+    if (f->CalcTextSizeA(sz, FLT_MAX, 0.0f, text.c_str()).x <= max_width) {
+        return text;
+    }
+    const float ell_w = f->CalcTextSizeA(sz, FLT_MAX, 0.0f, "…").x;
+    const float budget = std::max(0.0f, max_width - ell_w);
+    size_t best = 0;
+    size_t i = 0;
+    while (i < text.size()) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        size_t step = 1;
+        if ((c & 0xE0u) == 0xC0u) step = 2;
+        else if ((c & 0xF0u) == 0xE0u) step = 3;
+        else if ((c & 0xF8u) == 0xF0u) step = 4;
+        const size_t next = std::min(text.size(), i + step);
+        const float w = f->CalcTextSizeA(sz, FLT_MAX, 0.0f, text.data(), text.data() + next).x;
+        if (w > budget) {
+            break;
+        }
+        best = next;
+        i = next;
+    }
+    if (best == 0) {
+        return "…";
+    }
+    return text.substr(0, best) + "…";
+}
 
-    ImGui::Dummy(sz);
+void drawIslandVerticalDivider(ImDrawList* dl,
+                               float x,
+                               float y0,
+                               float y1,
+                               const ThemePalette& palette) {
+    if (dl != nullptr && y1 > y0) {
+        dl->AddLine(ImVec2(x, y0), ImVec2(x, y1), palette.col_outline_subtle, 1.0f);
+    }
+}
+
+float calcIconActionButtonWidth(IconId icon,
+                                const char* label,
+                                const FontManager& fonts,
+                                float scale,
+                                float explicit_w = 0.0f) {
+    if (explicit_w > 0.0f) {
+        return explicit_w;
+    }
+    ImFont* font = (fonts.bodyFont() != nullptr) ? fonts.bodyFont() : ImGui::GetFont();
+    const float font_sz = (font != nullptr) ? font->FontSize : (15.0f * scale);
+    const bool has_icon = (icon != IconId::Count);
+    const bool has_label = (label != nullptr && label[0] != '\0');
+    const ImVec2 text_sz = (has_label && font != nullptr)
+        ? font->CalcTextSizeA(font_sz, FLT_MAX, 0.0f, label)
+        : ImVec2(0.0f, 0.0f);
+    const float pad_x = 10.0f * scale;
+    const float icon_sz = 16.0f * scale;
+    const float gap = (has_icon && has_label) ? (6.0f * scale) : 0.0f;
+    return pad_x * 2.0f + (has_icon ? icon_sz : 0.0f) + gap + text_sz.x;
+}
+
+std::string formatTileSummaryLocalized(const FortressSnapshot& snapshot,
+                                       const I18nManager& i18n,
+                                       GlossaryMode mode) {
+    const bool en = i18n.isEnglishUi();
+    if (snapshot.selected_tile_summary.empty()) {
+        return uiText(en, "地块", "Tile");
+    }
+    if (mode == GlossaryMode::Original) {
+        return snapshot.selected_tile_summary;
+    }
+    std::string out;
+    size_t pos = 0;
+    bool first = true;
+    while (pos <= snapshot.selected_tile_summary.size()) {
+        const size_t sep = snapshot.selected_tile_summary.find(" | ", pos);
+        const std::string_view part = (sep == std::string_view::npos)
+            ? std::string_view(snapshot.selected_tile_summary).substr(pos)
+            : std::string_view(snapshot.selected_tile_summary).substr(pos, sep - pos);
+        if (!first) {
+            out += " · ";
+        }
+        first = false;
+        if (part.rfind("Magma ", 0) == 0) {
+            out += uiText(en, "岩浆 ", "Magma ");
+            out.append(part.substr(6));
+        } else if (part.rfind("Water ", 0) == 0) {
+            out += uiText(en, "积水 ", "Water ");
+            out.append(part.substr(6));
+        } else if (part == "Stockpile") {
+            out += uiText(en, "储藏区", "Stockpile");
+        } else if (part.rfind("Dig: ", 0) == 0) {
+            const std::string_view dig_kind = part.substr(5);
+            if (dig_kind == "Default") out += uiText(en, "挖掘", "Dig");
+            else if (dig_kind == "Channel") out += uiText(en, "挖沟渠", "Channel");
+            else if (dig_kind == "UpStair") out += uiText(en, "上行阶梯", "Up Stair");
+            else if (dig_kind == "DownStair") out += uiText(en, "下行阶梯", "Down Stair");
+            else if (dig_kind == "UpDownStair") out += uiText(en, "双向阶梯", "Up/Down Stair");
+            else if (dig_kind == "Ramp") out += uiText(en, "挖坡道", "Ramp");
+            else out += uiText(en, "挖掘标记", "Dig Designation");
+        } else {
+            out += svToStr(i18n.translateTerm(part, mode));
+        }
+        if (sep == std::string_view::npos) {
+            break;
+        }
+        pos = sep + 3;
+    }
+    return out;
 }
 
 } // namespace
@@ -228,13 +337,19 @@ void renderMetricChip(const char* label,
 float M1Hud::topBarHeight(const ImVec2& display_size, float scale) noexcept {
     const float clamped = FontManager::clampScale(scale);
     const float eff_w = display_size.x / clamped;
-    return (eff_w < kCompactSingleRowMinEffW) ? (68.0f * clamped) : (38.0f * clamped);
+    return (eff_w < kCompactSingleRowMinEffW) ? (88.0f * clamped) : (54.0f * clamped);
 }
 
-float M1Hud::bottomDockHeight(float scale, bool ui_takeover_active, bool hud_visible) noexcept {
+float M1Hud::bottomDockHeight(float scale,
+                              bool ui_takeover_active,
+                              bool hud_visible,
+                              bool compact_icon_dock) noexcept {
     const float clamped = FontManager::clampScale(scale);
     if (ui_takeover_active) {
-        return hud_visible ? (42.0f * clamped) : 0.0f;
+        if (!hud_visible) {
+            return 0.0f;
+        }
+        return (compact_icon_dock ? 58.0f : 68.0f) * clamped;
     }
     return 62.0f * clamped;
 }
@@ -272,7 +387,7 @@ void M1Hud::notifyRejectedHotkeyCapture(std::string reason) {
     hotkey_feedback_msg_ = std::move(reason);
 }
 
-bool M1Hud::applyCapturedHotkeyChord(std::string_view raw_chord, ModConfig& config) {
+bool M1Hud::applyCapturedHotkeyChord(std::string_view raw_chord, ModConfig& config, bool en) {
     if (!capturing_hotkey_) {
         return false;
     }
@@ -289,7 +404,7 @@ bool M1Hud::applyCapturedHotkeyChord(std::string_view raw_chord, ModConfig& conf
     std::string canonical;
     std::string err;
     if (!normalizeHotkeyChord(raw_chord, canonical, err)) {
-        hotkey_feedback_msg_ = translateHotkeyErrorToChinese(err);
+        hotkey_feedback_msg_ = translateHotkeyError(err, en);
         return false;
     }
 
@@ -298,8 +413,10 @@ bool M1Hud::applyCapturedHotkeyChord(std::string_view raw_chord, ModConfig& conf
             continue;
         }
         if (config.hotkeys.get(other) == canonical) {
-            hotkey_feedback_msg_ = "已拒绝：" + canonical + " 已被「" +
-                                   hotkeyActionLabel(other) + "」占用，请先解绑或换用其他按键";
+            hotkey_feedback_msg_ = std::string(uiText(en, "已拒绝：", "Rejected: ")) + canonical +
+                                   uiText(en, " 已被「", " is already bound to \"") +
+                                   hotkeyActionLabel(other, en) +
+                                   uiText(en, "」占用，请先解绑或换用其他按键", "\". Unbind it or choose another key");
             return false;
         }
     }
@@ -307,7 +424,7 @@ bool M1Hud::applyCapturedHotkeyChord(std::string_view raw_chord, ModConfig& conf
     HotkeyBindings candidate = config.hotkeys;
     candidate.mutableGet(capturing_action_) = canonical;
     if (!normalizeAndValidateHotkeys(candidate, err)) {
-        hotkey_feedback_msg_ = translateHotkeyErrorToChinese(err);
+        hotkey_feedback_msg_ = translateHotkeyError(err, en);
         return false;
     }
 
@@ -619,7 +736,8 @@ void M1Hud::clearInteractiveRects() noexcept {
 
 void M1Hud::resetInteractiveRectsToWakeCapsule(const ImVec2& display_size,
                                                float scale,
-                                               std::string_view toggle_hud_chord) {
+                                               std::string_view toggle_hud_chord,
+                                               bool en) {
     clearInteractiveRects();
     if (display_size.x <= 0.0f || display_size.y <= 0.0f) {
         return;
@@ -627,7 +745,7 @@ void M1Hud::resetInteractiveRectsToWakeCapsule(const ImVec2& display_size,
 
     const float clamped = FontManager::clampScale(scale);
     const float pad = 10.0f * clamped;
-    const std::string wake_lbl = formatWakeCapsuleLabel(toggle_hud_chord);
+    const std::string wake_lbl = formatWakeCapsuleLabel(toggle_hud_chord, en);
     float est_w = (toggle_hud_chord.empty() ? 88.0f : 136.0f) * clamped;
     float est_h = 28.0f * clamped;
 
@@ -718,9 +836,12 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                               const I18nManager& i18n,
                               const FontManager& fonts,
                               const ThemePalette& palette,
+                              const IconAtlas& icons,
                               const LocalizationStatus& loc_status,
                               std::vector<UiCommand>& out_commands) {
     HudUpdateResult res{};
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
     const float scale = FontManager::clampScale(config.ui_scale);
     interactive_rects_.clear();
     active_panel_rect_index_ = kNoRectIndex;
@@ -765,6 +886,7 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                               i18n,
                               fonts,
                               palette,
+                              icons,
                               out_commands,
                               &toggle_settings);
         if (toggle_settings) {
@@ -780,6 +902,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                  local_render_us,
                                  fonts,
                                  palette,
+                                 icons,
+                                 en,
                                  loc_status,
                                  config,
                                  res,
@@ -795,7 +919,10 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
 
     const bool show_full_fortress_hud =
         snapshot.world_loaded && (snapshot.ui_takeover_active || snapshot.in_dwarfmode_default);
-    const float bottom_reserve = bottomDockHeight(scale, snapshot.ui_takeover_active, config.hud_visible);
+    const float bottom_reserve = bottomDockHeight(scale,
+                                                  snapshot.ui_takeover_active,
+                                                  config.hud_visible,
+                                                  config.compact_icon_dock);
     const float bar_h = topBarHeight(display_size, scale);
 
     if (!snapshot.world_loaded) {
@@ -837,9 +964,9 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
 
     if (!config.hud_visible && !settings_open_ && !system_menu_open_) {
         if (!snapshot.ui_takeover_active) {
-            renderWakeCapsule(display_size, scale, palette, config, res, out_commands);
+            renderWakeCapsule(display_size, scale, palette, en, config, res, out_commands);
         } else if (snapshot.saving_in_progress) {
-            renderSavingBanner(display_size, 0.0f, scale, palette);
+            renderSavingBanner(display_size, 0.0f, scale, palette, en);
         }
         return res;
     }
@@ -847,14 +974,14 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
     if (config.hud_visible) {
         if (!snapshot.world_loaded) {
             active_preview_ = PreviewModule::None;
-            renderMainMenuBadge(display_size, scale, palette, loc_status, config, res, out_commands);
+            renderMainMenuBadge(display_size, scale, palette, en, loc_status, config, res, out_commands);
         } else if (show_full_fortress_hud) {
             if (snapshot.ui_takeover_active) {
                 renderMapCursorCanvas(display_size, scale, snapshot, palette);
-                m6_construction_dock_.renderPreviewCanvas(display_size, scale, snapshot, hovered_map_tile_, palette);
-                m7_zones_burrows_.renderPreviewCanvas(display_size, scale, snapshot, hovered_map_tile_, palette);
+                m6_construction_dock_.renderPreviewCanvas(display_size, scale, snapshot, hovered_map_tile_, palette, en);
+                m7_zones_burrows_.renderPreviewCanvas(display_size, scale, snapshot, hovered_map_tile_, palette, en);
             }
-            renderFortressTopBar(display_size, scale, snapshot, i18n, palette, config, res, out_commands);
+            renderFortressTopBar(display_size, scale, snapshot, i18n, fonts, palette, icons, config, res, out_commands);
             // M5 纯背景画布绘制于顶栏之后、警报栈/速查卡/模态面板之前，严禁注册 interactive_rects_
             m5_spatial_overlay_.renderBackground(display_size,
                                                  bar_h,
@@ -866,20 +993,73 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                                  palette,
                                                  bottom_reserve);
             if (active_preview_ != PreviewModule::None) {
-                renderDockPreviewPopover(display_size, scale, fonts, palette);
+                renderDockPreviewPopover(display_size, scale, fonts, palette, en);
+            }
+            float selected_card_min_y = 0.0f;
+            const bool show_map_selection = !hasActiveMainPanel() &&
+                !hasActiveM8Inspector() && !isM6DrawerOpen() && !isM7DrawerOpen() &&
+                !settings_open_ && !system_menu_open_;
+            if (show_map_selection && (snapshot.selected_unit.present || snapshot.selected_building.present)) {
+                selected_card_min_y = renderSelectedEntityCard(display_size,
+                                                               bottom_reserve,
+                                                               scale,
+                                                               snapshot,
+                                                               i18n,
+                                                               fonts,
+                                                               palette,
+                                                               icons,
+                                                               eff_mode,
+                                                               out_commands);
             }
             if (!snapshot.alerts.empty() &&
                 !hasActiveMainPanel() &&
                 !hasActiveM8Inspector() &&
                 !settings_open_ &&
                 !system_menu_open_) {
-                renderAlertStack(display_size, bottom_reserve, scale, snapshot, i18n, palette, config.glossary_mode, out_commands);
+                renderAlertStack(display_size,
+                                 bottom_reserve,
+                                 selected_card_min_y,
+                                 scale,
+                                 snapshot,
+                                 i18n,
+                                 fonts,
+                                 palette,
+                                 icons,
+                                 eff_mode,
+                                 out_commands);
             }
-            if (snapshot.selected_unit.present || snapshot.selected_building.present) {
-                renderSelectedEntityCard(display_size, bottom_reserve, scale, snapshot, i18n, fonts, palette, config.glossary_mode, out_commands);
+            if (snapshot.ui_takeover_active &&
+                !hasActiveMainPanel() &&
+                !hasActiveM8Inspector() &&
+                !settings_open_ &&
+                !system_menu_open_) {
+                renderMinimapIsland(display_size,
+                                    bar_h,
+                                    bottom_reserve,
+                                    scale,
+                                    snapshot,
+                                    fonts,
+                                    palette,
+                                    icons,
+                                    en,
+                                    config,
+                                    res,
+                                    out_commands);
             }
             if (snapshot.ui_takeover_active) {
-                renderBottomDock(display_size, scale, snapshot, i18n, palette, config, out_commands);
+                if (snapshot.selected_map_coord.valid() && show_map_selection) {
+                    renderSelectedTileCapsule(display_size,
+                                              bottom_reserve,
+                                              scale,
+                                              snapshot,
+                                              i18n,
+                                              fonts,
+                                              palette,
+                                              icons,
+                                              config,
+                                              out_commands);
+                }
+                renderBottomDock(display_size, scale, snapshot, i18n, fonts, palette, icons, config, out_commands);
             }
             if (m6_construction_dock_.isDrawerOpen()) {
                 ImVec2 m6_pos{};
@@ -894,6 +1074,7 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                                        i18n,
                                                        fonts,
                                                        palette,
+                                                       icons,
                                                        out_commands,
                                                        &m6_pos,
                                                        &m6_sz) &&
@@ -1120,12 +1301,12 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                 }
             }
             if (snapshot.saving_in_progress) {
-                renderSavingBanner(display_size, bar_h, scale, palette);
+                renderSavingBanner(display_size, bar_h, scale, palette, en);
             }
         } else {
             // 原版子菜单下仅显示右上角避让胶囊，不绘制警报栈与左下速查卡
             active_preview_ = PreviewModule::None;
-            renderSubmenuAvoidanceCapsule(display_size, scale, snapshot, palette, out_commands);
+            renderSubmenuAvoidanceCapsule(display_size, scale, snapshot, palette, en, out_commands);
         }
     }
 
@@ -1139,6 +1320,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                              local_render_us,
                              fonts,
                              palette,
+                             icons,
+                             en,
                              loc_status,
                              config,
                              res,
@@ -1154,6 +1337,7 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                          i18n,
                          fonts,
                          palette,
+                         icons,
                          config,
                          out_commands);
     }
@@ -1191,6 +1375,7 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
 void M1Hud::renderWakeCapsule(const ImVec2& display_size,
                               float scale,
                               const ThemePalette& palette,
+                              bool en,
                               ModConfig& config,
                               HudUpdateResult& res,
                               std::vector<UiCommand>& out_commands) {
@@ -1202,7 +1387,7 @@ void M1Hud::renderWakeCapsule(const ImVec2& display_size,
 
     if (ImGui::Begin("##ModernUiWakeCapsule", nullptr, kHudBaseFlags | ImGuiWindowFlags_AlwaysAutoResize)) {
         recordCurrentWindowRect();
-        const std::string wake_lbl = formatWakeCapsuleLabel(config.hotkeys.toggle_hud);
+        const std::string wake_lbl = formatWakeCapsuleLabel(config.hotkeys.toggle_hud, en);
         if (ImGui::SmallButton(wake_lbl.c_str())) {
             config.hud_visible = true;
             res.config_changed = true;
@@ -1210,9 +1395,14 @@ void M1Hud::renderWakeCapsule(const ImVec2& display_size,
         }
         if (ImGui::IsItemHovered()) {
             if (!config.hotkeys.toggle_hud.empty()) {
-                ImGui::SetTooltip("点击或按 %s 恢复现代矢量界面", config.hotkeys.toggle_hud.c_str());
+                ImGui::SetTooltip(uiText(en,
+                                         "点击或按 %s 恢复现代矢量界面",
+                                         "Click or press %s to restore Modern UI"),
+                                  config.hotkeys.toggle_hud.c_str());
             } else {
-                ImGui::SetTooltip("点击恢复现代矢量界面 (热键未绑定)");
+                ImGui::SetTooltip("%s", uiText(en,
+                                               "点击恢复现代矢量界面 (热键未绑定)",
+                                               "Click to restore Modern UI (hotkey unbound)"));
             }
         }
         drawCarvedPanelDecor(ImGui::GetWindowDrawList(),
@@ -1231,6 +1421,7 @@ void M1Hud::renderWakeCapsule(const ImVec2& display_size,
 void M1Hud::renderMainMenuBadge(const ImVec2& display_size,
                                 float scale,
                                 const ThemePalette& palette,
+                                bool en,
                                 const LocalizationStatus& loc_status,
                                 ModConfig& config,
                                 HudUpdateResult& res,
@@ -1241,18 +1432,25 @@ void M1Hud::renderMainMenuBadge(const ImVec2& display_size,
 
     if (ImGui::Begin("##ModernUiMainMenuBadge", nullptr, kHudBaseFlags | ImGuiWindowFlags_AlwaysAutoResize)) {
         recordCurrentWindowRect();
-        ImGui::TextColored(palette.border_gold, "矮人要塞 · 现代界面重制 v0.1");
+        ImGui::TextColored(palette.border_gold,
+                           "%s",
+                           uiText(en, "矮人要塞 · 现代界面重制 v0.1", "Dwarf Fortress · Modern UI v0.1"));
         ImGui::SameLine(0.0f, 8.0f * scale);
         ImGui::TextDisabled("|");
         ImGui::SameLine(0.0f, 8.0f * scale);
 
         if (loc_status.dfcn_detected) {
             ImGui::TextColored(palette.healthy,
-                               "DFCN词库: 已挂载(%zu条)",
-                               loc_status.dfcn_entries);
+                               uiText(en,
+                                      "DFCN词库: 已挂载(%zu条/%zu模板)",
+                                      "DFCN: Mounted (%zu terms / %zu templates)"),
+                               loc_status.dfcn_entries,
+                               loc_status.dfcn_templates);
         } else {
             ImGui::TextColored(palette.warning,
-                               "DFCN词库: 未检测到(内置%zu条)",
+                               uiText(en,
+                                      "DFCN词库: 未检测到(内置%zu条)",
+                                      "DFCN: Not detected (%zu built-in)"),
                                loc_status.builtin_entries);
         }
 
@@ -1262,7 +1460,9 @@ void M1Hud::renderMainMenuBadge(const ImVec2& display_size,
 
         const std::string mode_btn = formatPrefixHotkeyLabel(
             config.hotkeys.toggle_glossary,
-            (config.glossary_mode == GlossaryMode::GlossaryLookup) ? "词表模式" : "原文模式");
+            (config.glossary_mode == GlossaryMode::GlossaryLookup)
+                ? uiText(en, "词表模式", "Glossary")
+                : uiText(en, "原文模式", "Original"));
         if (ImGui::SmallButton(mode_btn.c_str())) {
             config.glossary_mode = (config.glossary_mode == GlossaryMode::GlossaryLookup)
                 ? GlossaryMode::Original
@@ -1272,7 +1472,8 @@ void M1Hud::renderMainMenuBadge(const ImVec2& display_size,
         }
 
         ImGui::SameLine(0.0f, 6.0f * scale);
-        const std::string settings_btn = formatPrefixHotkeyLabel(config.hotkeys.toggle_hud, "设置");
+        const std::string settings_btn = formatPrefixHotkeyLabel(
+            config.hotkeys.toggle_hud, uiText(en, "设置", "Settings"));
         if (ImGui::SmallButton(settings_btn.c_str())) {
             setSettingsOpen(!settings_open_);
         }
@@ -1298,59 +1499,70 @@ void M1Hud::renderFortressTopBar(const ImVec2& display_size,
                                  float scale,
                                  const FortressSnapshot& snapshot,
                                  const I18nManager& i18n,
+                                 const FontManager& fonts,
                                  const ThemePalette& palette,
+                                 const IconAtlas& icons,
                                  ModConfig& config,
                                  HudUpdateResult& res,
                                  std::vector<UiCommand>& out_commands) {
     const float eff_w = display_size.x / scale;
     const bool double_row = (eff_w < kCompactSingleRowMinEffW);
-    const bool compact_single = (!double_row && eff_w < kWideSingleRowMinEffW);
+    const bool takeover = snapshot.ui_takeover_active;
     const float bar_h = topBarHeight(display_size, scale);
 
     ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(display_size.x, bar_h), ImGuiCond_Always);
 
-    const ImVec2 win_pad = double_row
-        ? ImVec2(6.0f * scale, 4.0f * scale)
-        : (compact_single ? ImVec2(8.0f * scale, 5.0f * scale) : ImVec2(10.0f * scale, 6.0f * scale));
-
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, win_pad);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg,
-                          ImVec4(palette.bg_obsidian.x, palette.bg_obsidian.y, palette.bg_obsidian.z, 0.98f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
-    if (ImGui::Begin("##ModernUiTopBar", nullptr, kHudBaseFlags | ImGuiWindowFlags_HorizontalScrollbar)) {
-        recordCurrentWindowRect();
-        const ImVec2 win_pos = ImGui::GetWindowPos();
-        const ImVec2 win_sz = ImGui::GetWindowSize();
+    constexpr ImGuiWindowFlags kTopIslandHostFlags =
+        kHudBaseFlags |
+        ImGuiWindowFlags_NoBackground |
+        ImGuiWindowFlags_NoScrollbar |
+        ImGuiWindowFlags_NoScrollWithMouse;
 
+    if (ImGui::Begin("##ModernUiTopBar", nullptr, kTopIslandHostFlags)) {
+        const bool en = i18n.isEnglishUi();
+        const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
         const auto& surv = snapshot.survival;
         const auto& cal = snapshot.calendar;
 
         const bool drink_zero = (surv.drinks <= 0);
         const bool food_zero = (surv.food <= 0);
-        const ImVec4 drink_col = drink_zero
-            ? palette.crisis
-            : (surv.drinks < std::max(10, surv.citizens) ? palette.warning : palette.healthy);
-        const ImVec4 food_col = food_zero
-            ? palette.crisis
-            : (surv.food < std::max(10, surv.citizens) ? palette.warning : palette.healthy);
-        const ImVec4 bed_col = (surv.free_beds <= 0) ? palette.warning : palette.text_primary;
-        const ImVec4 wound_col = (surv.wounded_citizens > 0) ? palette.crisis : palette.text_secondary;
+        const ImU32 drink_col = drink_zero
+            ? palette.col_crisis
+            : (surv.drinks < std::max(10, surv.citizens) ? palette.col_warning : palette.col_healthy);
+        const ImU32 food_col = food_zero
+            ? palette.col_crisis
+            : (surv.food < std::max(10, surv.citizens) ? palette.col_warning : palette.col_healthy);
+        const ImU32 bed_col = (surv.free_beds <= 0) ? palette.col_warning : palette.col_text_primary;
+        const ImU32 wound_col = (surv.wounded_citizens > 0) ? palette.col_crisis : palette.col_text_secondary;
 
         const std::string season_text = svToStr(
             i18n.translateTerm(cal.season_key.empty() ? std::string_view("spring") : std::string_view(cal.season_key),
-                               config.glossary_mode));
+                               eff_mode));
 
         auto showPopulationTooltip = [&]() {
             ImGui::BeginTooltip();
-            ImGui::TextColored(palette.border_gold, "要塞人口概览");
+            if (!snapshot.fortress_name.empty()) {
+                ImGui::TextColored(palette.accent_primary, "%s", snapshot.fortress_name.c_str());
+                if (!snapshot.fortress_translated_name.empty()) {
+                    ImGui::TextColored(palette.text_secondary, "%s", snapshot.fortress_translated_name.c_str());
+                }
+            } else {
+                ImGui::TextColored(palette.accent_primary, "%s", uiText(en, "要塞人口概览", "Fortress Population"));
+            }
             ImGui::Separator();
-            ImGui::Text("成年市民: %d", surv.citizens);
-            ImGui::Text("儿童数量: %d", surv.children);
-            ImGui::Text("外来访客: %d", surv.visitors);
-            ImGui::Text("牲畜宠物: %d", surv.pets_livestock);
+            ImGui::Text(uiText(en, "市民总数: %d", "Citizens: %d"), surv.citizens);
+            ImGui::Text(uiText(en, "成年市民: %d", "Adults: %d"), std::max(0, surv.citizens - surv.children));
+            ImGui::Text(uiText(en, "儿童与婴儿: %d", "Children & Babies: %d"), surv.children);
+            ImGui::Text(uiText(en, "外来访客: %d", "Visitors: %d"), surv.visitors);
+            ImGui::Text(uiText(en, "牲畜宠物: %d", "Pets & Livestock: %d"), surv.pets_livestock);
             ImGui::EndTooltip();
         };
 
@@ -1362,627 +1574,726 @@ void M1Hud::renderFortressTopBar(const ImVec2& display_size,
                 return (total > 0) ? (100.0f * static_cast<float>(std::max(0, v)) / static_cast<float>(total)) : 0.0f;
             };
             ImGui::BeginTooltip();
-            ImGui::TextColored(palette.border_gold, "市民情绪分布 (共 %d 人)", total);
+            ImGui::TextColored(palette.accent_primary,
+                               uiText(en, "市民情绪分布 (共 %d 人)", "Citizen Mood (%d total)"),
+                               total);
             ImGui::Separator();
-            ImGui::TextColored(palette.crisis,  "崩溃高危: %d (%.1f%%)", st.crisis_count, pct(st.crisis_count));
-            ImGui::TextColored(palette.warning, "高压紧绷: %d (%.1f%%)", st.high_count, pct(st.high_count));
-            ImGui::TextColored(palette.text_secondary, "平稳正常: %d (%.1f%%)", st.neutral_count, pct(st.neutral_count));
-            ImGui::TextColored(palette.healthy, "愉悦振奋: %d (%.1f%%)", st.happy_count, pct(st.happy_count));
+            ImGui::TextColored(palette.healthy, uiText(en, "愉悦振奋: %d (%.1f%%)", "Elated: %d (%.1f%%)"), st.happy_count, pct(st.happy_count));
+            ImGui::TextColored(palette.info, uiText(en, "平稳正常: %d (%.1f%%)", "Calm: %d (%.1f%%)"), st.neutral_count, pct(st.neutral_count));
+            ImGui::TextColored(palette.warning, uiText(en, "高压紧绷: %d (%.1f%%)", "Stressed: %d (%.1f%%)"), st.high_count, pct(st.high_count));
+            ImGui::TextColored(palette.crisis, uiText(en, "崩溃高危: %d (%.1f%%)", "Critical: %d (%.1f%%)"), st.crisis_count, pct(st.crisis_count));
             ImGui::EndTooltip();
         };
 
-        auto showSurvivalTooltip = [&](bool include_population) {
+        auto showSurvivalTooltip = [&]() {
             ImGui::BeginTooltip();
-            if (include_population) {
-                ImGui::TextColored(palette.border_gold, "要塞人口与生存物资");
-                ImGui::Separator();
-                ImGui::Text("成年市民: %d | 儿童: %d | 访客: %d | 牲畜: %d",
-                            surv.citizens, surv.children, surv.visitors, surv.pets_livestock);
-                ImGui::Separator();
-            } else {
-                ImGui::TextColored(palette.border_gold, "核心生存物资");
-                ImGui::Separator();
-            }
-            ImGui::Text("酒水储备: %d%s", surv.drinks, drink_zero ? " [告急]" : "");
-            ImGui::Text("食物储备: %d%s", surv.food, food_zero ? " [告急]" : "");
-            ImGui::Text("原木库存: %d", surv.logs);
-            ImGui::Text("燃料焦炭: %d", surv.fuel_coal);
-            ImGui::Text("空闲床铺: %d", surv.free_beds);
-            ImGui::Text("受伤市民: %d", surv.wounded_citizens);
+            ImGui::TextColored(palette.accent_primary, "%s", uiText(en, "核心生存物资与人口", "Key Supplies & Population"));
+            ImGui::Separator();
+            ImGui::Text(uiText(en,
+                               "市民: %d | 儿童: %d | 访客: %d | 牲畜: %d",
+                               "Citizens: %d | Children: %d | Visitors: %d | Livestock: %d"),
+                        surv.citizens, surv.children, surv.visitors, surv.pets_livestock);
+            ImGui::Separator();
+            ImGui::Text(uiText(en, "酒水储备: %d%s", "Drinks: %d%s"),
+                        surv.drinks, drink_zero ? uiText(en, " [告急]", " [CRITICAL]") : "");
+            ImGui::Text(uiText(en, "食物储备: %d%s", "Food: %d%s"),
+                        surv.food, food_zero ? uiText(en, " [告急]", " [CRITICAL]") : "");
+            ImGui::Text(uiText(en, "原木库存: %d", "Logs: %d"), surv.logs);
+            ImGui::Text(uiText(en, "燃料焦炭: %d", "Fuel: %d"), surv.fuel_coal);
+            ImGui::Text(uiText(en, "空闲床铺: %d", "Free Beds: %d"), surv.free_beds);
+            ImGui::Text(uiText(en, "受伤市民: %d", "Wounded: %d"), surv.wounded_citizens);
             ImGui::EndTooltip();
         };
 
-        auto renderLaborButton = [&]() {
-            const bool active = m2_labor_matrix_.isOpen();
-            if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-            }
-            if (ImGui::Button("职责")) {
-                setLaborMatrixOpen(!active);
-            }
-            if (active) {
-                ImGui::PopStyleColor(2);
-            }
-            if (ImGui::IsItemHovered()) {
-                const std::string hk = formatTooltipHotkeyTag(config.hotkeys.toggle_labor);
-                ImGui::SetTooltip("打开/关闭矮人职责调度矩阵 (支持劳动组与82项精细工种) %s", hk.c_str());
-            }
-        };
+        // ------------------------------------------------------------------
+        // 1. 左上态势浮岛（要塞标识 + 4档情绪微表情 + 无框物资列 + 季节历法）
+        // ------------------------------------------------------------------
+        const float outer_margin_x = 10.0f * scale;
+        const float status_y0 = (double_row ? 4.0f : 6.0f) * scale;
+        const float status_h = (double_row ? 40.0f : 44.0f) * scale;
+        const float status_pad_x = (double_row ? 8.0f : 10.0f) * scale;
+        const float section_gap = (double_row || (!takeover && eff_w < 1180.0f)) ? (6.0f * scale) : (8.0f * scale);
 
-        auto renderOrdersButton = [&]() {
-            const bool active = m3_work_orders_.isOpen();
-            const bool has_blocked = (snapshot.orders != nullptr && snapshot.orders->blocked_count > 0);
-            if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-            } else if (has_blocked) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_panel);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
-            }
-            if (ImGui::Button("工单")) {
-                setWorkOrdersOpen(!active);
-            }
-            if (active || has_blocked) {
-                ImGui::PopStyleColor(2);
-            }
+        const bool show_all_6_metrics =
+            (takeover && eff_w >= 1040.0f) || (!takeover && eff_w >= 1480.0f);
+        const bool show_4_metrics = !show_all_6_metrics &&
+            ((takeover && eff_w >= 920.0f) || (!takeover && eff_w >= 1180.0f) || (double_row && eff_w >= 620.0f));
+        const bool compact_date = double_row || (!takeover && eff_w < 1220.0f);
+        const bool compact_mood = double_row || (!takeover && eff_w < 1180.0f);
+
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(1);
+
+        float cur_x = outer_margin_x + status_pad_x;
+        const float island_cy = status_y0 + status_h * 0.5f;
+        const float div_y0 = status_y0 + 7.0f * scale;
+        const float div_y1 = status_y0 + status_h - 7.0f * scale;
+
+        ImFont* title_f = (fonts.titleFont() != nullptr) ? fonts.titleFont() : ImGui::GetFont();
+        ImFont* body_f = (fonts.bodyFont() != nullptr) ? fonts.bodyFont() : ImGui::GetFont();
+        ImFont* cap_f = (fonts.captionFont() != nullptr) ? fonts.captionFont() : ImGui::GetFont();
+        const float title_sz = (title_f != nullptr) ? title_f->FontSize : (17.5f * scale);
+        const float body_sz = (body_f != nullptr) ? body_f->FontSize : (15.0f * scale);
+        const float cap_sz = (cap_f != nullptr) ? cap_f->FontSize : (11.5f * scale);
+
+        // (1) 要塞标识（主行：fortress_name 或“要塞”；副行：translated_name 或“市民 N”）
+        {
+            const std::string raw_title = snapshot.fortress_name.empty()
+                ? std::string(uiText(en, "要塞", "Fortress"))
+                : snapshot.fortress_name;
+            char pop_sub[48];
+            std::snprintf(pop_sub, sizeof(pop_sub), uiText(en, "市民 %d", "Pop %d"), static_cast<int>(surv.citizens));
+            const bool use_translated_sub = !snapshot.fortress_translated_name.empty();
+            const std::string raw_sub = use_translated_sub ? snapshot.fortress_translated_name : std::string(pop_sub);
+
+            const float max_id_w = double_row
+                ? (64.0f * scale)
+                : ((!takeover && eff_w < 1180.0f) ? (72.0f * scale) : (104.0f * scale));
+            ImFont* name_font = (double_row || (!takeover && eff_w < 1180.0f)) ? body_f : title_f;
+            const float name_font_sz = (name_font != nullptr) ? name_font->FontSize : body_sz;
+            const std::string disp_title = truncateUtf8ToWidth(raw_title, name_font, name_font_sz, max_id_w);
+            const std::string disp_sub = truncateUtf8ToWidth(raw_sub, cap_f, cap_sz, max_id_w);
+
+            const ImVec2 t_sz = (name_font != nullptr)
+                ? name_font->CalcTextSizeA(name_font_sz, FLT_MAX, 0.0f, disp_title.c_str())
+                : ImGui::CalcTextSize(disp_title.c_str());
+            const ImVec2 s_sz = (cap_f != nullptr)
+                ? cap_f->CalcTextSizeA(cap_sz, FLT_MAX, 0.0f, disp_sub.c_str())
+                : ImGui::CalcTextSize(disp_sub.c_str());
+            const float pop_icon_sz = use_translated_sub ? 0.0f : (11.0f * scale);
+            const float pop_icon_gap = use_translated_sub ? 0.0f : (3.0f * scale);
+            const float sub_total_w = pop_icon_sz + pop_icon_gap + s_sz.x;
+            const float block_w = std::max(t_sz.x, sub_total_w);
+            const float block_h = t_sz.y + 1.0f * scale + std::max(pop_icon_sz, s_sz.y);
+            const float block_y = island_cy - block_h * 0.5f;
+
+            ImGui::SetCursorScreenPos(ImVec2(cur_x, status_y0));
+            ImGui::Dummy(ImVec2(block_w, status_h));
             if (ImGui::IsItemHovered()) {
-                const std::string hk = formatTooltipHotkeyTag(config.hotkeys.toggle_orders);
-                if (snapshot.orders != nullptr) {
-                    const auto& o = *snapshot.orders;
-                    ImGui::SetTooltip("打开/关闭工单与车间流水线看板 %s\n总工单 %d · 执行 %d · 排队 %d · 受阻 %d · 等待 %d",
-                                      hk.c_str(), o.total_orders, o.executing_count, o.queued_count, o.blocked_count, o.waiting_count);
+                showPopulationTooltip();
+            }
+
+            if (name_font != nullptr) {
+                dl->AddText(name_font, name_font_sz, ImVec2(cur_x, block_y), palette.col_accent_primary, disp_title.c_str());
+            } else {
+                dl->AddText(ImVec2(cur_x, block_y), palette.col_accent_primary, disp_title.c_str());
+            }
+
+            float sx = cur_x;
+            const float sy = block_y + t_sz.y + 1.0f * scale;
+            if (!use_translated_sub) {
+                icons.drawIcon(dl,
+                               IconId::Population,
+                               ImVec2(sx, sy + (std::max(pop_icon_sz, s_sz.y) - pop_icon_sz) * 0.5f),
+                               ImVec2(sx + pop_icon_sz, sy + (std::max(pop_icon_sz, s_sz.y) + pop_icon_sz) * 0.5f),
+                               palette.col_text_secondary);
+                sx += pop_icon_sz + pop_icon_gap;
+            }
+            if (cap_f != nullptr) {
+                dl->AddText(cap_f, cap_sz, ImVec2(sx, sy), palette.col_text_secondary, disp_sub.c_str());
+            } else {
+                dl->AddText(ImVec2(sx, sy), palette.col_text_secondary, disp_sub.c_str());
+            }
+
+            cur_x += block_w + section_gap;
+        }
+
+        drawIslandVerticalDivider(dl, cur_x, div_y0, div_y1, palette);
+        cur_x += 1.0f + section_gap;
+
+        // (2) 4 档矮人情绪微表情条（图标 + 下方人数 + 底部 4px 细圆角色条）
+        {
+            struct MoodCell {
+                IconId icon;
+                int32_t count;
+                ImU32 col;
+            };
+            const std::array<MoodCell, 4> cells = {{
+                {IconId::MoodHappy,    snapshot.stress.happy_count,   palette.col_healthy},
+                {IconId::MoodNeutral,  snapshot.stress.neutral_count, palette.col_info},
+                {IconId::MoodStressed, snapshot.stress.high_count,    palette.col_warning},
+                {IconId::MoodCrisis,   snapshot.stress.crisis_count,  palette.col_crisis},
+            }};
+            const float cell_w = (compact_mood ? 20.0f : 23.0f) * scale;
+            const float cell_gap = 2.0f * scale;
+            const float total_w = 4.0f * cell_w + 3.0f * cell_gap;
+            const float icon_sz = (compact_mood ? 12.5f : 13.5f) * scale;
+            const float bar_thick = 4.0f * scale;
+            const float stack_h = icon_sz + 1.0f * scale + cap_sz + 2.0f * scale + bar_thick;
+            const float top_y = island_cy - stack_h * 0.5f;
+
+            ImGui::SetCursorScreenPos(ImVec2(cur_x, status_y0));
+            ImGui::Dummy(ImVec2(total_w, status_h));
+            if (ImGui::IsItemHovered()) {
+                showStressTooltip();
+            }
+
+            for (size_t i = 0; i < cells.size(); ++i) {
+                const float cx0 = cur_x + static_cast<float>(i) * (cell_w + cell_gap);
+                const float ix = cx0 + (cell_w - icon_sz) * 0.5f;
+                const ImU32 icon_tint = (cells[i].count > 0) ? cells[i].col : palette.col_text_tertiary;
+                icons.drawIcon(dl, cells[i].icon, ImVec2(ix, top_y), ImVec2(ix + icon_sz, top_y + icon_sz), icon_tint);
+
+                char cnt[16];
+                std::snprintf(cnt, sizeof(cnt), "%d", static_cast<int>(std::max(0, cells[i].count)));
+                const ImVec2 csz = (cap_f != nullptr)
+                    ? cap_f->CalcTextSizeA(cap_sz, FLT_MAX, 0.0f, cnt)
+                    : ImGui::CalcTextSize(cnt);
+                const float tx = cx0 + (cell_w - csz.x) * 0.5f;
+                const float ty = top_y + icon_sz + 1.0f * scale;
+                const ImU32 txt_col = (cells[i].count > 0) ? cells[i].col : palette.col_text_tertiary;
+                if (cap_f != nullptr) {
+                    dl->AddText(cap_f, cap_sz, ImVec2(tx, ty), txt_col, cnt);
                 } else {
-                    ImGui::SetTooltip("打开/关闭工单与车间流水线看板 %s", hk.c_str());
+                    dl->AddText(ImVec2(tx, ty), txt_col, cnt);
                 }
             }
-        };
 
-        auto renderMilitaryButton = [&]() {
-            const bool active = m4_military_.isOpen();
-            bool has_missing = false;
-            int32_t total_missing = 0;
-            if (snapshot.military != nullptr) {
-                for (const auto& sq : snapshot.military->squads) {
-                    total_missing += sq.missing_slots;
-                }
-                has_missing = (total_missing > 0);
+            const float bar_y0 = top_y + icon_sz + 1.0f * scale + cap_sz + 2.0f * scale;
+            drawSegmentedStressBar(dl,
+                                   ImVec2(cur_x, bar_y0),
+                                   ImVec2(cur_x + total_w, bar_y0 + bar_thick),
+                                   snapshot.stress,
+                                   palette,
+                                   scale);
+
+            cur_x += total_w + section_gap;
+        }
+
+        drawIslandVerticalDivider(dl, cur_x, div_y0, div_y1, palette);
+        cur_x += 1.0f + section_gap;
+
+        // (3) 无框两行物资列（metricColumn）
+        {
+            const float metric_h_est = cap_sz + title_sz + 5.0f * scale;
+            const float metric_y = island_cy - metric_h_est * 0.5f;
+            const float col_gap = (double_row ? 1.0f : 2.0f) * scale;
+            const float group_x0 = cur_x;
+
+            ImGui::SetCursorScreenPos(ImVec2(cur_x, metric_y));
+            ImGui::BeginGroup();
+            metricColumn(IconId::Drink, uiText(en, "酒", "Drk"), surv.drinks, drink_col, drink_zero, icons, fonts, palette, scale);
+            ImGui::SameLine(0.0f, col_gap);
+            metricColumn(IconId::Food, uiText(en, "粮", "Food"), surv.food, food_col, food_zero, icons, fonts, palette, scale);
+            if (show_all_6_metrics) {
+                ImGui::SameLine(0.0f, col_gap);
+                metricColumn(IconId::Wood, uiText(en, "木", "Wood"), surv.logs, palette.col_text_primary, false, icons, fonts, palette, scale);
+                ImGui::SameLine(0.0f, col_gap);
+                metricColumn(IconId::Fuel, uiText(en, "炭", "Fuel"), surv.fuel_coal, palette.col_text_primary, false, icons, fonts, palette, scale);
+                ImGui::SameLine(0.0f, col_gap);
+                metricColumn(IconId::Bed, uiText(en, "床", "Bed"), surv.free_beds, bed_col, false, icons, fonts, palette, scale);
+                ImGui::SameLine(0.0f, col_gap);
+                metricColumn(IconId::Wounded, uiText(en, "伤", "Inj"), surv.wounded_citizens, wound_col, surv.wounded_citizens > 0, icons, fonts, palette, scale);
+            } else if (show_4_metrics) {
+                ImGui::SameLine(0.0f, col_gap);
+                metricColumn(IconId::Bed, uiText(en, "床", "Bed"), surv.free_beds, bed_col, false, icons, fonts, palette, scale);
+                ImGui::SameLine(0.0f, col_gap);
+                metricColumn(IconId::Wounded, uiText(en, "伤", "Inj"), surv.wounded_citizens, wound_col, surv.wounded_citizens > 0, icons, fonts, palette, scale);
+            } else {
+                ImGui::SameLine(0.0f, col_gap);
+                metricColumn(IconId::Wounded, uiText(en, "伤", "Inj"), surv.wounded_citizens, wound_col, surv.wounded_citizens > 0, icons, fonts, palette, scale);
             }
-            if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-            } else if (has_missing) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_panel);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.warning);
+            ImGui::EndGroup();
+            if (ImGui::IsItemHovered()) {
+                showSurvivalTooltip();
             }
-            if (ImGui::Button("军团")) {
-                setMilitaryOpen(!active);
+
+            cur_x = std::max(group_x0 + 60.0f * scale, ImGui::GetItemRectMax().x) + section_gap;
+        }
+
+        drawIslandVerticalDivider(dl, cur_x, div_y0, div_y1, palette);
+        cur_x += 1.0f + section_gap;
+
+        // (4) 季节图标 + 历法 + 季节进度条
+        {
+            char date_buf[80];
+            if (compact_date) {
+                std::snprintf(date_buf, sizeof(date_buf), "%s Y%d",
+                              season_text.c_str(), static_cast<int>(cal.year));
+            } else {
+                std::snprintf(date_buf, sizeof(date_buf), "%s Y%d %d/%d",
+                              season_text.c_str(),
+                              static_cast<int>(cal.year),
+                              static_cast<int>(cal.month + 1),
+                              static_cast<int>(cal.day));
             }
-            if (active || has_missing) {
-                ImGui::PopStyleColor(2);
+            const float s_icon_sz = (double_row ? 15.0f : 17.0f) * scale;
+            const float s_icon_gap = 6.0f * scale;
+            const ImVec2 d_sz = (body_f != nullptr)
+                ? body_f->CalcTextSizeA(body_sz, FLT_MAX, 0.0f, date_buf)
+                : ImGui::CalcTextSize(date_buf);
+            const float gauge_h = 4.5f * scale;
+            const float text_col_w = std::max(d_sz.x, 54.0f * scale);
+            const float block_w = s_icon_sz + s_icon_gap + text_col_w;
+
+            ImGui::SetCursorScreenPos(ImVec2(cur_x, status_y0));
+            ImGui::Dummy(ImVec2(block_w, status_h));
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip(uiText(en,
+                                         "%s 第 %d 年 %d/%d | 季节进度: %.0f%% | SFPS: %d · GFPS: %d",
+                                         "%s Year %d %d/%d | Season: %.0f%% | SFPS: %d · GFPS: %d"),
+                                  season_text.c_str(),
+                                  static_cast<int>(cal.year),
+                                  static_cast<int>(cal.month + 1),
+                                  static_cast<int>(cal.day),
+                                  std::clamp(cal.season_progress, 0.0f, 1.0f) * 100.0f,
+                                  cal.fps,
+                                  cal.gfps);
+            }
+
+            const std::string_view skey = cal.season_key.empty()
+                ? std::string_view("spring")
+                : std::string_view(cal.season_key);
+            icons.drawIcon(dl,
+                           seasonIconId(skey),
+                           ImVec2(cur_x, island_cy - s_icon_sz * 0.5f),
+                           ImVec2(cur_x + s_icon_sz, island_cy + s_icon_sz * 0.5f),
+                           seasonIconColor(skey, palette));
+
+            const float tx = cur_x + s_icon_sz + s_icon_gap;
+            const float stack_h = d_sz.y + 3.0f * scale + gauge_h;
+            const float ty = island_cy - stack_h * 0.5f;
+            if (body_f != nullptr) {
+                dl->AddText(body_f, body_sz, ImVec2(tx, ty), palette.col_text_primary, date_buf);
+            } else {
+                dl->AddText(ImVec2(tx, ty), palette.col_text_primary, date_buf);
+            }
+            const float gy = ty + d_sz.y + 3.0f * scale;
+            drawProgressGauge(dl,
+                              ImVec2(tx, gy),
+                              ImVec2(tx + text_col_w, gy + gauge_h),
+                              cal.season_progress,
+                              seasonIconColor(skey, palette),
+                              palette,
+                              scale);
+
+            cur_x += block_w;
+        }
+
+        const ImVec2 status_p0(outer_margin_x, status_y0);
+        const ImVec2 status_p1(std::min(display_size.x - outer_margin_x, cur_x + status_pad_x),
+                               status_y0 + status_h);
+        dl->ChannelsSetCurrent(0);
+        dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+        drawFloatingIsland(dl, status_p0, status_p1, palette, scale);
+        dl->PopClipRect();
+        dl->ChannelsMerge();
+        interactive_rects_.push_back(HudRect{status_p0.x, status_p0.y, status_p1.x, status_p1.y});
+
+        // ------------------------------------------------------------------
+        // 2. 右上控制胶囊浮岛
+        // ------------------------------------------------------------------
+        const float ctrl_h = double_row ? (36.0f * scale) : (44.0f * scale);
+        const float ctrl_y0 = double_row ? (48.0f * scale) : (6.0f * scale);
+        const float ctrl_pad_x = (double_row ? 7.0f : 9.0f) * scale;
+        const float btn_h = double_row ? (26.0f * scale) : (30.0f * scale);
+        const float btn_y = ctrl_y0 + (ctrl_h - btn_h) * 0.5f;
+        const float btn_gap = (double_row ? 3.0f : 4.0f) * scale;
+
+        const bool is_glossary = (config.glossary_mode == GlossaryMode::GlossaryLookup);
+        const std::string glossary_id = formatSuffixHotkeyLabel(
+            is_glossary ? std::string_view(uiText(en, "词表", "Gloss"))
+                        : std::string_view(uiText(en, "原文", "Raw")),
+            config.hotkeys.toggle_glossary,
+            false);
+        const std::string settings_id = formatSuffixHotkeyLabel(
+            std::string_view(uiText(en, "设置", "Settings")),
+            config.hotkeys.toggle_hud,
+            false);
+
+        const bool show_hk_text = (eff_w >= 1120.0f);
+        const char* glossary_lbl = show_hk_text
+            ? glossary_id.c_str()
+            : (is_glossary ? uiText(en, "词表", "Gloss") : uiText(en, "原文", "Raw"));
+        const char* settings_lbl = show_hk_text ? settings_id.c_str() : uiText(en, "设置", "Settings");
+
+        const char* pause_id = cal.paused
+            ? uiText(en, "已暂停###TopPause", "Paused###TopPause")
+            : uiText(en, "运行中###TopPause", "Running###TopPause");
+        const char* pause_lbl = (eff_w >= 1120.0f)
+            ? (cal.paused ? uiText(en, "已暂停", "Paused") : uiText(en, "运行中", "Running"))
+            : (cal.paused ? uiText(en, "暂停", "Pause") : uiText(en, "运行", "Play"));
+        const IconId pause_icon = cal.paused ? IconId::Play : IconId::Pause;
+        const ImU32 pause_accent = cal.paused ? palette.col_warning : palette.col_healthy;
+
+        if (takeover) {
+            struct SpeedTier {
+                const char* label;
+                IconId icon;
+                int32_t target_fps;
+                int32_t min_fps;
+                int32_t max_fps;
+            };
+            const std::array<SpeedTier, 4> kSpeedTiers = {{
+                {"0.5x", IconId::Count,     50,  0,   65},
+                {"1x",   IconId::Count,     100, 66,  150},
+                {"2x",   IconId::Count,     200, 151, 350},
+                {uiText(en, "极速", "Max"), IconId::SpeedFast, 500, 351, 100000},
+            }};
+            const int32_t cur_target = (snapshot.target_sim_fps > 0) ? snapshot.target_sim_fps : 100;
+            const bool compact_takeover_ctrl = (eff_w < 1100.0f);
+
+            const char* tk_glossary_lbl = compact_takeover_ctrl
+                ? ""
+                : (is_glossary ? uiText(en, "词表", "Gloss") : uiText(en, "原文", "Raw"));
+            const char* tk_settings_lbl = compact_takeover_ctrl
+                ? ""
+                : (show_hk_text ? settings_id.c_str() : uiText(en, "设置", "Settings"));
+            const float pause_w = calcIconActionButtonWidth(pause_icon, pause_lbl, fonts, scale);
+            const float speed_pad = compact_takeover_ctrl ? (6.0f * scale) : (8.0f * scale);
+            std::array<float, 4> speed_ws{};
+            float speeds_total_w = 0.0f;
+            for (size_t i = 0; i < kSpeedTiers.size(); ++i) {
+                const float w = (kSpeedTiers[i].icon != IconId::Count)
+                    ? calcIconActionButtonWidth(kSpeedTiers[i].icon, kSpeedTiers[i].label, fonts, scale)
+                    : std::max(30.0f * scale,
+                               ((body_f != nullptr)
+                                    ? body_f->CalcTextSizeA(body_sz, FLT_MAX, 0.0f, kSpeedTiers[i].label).x
+                                    : ImGui::CalcTextSize(kSpeedTiers[i].label).x) + speed_pad * 2.0f);
+                speed_ws[i] = w;
+                speeds_total_w += w + ((i > 0) ? btn_gap : 0.0f);
+            }
+            const float gloss_w = compact_takeover_ctrl
+                ? (30.0f * scale)
+                : calcIconActionButtonWidth(IconId::Glossary, tk_glossary_lbl, fonts, scale);
+            const float set_w = compact_takeover_ctrl
+                ? (30.0f * scale)
+                : calcIconActionButtonWidth(IconId::Settings, tk_settings_lbl, fonts, scale);
+
+            const float inner_w = pause_w + btn_gap + speeds_total_w + (section_gap * 2.0f + 1.0f) +
+                                  gloss_w + btn_gap + set_w;
+            const float ctrl_w = inner_w + ctrl_pad_x * 2.0f;
+            float ctrl_x0 = display_size.x - outer_margin_x - ctrl_w;
+            if (!double_row) {
+                ctrl_x0 = std::max(status_p1.x + 8.0f * scale, ctrl_x0);
+            }
+            ctrl_x0 = std::max(4.0f * scale, std::min(ctrl_x0, display_size.x - 4.0f * scale - ctrl_w));
+
+            dl->ChannelsSplit(2);
+            dl->ChannelsSetCurrent(1);
+
+            float bx = ctrl_x0 + ctrl_pad_x;
+            ImGui::SetCursorScreenPos(ImVec2(bx, btn_y));
+            if (iconActionButton(pause_id, pause_icon, pause_lbl, true, pause_accent,
+                                 icons, fonts, palette, scale, ImVec2(pause_w, btn_h))) {
+                emitTogglePause(out_commands);
             }
             if (ImGui::IsItemHovered()) {
-                const std::string hk = formatTooltipHotkeyTag(config.hotkeys.toggle_military);
-                if (snapshot.military != nullptr) {
-                    ImGui::SetTooltip("打开/关闭军团排班与装备缺口矩阵 %s\n本要塞军团 %zu 支 · 装备缺口 %d 项",
-                                      hk.c_str(), snapshot.military->squads.size(), total_missing);
-                } else {
-                    ImGui::SetTooltip("打开/关闭军团排班与装备缺口矩阵 %s", hk.c_str());
-                }
+                ImGui::SetTooltip("%s", uiText(en, "切换模拟暂停/继续 (快捷键 Space)", "Toggle pause (Space)"));
             }
-        };
+            bx += pause_w + btn_gap;
 
-        auto renderLayersButton = [&]() {
-            const bool active = m5_spatial_overlay_.isOpen();
-            const bool has_isolated =
-                (snapshot.overlay != nullptr && snapshot.overlay->isolated_stockpile_count > 0);
-            if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-            } else if (has_isolated) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_panel);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
-            }
-            if (ImGui::Button("图层")) {
-                const bool next = !active;
-                setOverlayOpen(next);
-                if (next) {
-                    active_preview_ = PreviewModule::None;
-                    closeAllMainPanels();
+            for (size_t i = 0; i < kSpeedTiers.size(); ++i) {
+                const auto& tier = kSpeedTiers[i];
+                const bool active = (cur_target >= tier.min_fps && cur_target <= tier.max_fps);
+                ImGui::SetCursorScreenPos(ImVec2(bx, btn_y));
+                if (iconActionButton(tier.label, tier.icon, tier.label, active,
+                                     active ? palette.col_accent_primary : 0,
+                                     icons, fonts, palette, scale, ImVec2(speed_ws[i], btn_h))) {
+                    emitSetSimSpeed(tier.target_fps, out_commands);
                 }
-            }
-            if (active || has_isolated) {
-                ImGui::PopStyleColor(2);
-            }
-            if (ImGui::IsItemHovered()) {
-                const std::string hk = formatTooltipHotkeyTag(config.hotkeys.toggle_overlay);
-                if (snapshot.overlay != nullptr) {
-                    const auto& ov = *snapshot.overlay;
-                    ImGui::SetTooltip(
-                        "打开/关闭空间区域与物流供应链叠层 %s\n储藏区 %zu · 活动区 %zu (医院 %d) · 物流连线 %zu · 断链告警 %d",
-                        hk.c_str(),
-                        ov.stockpiles.size(),
-                        ov.zones.size(),
-                        ov.hospital_zone_count,
-                        ov.links.size(),
-                        ov.isolated_stockpile_count);
-                } else {
-                    ImGui::SetTooltip("打开/关闭空间区域与物流供应链叠层 %s", hk.c_str());
+                if (ImGui::IsItemHovered()) {
+                    ImGui::SetTooltip(uiText(en,
+                                             "设置目标模拟速度: %s (%d FPS)",
+                                             "Set simulation speed: %s (%d FPS)"),
+                                      tier.label, static_cast<int>(tier.target_fps));
                 }
+                bx += speed_ws[i] + ((i + 1 < kSpeedTiers.size()) ? btn_gap : 0.0f);
             }
-        };
 
-        auto renderStocksButton = [&]() {
-            const bool active = m8_inspector_stocks_.isStocksOpen();
-            if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-            }
-            if (ImGui::Button("库存")) {
-                setStocksOpen(!active);
-            }
-            if (active) {
-                ImGui::PopStyleColor(2);
-            }
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("打开/关闭全局库存、厨房禁令与经济石材管理窗口 [K]");
-            }
-        };
+            bx += section_gap;
+            drawIslandVerticalDivider(dl, bx, ctrl_y0 + 7.0f * scale, ctrl_y0 + ctrl_h - 7.0f * scale, palette);
+            bx += 1.0f + section_gap;
 
-        auto renderCivicButton = [&]() {
-            if (snapshot.ui_takeover_active) {
-                return;
-            }
-            const bool active = m9_civic_trade_.isOpen();
-            const bool has_crisis = (snapshot.justice != nullptr && snapshot.justice->open_case_count > 0);
-            const bool has_warn =
-                (snapshot.nobles != nullptr && snapshot.nobles->unsatisfied_demand_count > 0) ||
-                (snapshot.diplomacy != nullptr && (snapshot.diplomacy->active_meeting || snapshot.diplomacy->pending_petition_count > 0));
-            const bool has_gold = (snapshot.trade != nullptr && snapshot.trade->at_depot_caravan_count > 0);
-            const bool alert = !active && (has_crisis || has_warn || has_gold);
-            if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-            } else if (alert) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_panel);
-                ImGui::PushStyleColor(ImGuiCol_Border, has_crisis ? palette.crisis : (has_warn ? palette.warning : palette.border_gold));
-            }
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            if (ImGui::Button("政务")) {
-                if (active) {
-                    closeM9();
-                } else {
-                    openM9Tab(m9_civic_trade_.activeTab());
-                }
-            }
-            if (active || alert) {
-                ImGui::PopStyleColor(2);
-            }
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("打开/关闭贵族内政、贸易商队、外交请愿、远征、司法、神器与战报总账 [N/T/Y/G/J/H/L]");
-            }
-        };
-
-        auto renderGlossaryBtn = [&](bool short_label) {
-            const std::string_view base = (config.glossary_mode == GlossaryMode::GlossaryLookup)
-                ? (short_label ? std::string_view("译") : std::string_view("词表"))
-                : (short_label ? std::string_view("原") : std::string_view("原文"));
-            const std::string lbl = formatSuffixHotkeyLabel(base, config.hotkeys.toggle_glossary, false);
-            if (ImGui::Button(lbl.c_str())) {
-                config.glossary_mode = (config.glossary_mode == GlossaryMode::GlossaryLookup)
-                    ? GlossaryMode::Original
-                    : GlossaryMode::GlossaryLookup;
+            ImGui::SetCursorScreenPos(ImVec2(bx, btn_y));
+            if (iconActionButton(glossary_id.c_str(), IconId::Glossary, tk_glossary_lbl, false, 0,
+                                 icons, fonts, palette, scale, ImVec2(gloss_w, btn_h))) {
+                config.glossary_mode = is_glossary ? GlossaryMode::Original : GlossaryMode::GlossaryLookup;
                 res.config_changed = true;
                 emitSaveConfig(config, out_commands);
             }
             if (ImGui::IsItemHovered()) {
                 if (!config.hotkeys.toggle_glossary.empty()) {
-                    ImGui::SetTooltip("切换术语词表中文译名与英文原文 (快捷键 %s)",
+                    ImGui::SetTooltip(uiText(en,
+                                             "切换术语词表中文译名与英文原文 (快捷键 %s)",
+                                             "Toggle glossary translation vs original terms (%s)"),
                                       config.hotkeys.toggle_glossary.c_str());
                 } else {
-                    ImGui::SetTooltip("切换术语词表中文译名与英文原文 (未绑定热键)");
+                    ImGui::SetTooltip("%s", uiText(en,
+                                                   "切换术语词表中文译名与英文原文 (未绑定热键)",
+                                                   "Toggle glossary translation vs original terms (unbound)"));
                 }
             }
-        };
+            bx += gloss_w + btn_gap;
 
-        auto renderSettingsBtn = [&](bool short_label) {
-            const bool was_open = settings_open_;
-            if (was_open) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-            }
-            const std::string lbl = formatSuffixHotkeyLabel(
-                short_label ? std::string_view("设") : std::string_view("设置"),
-                config.hotkeys.toggle_hud,
-                false);
-            if (ImGui::Button(lbl.c_str())) {
+            ImGui::SetCursorScreenPos(ImVec2(bx, btn_y));
+            if (iconActionButton(settings_id.c_str(), IconId::Settings, tk_settings_lbl, settings_open_,
+                                 settings_open_ ? palette.col_accent_primary : 0,
+                                 icons, fonts, palette, scale, ImVec2(set_w, btn_h))) {
                 setSettingsOpen(!settings_open_);
-            }
-            if (was_open) {
-                ImGui::PopStyleColor();
             }
             if (ImGui::IsItemHovered()) {
                 if (!config.hotkeys.toggle_hud.empty()) {
-                    ImGui::SetTooltip("展开/收起设置与性能遥测抽屉 (按 %s 切换整套 HUD 显隐)",
+                    ImGui::SetTooltip(uiText(en,
+                                             "展开/收起设置与性能遥测抽屉 (按 %s 切换整套 HUD 显隐)",
+                                             "Toggle settings & telemetry drawer (press %s to toggle HUD)"),
                                       config.hotkeys.toggle_hud.c_str());
                 } else {
-                    ImGui::SetTooltip("展开/收起设置与性能遥测抽屉 (HUD 显隐热键未绑定)");
+                    ImGui::SetTooltip("%s", uiText(en,
+                                                   "展开/收起设置与性能遥测抽屉 (HUD 显隐热键未绑定)",
+                                                   "Toggle settings & telemetry drawer (HUD hotkey unbound)"));
                 }
             }
-        };
+            bx += set_w;
 
-        auto renderPauseBtn = [&](const char* label, float width) {
-            const ImVec4 pause_accent = cal.paused ? palette.warning : palette.healthy;
-            ImGui::PushStyleColor(ImGuiCol_Button,
-                                  ImVec4(pause_accent.x * 0.34f + palette.bg_obsidian.x * 0.66f,
-                                         pause_accent.y * 0.34f + palette.bg_obsidian.y * 0.66f,
-                                         pause_accent.z * 0.34f + palette.bg_obsidian.z * 0.66f,
-                                         1.0f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                                  ImVec4(pause_accent.x * 0.48f + palette.bg_obsidian.x * 0.52f,
-                                         pause_accent.y * 0.48f + palette.bg_obsidian.y * 0.52f,
-                                         pause_accent.z * 0.48f + palette.bg_obsidian.z * 0.52f,
-                                         1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Border, pause_accent);
-            if (ImGui::Button(label, ImVec2(width, 0.0f))) {
+            const ImVec2 ctrl_p0(ctrl_x0, ctrl_y0);
+            const ImVec2 ctrl_p1(std::min(display_size.x - 4.0f * scale, bx + ctrl_pad_x), ctrl_y0 + ctrl_h);
+            dl->ChannelsSetCurrent(0);
+            dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+            drawFloatingIsland(dl, ctrl_p0, ctrl_p1, palette, scale);
+            dl->PopClipRect();
+            dl->ChannelsMerge();
+            interactive_rects_.push_back(HudRect{ctrl_p0.x, ctrl_p0.y, ctrl_p1.x, ctrl_p1.y});
+        } else {
+            // 非接管原版透传模式：带图标的 6 枚快捷模块入口 + 词表 + 设置 + 暂停
+            const bool ultra_narrow = (eff_w < 600.0f);
+            const bool compact_mod = (eff_w < 1380.0f);
+            const float mod_btn_w = ultra_narrow ? (30.0f * scale) : (compact_mod ? (56.0f * scale) : 0.0f);
+            const float mod_gap = ultra_narrow ? (2.0f * scale) : (compact_mod ? (2.5f * scale) : (4.0f * scale));
+
+            const bool orders_blocked = (snapshot.orders != nullptr && snapshot.orders->blocked_count > 0);
+            int32_t mil_missing_total = 0;
+            if (snapshot.military != nullptr) {
+                for (const auto& sq : snapshot.military->squads) {
+                    mil_missing_total += sq.missing_slots;
+                }
+            }
+            const bool mil_missing = (mil_missing_total > 0);
+            const bool ov_isolated = (snapshot.overlay != nullptr && snapshot.overlay->isolated_stockpile_count > 0);
+            const bool civic_crisis = (snapshot.justice != nullptr && snapshot.justice->open_case_count > 0);
+            const bool civic_warn =
+                (snapshot.nobles != nullptr && snapshot.nobles->unsatisfied_demand_count > 0) ||
+                (snapshot.diplomacy != nullptr &&
+                 (snapshot.diplomacy->active_meeting || snapshot.diplomacy->pending_petition_count > 0));
+            const bool civic_trade = (snapshot.trade != nullptr && snapshot.trade->at_depot_caravan_count > 0);
+
+            struct PassthroughEntry {
+                const char* id;
+                IconId icon;
+                bool active;
+                ImU32 accent;
+            };
+            const std::array<PassthroughEntry, 6> entries = {{
+                {uiText(en, "职责", "Labor"),  IconId::Labor,    m2_labor_matrix_.isOpen(), 0},
+                {uiText(en, "工单", "Orders"), IconId::Orders,   m3_work_orders_.isOpen(),  orders_blocked ? palette.col_crisis : 0},
+                {uiText(en, "军团", "Squads"), IconId::Military, m4_military_.isOpen(),     mil_missing ? palette.col_warning : 0},
+                {uiText(en, "图层", "Layers"), IconId::Layers,   m5_spatial_overlay_.isOpen(), ov_isolated ? palette.col_crisis : 0},
+                {uiText(en, "库存", "Stocks"), IconId::Stocks,   m8_inspector_stocks_.isStocksOpen(), 0},
+                {uiText(en, "政务", "Civic"),  IconId::Nobles,   m9_civic_trade_.isOpen(),
+                    civic_crisis ? palette.col_crisis : (civic_warn ? palette.col_warning : (civic_trade ? palette.col_accent_primary : 0))},
+            }};
+
+            std::array<float, 6> mod_ws{};
+            float mods_total_w = 0.0f;
+            for (size_t i = 0; i < entries.size(); ++i) {
+                const char* lbl = ultra_narrow ? "" : entries[i].id;
+                mod_ws[i] = calcIconActionButtonWidth(entries[i].icon, lbl, fonts, scale, mod_btn_w);
+                mods_total_w += mod_ws[i] + ((i > 0) ? mod_gap : 0.0f);
+            }
+
+            const float gloss_w = calcIconActionButtonWidth(IconId::Glossary, glossary_lbl, fonts, scale,
+                                                            compact_mod && !show_hk_text ? (56.0f * scale) : 0.0f);
+            const float set_w = calcIconActionButtonWidth(IconId::Settings, settings_lbl, fonts, scale,
+                                                          compact_mod && !show_hk_text ? (56.0f * scale) : 0.0f);
+            const float pause_w = calcIconActionButtonWidth(pause_icon, pause_lbl, fonts, scale,
+                                                            compact_mod && !show_hk_text ? (58.0f * scale) : 0.0f);
+            const float div_space = ultra_narrow ? (4.0f * scale) : (section_gap * 2.0f + 1.0f);
+            const float inner_w = mods_total_w + div_space + gloss_w + mod_gap + set_w + mod_gap + pause_w;
+            const float ctrl_w = inner_w + ctrl_pad_x * 2.0f;
+
+            float ctrl_x0 = display_size.x - outer_margin_x - ctrl_w;
+            if (!double_row) {
+                ctrl_x0 = std::max(status_p1.x + 6.0f * scale, ctrl_x0);
+            }
+            ctrl_x0 = std::max(4.0f * scale, std::min(ctrl_x0, display_size.x - 4.0f * scale - ctrl_w));
+
+            dl->ChannelsSplit(2);
+            dl->ChannelsSetCurrent(1);
+
+            float bx = ctrl_x0 + ctrl_pad_x;
+            for (size_t i = 0; i < entries.size(); ++i) {
+                const auto& e = entries[i];
+                const char* lbl = ultra_narrow ? "" : e.id;
+                const bool show_highlight = e.active || (e.accent != 0);
+                ImGui::SetCursorScreenPos(ImVec2(bx, btn_y));
+                if (iconActionButton(e.id, e.icon, lbl, show_highlight,
+                                     e.active ? palette.col_accent_primary : e.accent,
+                                     icons, fonts, palette, scale, ImVec2(mod_ws[i], btn_h))) {
+                    switch (i) {
+                        case 0: setLaborMatrixOpen(!m2_labor_matrix_.isOpen()); break;
+                        case 1: setWorkOrdersOpen(!m3_work_orders_.isOpen()); break;
+                        case 2: setMilitaryOpen(!m4_military_.isOpen()); break;
+                        case 3: {
+                            const bool next = !m5_spatial_overlay_.isOpen();
+                            setOverlayOpen(next);
+                            if (next) {
+                                active_preview_ = PreviewModule::None;
+                                closeAllMainPanels();
+                            }
+                            break;
+                        }
+                        case 4: setStocksOpen(!m8_inspector_stocks_.isStocksOpen()); break;
+                        case 5:
+                            if (m9_civic_trade_.isOpen()) closeM9();
+                            else openM9Tab(m9_civic_trade_.activeTab());
+                            break;
+                        default: break;
+                    }
+                }
+                if (ImGui::IsItemHovered()) {
+                    switch (i) {
+                        case 0: {
+                            const std::string hk = formatTooltipHotkeyTag(config.hotkeys.toggle_labor, en);
+                            ImGui::SetTooltip(uiText(en,
+                                                     "打开/关闭矮人职责调度矩阵 (支持劳动组与82项精细工种) %s",
+                                                     "Toggle Labor Matrix (Work Details & 82 expert labors) %s"),
+                                              hk.c_str());
+                            break;
+                        }
+                        case 1: {
+                            const std::string hk = formatTooltipHotkeyTag(config.hotkeys.toggle_orders, en);
+                            if (snapshot.orders != nullptr) {
+                                const auto& o = *snapshot.orders;
+                                ImGui::SetTooltip(uiText(en,
+                                                         "打开/关闭工单与车间流水线看板 %s\n总工单 %d · 执行 %d · 排队 %d · 受阻 %d · 等待 %d",
+                                                         "Toggle Work Orders Board %s\nTotal %d · Active %d · Queued %d · Blocked %d · Waiting %d"),
+                                                  hk.c_str(), o.total_orders, o.executing_count, o.queued_count, o.blocked_count, o.waiting_count);
+                            } else {
+                                ImGui::SetTooltip(uiText(en,
+                                                         "打开/关闭工单与车间流水线看板 %s",
+                                                         "Toggle Work Orders Board %s"),
+                                                  hk.c_str());
+                            }
+                            break;
+                        }
+                        case 2: {
+                            const std::string hk = formatTooltipHotkeyTag(config.hotkeys.toggle_military, en);
+                            if (snapshot.military != nullptr) {
+                                ImGui::SetTooltip(uiText(en,
+                                                         "打开/关闭军团排班与装备缺口矩阵 %s\n本要塞军团 %zu 支 · 装备缺口 %d 项",
+                                                         "Toggle Military Schedule & Equipment Gaps %s\nFortress Squads %zu · Missing Gear %d"),
+                                                  hk.c_str(), snapshot.military->squads.size(), mil_missing_total);
+                            } else {
+                                ImGui::SetTooltip(uiText(en,
+                                                         "打开/关闭军团排班与装备缺口矩阵 %s",
+                                                         "Toggle Military Schedule & Equipment Gaps %s"),
+                                                  hk.c_str());
+                            }
+                            break;
+                        }
+                        case 3: {
+                            const std::string hk = formatTooltipHotkeyTag(config.hotkeys.toggle_overlay, en);
+                            if (snapshot.overlay != nullptr) {
+                                const auto& ov = *snapshot.overlay;
+                                ImGui::SetTooltip(uiText(en,
+                                                         "打开/关闭空间区域与物流供应链叠层 %s\n储藏区 %zu · 活动区 %zu (医院 %d) · 物流连线 %zu · 断链告警 %d",
+                                                         "Toggle Spatial & Supply Overlay %s\nStockpiles %zu · Zones %zu (Hospitals %d) · Links %zu · Isolated %d"),
+                                                  hk.c_str(), ov.stockpiles.size(), ov.zones.size(), ov.hospital_zone_count, ov.links.size(), ov.isolated_stockpile_count);
+                            } else {
+                                ImGui::SetTooltip(uiText(en,
+                                                         "打开/关闭空间区域与物流供应链叠层 %s",
+                                                         "Toggle Spatial & Supply Overlay %s"),
+                                                  hk.c_str());
+                            }
+                            break;
+                        }
+                        case 4:
+                            ImGui::SetTooltip("%s", uiText(en,
+                                                           "打开/关闭全局库存、厨房禁令与经济石材管理窗口 [K]",
+                                                           "Toggle Stocks, Kitchen & Economic Stone [K]"));
+                            break;
+                        case 5:
+                            ImGui::SetTooltip("%s", uiText(en,
+                                                           "打开/关闭贵族内政、贸易商队、外交请愿、远征、司法、神器与战报总账 [N/T/Y/G/J/H/L]",
+                                                           "Toggle Nobles, Trade, Diplomacy, Missions, Justice, Artifacts & Logs [N/T/Y/G/J/H/L]"));
+                            break;
+                        default: break;
+                    }
+                }
+                bx += mod_ws[i] + ((i + 1 < entries.size()) ? mod_gap : 0.0f);
+            }
+
+            if (ultra_narrow) {
+                bx += 4.0f * scale;
+            } else {
+                bx += section_gap;
+                drawIslandVerticalDivider(dl, bx, ctrl_y0 + 7.0f * scale, ctrl_y0 + ctrl_h - 7.0f * scale, palette);
+                bx += 1.0f + section_gap;
+            }
+
+            ImGui::SetCursorScreenPos(ImVec2(bx, btn_y));
+            if (iconActionButton(glossary_id.c_str(), IconId::Glossary, glossary_lbl, false, 0,
+                                 icons, fonts, palette, scale, ImVec2(gloss_w, btn_h))) {
+                config.glossary_mode = is_glossary ? GlossaryMode::Original : GlossaryMode::GlossaryLookup;
+                res.config_changed = true;
+                emitSaveConfig(config, out_commands);
+            }
+            if (ImGui::IsItemHovered()) {
+                if (!config.hotkeys.toggle_glossary.empty()) {
+                    ImGui::SetTooltip(uiText(en,
+                                             "切换术语词表中文译名与英文原文 (快捷键 %s)",
+                                             "Toggle glossary translation vs original terms (%s)"),
+                                      config.hotkeys.toggle_glossary.c_str());
+                } else {
+                    ImGui::SetTooltip("%s", uiText(en,
+                                                   "切换术语词表中文译名与英文原文 (未绑定热键)",
+                                                   "Toggle glossary translation vs original terms (unbound)"));
+                }
+            }
+            bx += gloss_w + mod_gap;
+
+            ImGui::SetCursorScreenPos(ImVec2(bx, btn_y));
+            if (iconActionButton(settings_id.c_str(), IconId::Settings, settings_lbl, settings_open_,
+                                 settings_open_ ? palette.col_accent_primary : 0,
+                                 icons, fonts, palette, scale, ImVec2(set_w, btn_h))) {
+                setSettingsOpen(!settings_open_);
+            }
+            if (ImGui::IsItemHovered()) {
+                if (!config.hotkeys.toggle_hud.empty()) {
+                    ImGui::SetTooltip(uiText(en,
+                                             "展开/收起设置与性能遥测抽屉 (按 %s 切换整套 HUD 显隐)",
+                                             "Toggle settings & telemetry drawer (press %s to toggle HUD)"),
+                                      config.hotkeys.toggle_hud.c_str());
+                } else {
+                    ImGui::SetTooltip("%s", uiText(en,
+                                                   "展开/收起设置与性能遥测抽屉 (HUD 显隐热键未绑定)",
+                                                   "Toggle settings & telemetry drawer (HUD hotkey unbound)"));
+                }
+            }
+            bx += set_w + mod_gap;
+
+            ImGui::SetCursorScreenPos(ImVec2(bx, btn_y));
+            if (iconActionButton(pause_id, pause_icon, pause_lbl, true, pause_accent,
+                                 icons, fonts, palette, scale, ImVec2(pause_w, btn_h))) {
                 emitTogglePause(out_commands);
             }
-            ImGui::PopStyleColor(3);
-        };
-
-        if (double_row) {
-            // 3) 高倍率双行石刻顶栏模式 (eff_w < 920)
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(4.5f * scale, 2.5f * scale));
-            const float frame_h = ImGui::GetFrameHeight();
-
-            // 第一行：态势与时间
-            ImGui::SetCursorPosY(4.0f * scale);
-            ImGui::BeginGroup();
-            renderMetricChip("民", surv.citizens, palette.text_primary, palette, scale, false, true);
-            ImGui::EndGroup();
             if (ImGui::IsItemHovered()) {
-                showSurvivalTooltip(true);
+                ImGui::SetTooltip("%s", uiText(en, "切换模拟暂停/继续 (Space)", "Toggle pause (Space)"));
             }
+            bx += pause_w;
 
-            drawTopBarDivider(palette, scale, 4.0f);
-
-            ImGui::BeginGroup();
-            const float stress_w = 40.0f * scale;
-            const float stress_h = 13.0f * scale;
-            const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
-            const float bar_y_off = (frame_h - stress_h) * 0.5f;
-            drawSegmentedStressBar(ImGui::GetWindowDrawList(),
-                                   ImVec2(bar_pos.x, bar_pos.y + bar_y_off),
-                                   ImVec2(bar_pos.x + stress_w, bar_pos.y + bar_y_off + stress_h),
-                                   snapshot.stress,
-                                   palette,
-                                   scale);
-            ImGui::Dummy(ImVec2(stress_w, frame_h));
-            ImGui::EndGroup();
-            if (ImGui::IsItemHovered()) {
-                showStressTooltip();
-            }
-
-            drawTopBarDivider(palette, scale, 4.0f);
-
-            ImGui::BeginGroup();
-            renderMetricChip("酒", surv.drinks, drink_col, palette, scale, drink_zero, true);
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderMetricChip("粮", surv.food, food_col, palette, scale, food_zero, true);
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderMetricChip("伤", surv.wounded_citizens, wound_col, palette, scale, surv.wounded_citizens > 0, true);
-            ImGui::EndGroup();
-            if (ImGui::IsItemHovered()) {
-                showSurvivalTooltip(true);
-            }
-
-            char compact_date[64];
-            std::snprintf(compact_date, sizeof(compact_date), "%sY%d",
-                          season_text.c_str(), static_cast<int>(cal.year));
-            const char* pause_lbl = cal.paused ? "暂停" : "运行";
-            const float pause_w = ImGui::CalcTextSize(pause_lbl).x + ImGui::GetStyle().FramePadding.x * 2.0f + 4.0f * scale;
-            const float row1_right_w = ImGui::CalcTextSize(compact_date).x + 6.0f * scale + pause_w;
-
-            ImGui::SameLine();
-            const float row1_min_x = ImGui::GetCursorPosX() + 6.0f * scale;
-            const float row1_desired_x = display_size.x - row1_right_w - win_pad.x;
-            ImGui::SetCursorPosX(std::max(row1_min_x, row1_desired_x));
-
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_primary, "%s", compact_date);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s 第 %d 年 %d/%d | 季节进度: %.0f%% | FPS: %d | GFPS: %d",
-                                  season_text.c_str(),
-                                  static_cast<int>(cal.year),
-                                  static_cast<int>(cal.month + 1),
-                                  static_cast<int>(cal.day),
-                                  std::clamp(cal.season_progress, 0.0f, 1.0f) * 100.0f,
-                                  cal.fps,
-                                  cal.gfps);
-            }
-
-            ImGui::SameLine(0.0f, 6.0f * scale);
-            renderPauseBtn(pause_lbl, pause_w);
-
-            // 行间石刻分隔细线
-            const float sep_y = win_pos.y + 33.5f * scale;
-            ImGui::GetWindowDrawList()->AddLine(
-                ImVec2(win_pos.x + 6.0f * scale, sep_y),
-                ImVec2(win_pos.x + win_sz.x - 6.0f * scale, sep_y),
-                palette.col_border_shadow,
-                1.0f);
-
-            // 第二行：功能坞与控制
-            ImGui::SetCursorPos(ImVec2(win_pad.x, 37.5f * scale));
-            renderLaborButton();
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderOrdersButton();
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderMilitaryButton();
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderLayersButton();
-            ImGui::SameLine(0.0f, 5.0f * scale);
-            renderGlossaryBtn(false);
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderSettingsBtn(false);
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderStocksButton();
-            renderCivicButton();
-
-            char fps_buf[32];
-            std::snprintf(fps_buf, sizeof(fps_buf), "%d FPS", static_cast<int>(cal.fps));
-            const float fps_w = ImGui::CalcTextSize(fps_buf).x;
-
-            ImGui::SameLine();
-            const float row2_min_x = ImGui::GetCursorPosX() + 6.0f * scale;
-            const float row2_desired_x = display_size.x - fps_w - win_pad.x;
-            ImGui::SetCursorPosX(std::max(row2_min_x, row2_desired_x));
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_secondary, "%s", fps_buf);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("模拟帧率 FPS: %d | 渲染帧率 GFPS: %d", cal.fps, cal.gfps);
-            }
-
-            ImGui::PopStyleVar();
-        } else if (compact_single) {
-            // 2) 标准紧凑单行模式 (920 <= eff_w < 1260)
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(5.0f * scale, 3.0f * scale));
-            const float frame_h = ImGui::GetFrameHeight();
-            const float top_y = std::max(2.0f * scale, (bar_h - frame_h) * 0.5f - 1.0f);
-            ImGui::SetCursorPosY(top_y);
-
-            ImGui::BeginGroup();
-            renderMetricChip("民", surv.citizens, palette.text_primary, palette, scale, false, true);
-            ImGui::EndGroup();
-            if (ImGui::IsItemHovered()) {
-                showPopulationTooltip();
-            }
-
-            drawTopBarDivider(palette, scale, 5.0f);
-
-            ImGui::BeginGroup();
-            const float stress_w = 52.0f * scale;
-            const float stress_h = 14.0f * scale;
-            const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
-            const float bar_y_off = (frame_h - stress_h) * 0.5f;
-            drawSegmentedStressBar(ImGui::GetWindowDrawList(),
-                                   ImVec2(bar_pos.x, bar_pos.y + bar_y_off),
-                                   ImVec2(bar_pos.x + stress_w, bar_pos.y + bar_y_off + stress_h),
-                                   snapshot.stress,
-                                   palette,
-                                   scale);
-            ImGui::Dummy(ImVec2(stress_w, frame_h));
-            ImGui::EndGroup();
-            if (ImGui::IsItemHovered()) {
-                showStressTooltip();
-            }
-
-            drawTopBarDivider(palette, scale, 5.0f);
-
-            ImGui::BeginGroup();
-            renderMetricChip("酒", surv.drinks, drink_col, palette, scale, drink_zero, true);
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderMetricChip("粮", surv.food, food_col, palette, scale, food_zero, true);
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderMetricChip("床", surv.free_beds, bed_col, palette, scale, false, true);
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderMetricChip("伤", surv.wounded_citizens, wound_col, palette, scale, surv.wounded_citizens > 0, true);
-            ImGui::EndGroup();
-            if (ImGui::IsItemHovered()) {
-                showSurvivalTooltip(false);
-            }
-
-            drawTopBarDivider(palette, scale, 5.0f);
-
-            renderLaborButton();
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderOrdersButton();
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderMilitaryButton();
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderLayersButton();
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderGlossaryBtn(true);
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderSettingsBtn(true);
-            ImGui::SameLine(0.0f, 3.0f * scale);
-            renderStocksButton();
-            renderCivicButton();
-
-            char compact_date[64];
-            std::snprintf(compact_date, sizeof(compact_date), "%sY%d",
-                          season_text.c_str(), static_cast<int>(cal.year));
-            const char* pause_lbl = cal.paused ? "暂停" : "运行";
-            const float pause_w = ImGui::CalcTextSize(pause_lbl).x + ImGui::GetStyle().FramePadding.x * 2.0f + 4.0f * scale;
-            const float right_group_w = ImGui::CalcTextSize(compact_date).x + 6.0f * scale + pause_w;
-
-            ImGui::SameLine();
-            const float min_right_x = ImGui::GetCursorPosX() + 6.0f * scale;
-            const float desired_right_x = display_size.x - right_group_w - win_pad.x;
-            ImGui::SetCursorPosX(std::max(min_right_x, desired_right_x));
-
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_primary, "%s", compact_date);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s 第 %d 年 %d/%d | 季节进度: %.0f%% | FPS: %d | GFPS: %d",
-                                  season_text.c_str(),
-                                  static_cast<int>(cal.year),
-                                  static_cast<int>(cal.month + 1),
-                                  static_cast<int>(cal.day),
-                                  std::clamp(cal.season_progress, 0.0f, 1.0f) * 100.0f,
-                                  cal.fps,
-                                  cal.gfps);
-            }
-
-            ImGui::SameLine(0.0f, 6.0f * scale);
-            renderPauseBtn(pause_lbl, pause_w);
-
-            ImGui::PopStyleVar();
-        } else {
-            // 1) 宽屏单行模式 (eff_w >= 1260)
-            const float frame_h = ImGui::GetFrameHeight();
-            const float top_y = std::max(2.0f * scale, (bar_h - frame_h) * 0.5f - 1.0f);
-            ImGui::SetCursorPosY(top_y);
-
-            // 人口组
-            ImGui::BeginGroup();
-            renderMetricChip("市民", surv.citizens, palette.text_primary, palette, scale);
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderMetricChip("儿", surv.children, palette.text_secondary, palette, scale);
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderMetricChip("访", surv.visitors, palette.info, palette, scale);
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderMetricChip("畜", surv.pets_livestock, palette.text_secondary, palette, scale);
-            ImGui::EndGroup();
-            if (ImGui::IsItemHovered()) {
-                showPopulationTooltip();
-            }
-
-            drawTopBarDivider(palette, scale);
-
-            // 四段式可悬停市民情绪分布条
-            ImGui::BeginGroup();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_secondary, "情绪");
-            ImGui::SameLine(0.0f, 5.0f * scale);
-            const float bar_w = 88.0f * scale;
-            const float stress_h = 14.0f * scale;
-            const ImVec2 bar_pos = ImGui::GetCursorScreenPos();
-            const float bar_y_off = (frame_h - stress_h) * 0.5f;
-            drawSegmentedStressBar(ImGui::GetWindowDrawList(),
-                                   ImVec2(bar_pos.x, bar_pos.y + bar_y_off),
-                                   ImVec2(bar_pos.x + bar_w, bar_pos.y + bar_y_off + stress_h),
-                                   snapshot.stress,
-                                   palette,
-                                   scale);
-            ImGui::Dummy(ImVec2(bar_w, frame_h));
-            ImGui::EndGroup();
-            if (ImGui::IsItemHovered()) {
-                showStressTooltip();
-            }
-
-            drawTopBarDivider(palette, scale);
-
-            // 核心生存物资组
-            ImGui::BeginGroup();
-            renderMetricChip("酒", surv.drinks, drink_col, palette, scale, drink_zero);
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderMetricChip("粮", surv.food, food_col, palette, scale, food_zero);
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderMetricChip("木", surv.logs, palette.text_primary, palette, scale);
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderMetricChip("炭", surv.fuel_coal, palette.text_primary, palette, scale);
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderMetricChip("床", surv.free_beds, bed_col, palette, scale);
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderMetricChip("伤", surv.wounded_citizens, wound_col, palette, scale, surv.wounded_citizens > 0);
-            ImGui::EndGroup();
-            if (ImGui::IsItemHovered()) {
-                showSurvivalTooltip(false);
-            }
-
-            drawTopBarDivider(palette, scale);
-
-            // 中右功能坞按钮组
-            renderLaborButton();
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderOrdersButton();
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderMilitaryButton();
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderLayersButton();
-            ImGui::SameLine(0.0f, 6.0f * scale);
-            renderGlossaryBtn(false);
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderSettingsBtn(false);
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            renderStocksButton();
-            renderCivicButton();
-
-            // 右端季节日历进度条、FPS 与暂停/运行按钮
-            char date_buf[96];
-            std::snprintf(date_buf, sizeof(date_buf), "%s Y%d %d/%d",
-                          season_text.c_str(),
-                          static_cast<int>(cal.year),
-                          static_cast<int>(cal.month + 1),
-                          static_cast<int>(cal.day));
-
-            char fps_buf[32];
-            std::snprintf(fps_buf, sizeof(fps_buf), "%d FPS", static_cast<int>(cal.fps));
-
-            const char* pause_label = cal.paused ? "已暂停" : "运行中";
-            const float season_bar_w = 46.0f * scale;
-            const float pause_btn_w = ImGui::CalcTextSize(pause_label).x + ImGui::GetStyle().FramePadding.x * 2.0f + 6.0f * scale;
-            const float right_group_w =
-                ImGui::CalcTextSize(date_buf).x + 6.0f * scale +
-                season_bar_w + 8.0f * scale +
-                ImGui::CalcTextSize(fps_buf).x + 8.0f * scale +
-                pause_btn_w;
-
-            ImGui::SameLine();
-            const float min_right_x = ImGui::GetCursorPosX() + 8.0f * scale;
-            const float desired_right_x = display_size.x - right_group_w - win_pad.x;
-            ImGui::SetCursorPosX(std::max(min_right_x, desired_right_x));
-
-            ImGui::BeginGroup();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_primary, "%s", date_buf);
-            ImGui::SameLine(0.0f, 6.0f * scale);
-
-            const ImVec2 sb_pos = ImGui::GetCursorScreenPos();
-            const float sb_h = 10.0f * scale;
-            const float sb_y = sb_pos.y + (frame_h - sb_h) * 0.5f;
-            drawProgressGauge(ImGui::GetWindowDrawList(),
-                              ImVec2(sb_pos.x, sb_y),
-                              ImVec2(sb_pos.x + season_bar_w, sb_y + sb_h),
-                              cal.season_progress,
-                              palette.col_border_gold,
-                              palette,
-                              scale);
-            ImGui::Dummy(ImVec2(season_bar_w, frame_h));
-            ImGui::EndGroup();
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("当前季节进度: %.0f%%", std::clamp(cal.season_progress, 0.0f, 1.0f) * 100.0f);
-            }
-
-            ImGui::SameLine(0.0f, 8.0f * scale);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_secondary, "%s", fps_buf);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("模拟帧率 FPS: %d | 渲染帧率 GFPS: %d", cal.fps, cal.gfps);
-            }
-
-            ImGui::SameLine(0.0f, 8.0f * scale);
-            renderPauseBtn(pause_label, pause_btn_w);
+            const ImVec2 ctrl_p0(ctrl_x0, ctrl_y0);
+            const ImVec2 ctrl_p1(std::min(display_size.x - 4.0f * scale, bx + ctrl_pad_x), ctrl_y0 + ctrl_h);
+            dl->ChannelsSetCurrent(0);
+            dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+            drawFloatingIsland(dl, ctrl_p0, ctrl_p1, palette, scale);
+            dl->PopClipRect();
+            dl->ChannelsMerge();
+            interactive_rects_.push_back(HudRect{ctrl_p0.x, ctrl_p0.y, ctrl_p1.x, ctrl_p1.y});
         }
-
-        drawTopBarRim(ImGui::GetWindowDrawList(),
-                      win_pos,
-                      ImVec2(win_pos.x + win_sz.x, win_pos.y + win_sz.y),
-                      palette,
-                      scale);
     }
     ImGui::End();
-    ImGui::PopStyleColor();
+    ImGui::PopStyleColor(2);
     ImGui::PopStyleVar(3);
 }
 
@@ -1990,6 +2301,7 @@ void M1Hud::renderSubmenuAvoidanceCapsule(const ImVec2& display_size,
                                           float scale,
                                           const FortressSnapshot& snapshot,
                                           const ThemePalette& palette,
+                                          bool en,
                                           std::vector<UiCommand>& out_commands) {
     const float pad = 10.0f * scale;
     ImGui::SetNextWindowPos(ImVec2(display_size.x - pad, pad), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
@@ -1997,15 +2309,17 @@ void M1Hud::renderSubmenuAvoidanceCapsule(const ImVec2& display_size,
 
     if (ImGui::Begin("##ModernUiSubmenuCapsule", nullptr, kHudBaseFlags | ImGuiWindowFlags_AlwaysAutoResize)) {
         recordCurrentWindowRect();
-        ImGui::TextColored(palette.text_secondary, "子菜单避让");
+        ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "子菜单避让", "Submenu Mode"));
         ImGui::SameLine(0.0f, 6.0f * scale);
         ImGui::TextColored(snapshot.survival.drinks <= 0 ? palette.crisis : palette.healthy,
-                           "酒:%d", snapshot.survival.drinks);
+                           uiText(en, "酒:%d", "Drk:%d"), snapshot.survival.drinks);
         ImGui::SameLine(0.0f, 6.0f * scale);
         ImGui::TextColored(snapshot.survival.food <= 0 ? palette.crisis : palette.healthy,
-                           "粮:%d", snapshot.survival.food);
+                           uiText(en, "粮:%d", "Food:%d"), snapshot.survival.food);
         ImGui::SameLine(0.0f, 6.0f * scale);
-        if (ImGui::SmallButton(snapshot.calendar.paused ? "继续" : "暂停")) {
+        if (ImGui::SmallButton(snapshot.calendar.paused
+                                   ? uiText(en, "继续", "Resume")
+                                   : uiText(en, "暂停", "Pause"))) {
             emitTogglePause(out_commands);
         }
 
@@ -2025,30 +2339,39 @@ void M1Hud::renderSubmenuAvoidanceCapsule(const ImVec2& display_size,
 void M1Hud::renderDockPreviewPopover(const ImVec2& display_size,
                                      float scale,
                                      const FontManager& fonts,
-                                     const ThemePalette& palette) {
+                                     const ThemePalette& palette,
+                                     bool en) {
     const char* title = "";
     const char* phase_tag = "";
     const char* desc = "";
     switch (active_preview_) {
         case PreviewModule::Labor:
-            title = "职责矩阵 (Labor Matrix)";
-            phase_tag = "Phase 2 即将接入";
-            desc = "按工种与技能等级批量指派矮人工作优先级，支持按压力与专精快速筛选。";
+            title = uiText(en, "职责矩阵 (Labor Matrix)", "Labor Matrix");
+            phase_tag = uiText(en, "Phase 2 即将接入", "Coming in Phase 2");
+            desc = uiText(en,
+                          "按工种与技能等级批量指派矮人工作优先级，支持按压力与专精快速筛选。",
+                          "Batch-assign dwarf labors by skill level with stress and specialty filters.");
             break;
         case PreviewModule::Orders:
-            title = "工单管理中心 (Work Orders)";
-            phase_tag = "Phase 2 即将接入";
-            desc = "可视化查看、搜索并配置条件循环工单，联动实时库存阈值自动补产。";
+            title = uiText(en, "工单管理中心 (Work Orders)", "Work Orders");
+            phase_tag = uiText(en, "Phase 2 即将接入", "Coming in Phase 2");
+            desc = uiText(en,
+                          "可视化查看、搜索并配置条件循环工单，联动实时库存阈值自动补产。",
+                          "Inspect, search, and configure conditional recurring work orders linked to stock thresholds.");
             break;
         case PreviewModule::Military:
-            title = "军团与驻防调度 (Military)";
-            phase_tag = "Phase 3 即将接入";
-            desc = "小队编成、装备齐备度检查、训练排期与一键紧急征召总览面板。";
+            title = uiText(en, "军团与驻防调度 (Military)", "Military & Garrison");
+            phase_tag = uiText(en, "Phase 3 即将接入", "Coming in Phase 3");
+            desc = uiText(en,
+                          "小队编成、装备齐备度检查、训练排期与一键紧急征召总览面板。",
+                          "Overview of squads, equipment readiness, training schedules, and rapid mobilization.");
             break;
         case PreviewModule::Layers:
-            title = "Z轴图层与空间覆层 (Map Layers)";
-            phase_tag = "Phase 4 即将接入";
-            desc = "快速切换房间/物资堆/陷阱/水流与多 Z 层结构透视指示。";
+            title = uiText(en, "Z轴图层与空间覆层 (Map Layers)", "Z-Axis Map Layers");
+            phase_tag = uiText(en, "Phase 4 即将接入", "Coming in Phase 4");
+            desc = uiText(en,
+                          "快速切换房间/物资堆/陷阱/水流与多 Z 层结构透视指示。",
+                          "Toggle rooms, stockpiles, traps, fluids, and multi-Z structural overlays.");
             break;
         case PreviewModule::None:
             return;
@@ -2096,13 +2419,15 @@ void M1Hud::renderDockPreviewPopover(const ImVec2& display_size,
 
 void M1Hud::renderAlertStack(const ImVec2& display_size,
                              float bottom_reserve,
+                             float selected_card_min_y,
                              float scale,
                              const FortressSnapshot& snapshot,
                              const I18nManager& i18n,
+                             const FontManager& fonts,
                              const ThemePalette& palette,
+                             const IconAtlas& icons,
                              GlossaryMode mode,
                              std::vector<UiCommand>& out_commands) {
-    // 统计未被本地消隐的有效警报
     std::vector<const AlertItem*> visible;
     visible.reserve(snapshot.alerts.size());
     for (const auto& item : snapshot.alerts) {
@@ -2114,192 +2439,223 @@ void M1Hud::renderAlertStack(const ImVec2& display_size,
         return;
     }
 
-    const float top_y = topBarHeight(display_size, scale) + 10.0f * scale;
-    const float bottom_guard = std::max(0.0f, bottom_reserve) + 10.0f * scale;
-    const float max_h = std::max(72.0f * scale, display_size.y - top_y - bottom_guard);
-    const float stack_w = 296.0f * scale;
+    const float top_bar_h = topBarHeight(display_size, scale);
+    const float tile_sz = 44.0f * scale;
+    const float card_gap = 6.0f * scale;
+    const float clear_h = 26.0f * scale;
+    const float clear_gap = 6.0f * scale;
+    const float min_needed_h = tile_sz + clear_h + clear_gap;
 
-    ImGui::SetNextWindowPos(ImVec2(display_size.x - 10.0f * scale, top_y), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
-    ImGui::SetNextWindowSizeConstraints(ImVec2(stack_w, 0.0f), ImVec2(stack_w, max_h));
+    float top_y = top_bar_h + (m5_spatial_overlay_.isOpen() ? (46.0f * scale) : (12.0f * scale));
+    const float bottom_guard = std::max(0.0f, bottom_reserve) + 12.0f * scale;
+    float limit_bottom_y = (selected_card_min_y > 0.0f)
+        ? std::min(display_size.y - bottom_guard, selected_card_min_y - 10.0f * scale)
+        : (display_size.y - bottom_guard);
+    float max_total_h = limit_bottom_y - top_y;
+
+    bool dodge_to_right = false;
+    if (max_total_h < min_needed_h && selected_card_min_y > 0.0f && !snapshot.ui_takeover_active) {
+        // 极端高缩放窄高屏（如 200% + 左下大卡片 + 左上叠层栏）左列纵深不足时，临时避让至右侧空白列，杜绝遮挡
+        dodge_to_right = true;
+        top_y = top_bar_h + 12.0f * scale;
+        limit_bottom_y = display_size.y - bottom_guard;
+        max_total_h = limit_bottom_y - top_y;
+    }
+    if (max_total_h < min_needed_h) {
+        return;
+    }
+
+    const float list_max_h = std::max(tile_sz, max_total_h - clear_h - clear_gap);
+
+    const float content_h = static_cast<float>(visible.size()) * tile_sz +
+                            static_cast<float>(visible.size() > 0 ? visible.size() - 1 : 0) * card_gap;
+    const bool needs_scroll = (content_h > list_max_h + 0.5f);
+    const float scroll_w = needs_scroll ? (tile_sz + ImGui::GetStyle().ScrollbarSize + 4.0f * scale) : tile_sz;
+    const float child_h = std::min(content_h, list_max_h);
+
+    const float win_x = dodge_to_right
+        ? std::max(12.0f * scale, display_size.x - scroll_w - 12.0f * scale)
+        : (12.0f * scale);
+    ImGui::SetNextWindowPos(ImVec2(win_x, top_y), ImGuiCond_Always);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(scroll_w, 0.0f), ImVec2(scroll_w, max_total_h));
 
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
 
-    // 注意：不记录透明父窗 ##ModernUiAlertStack 外框，仅记录可见交互子区 ##AlertHeader 与 ##AlertScroll
+    // 不记录透明外窗，仅记录实际可见的图标滚动区与底部清空按钮矩形
     if (ImGui::Begin("##ModernUiAlertStack", nullptr,
-                     kHudBaseFlags | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBringToFrontOnFocus)) {
-        // 顶部折叠控制条
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.bg_obsidian);
-        const float header_h = 26.0f * scale;
-        if (ImGui::BeginChild("##AlertHeader", ImVec2(stack_w, header_h), ImGuiChildFlags_Borders, ImGuiWindowFlags_NoScrollbar)) {
+                     kHudBaseFlags | ImGuiWindowFlags_AlwaysAutoResize |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoBackground)) {
+        const ImGuiWindowFlags scroll_flags = needs_scroll
+            ? ImGuiWindowFlags_AlwaysVerticalScrollbar
+            : (ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+        ImFont* cap_f = (fonts.captionFont() != nullptr) ? fonts.captionFont() : ImGui::GetFont();
+        const float cap_sz = (cap_f != nullptr) ? cap_f->FontSize : (11.5f * scale);
+
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, card_gap));
+        if (ImGui::BeginChild("##AlertScroll", ImVec2(scroll_w, child_h), ImGuiChildFlags_None, scroll_flags)) {
             recordCurrentWindowRect();
-            ImGui::SetCursorPosY(3.0f * scale);
-            ImGui::TextColored(palette.border_gold, "要塞警报 (%zu)", visible.size());
-            ImGui::SameLine();
-            const char* toggle_lbl = alerts_collapsed_ ? "展开" : "折叠";
-            const float btn_w = ImGui::CalcTextSize(toggle_lbl).x + 14.0f * scale;
-            ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), stack_w - btn_w - 8.0f * scale));
-            if (ImGui::SmallButton(toggle_lbl)) {
-                alerts_collapsed_ = !alerts_collapsed_;
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+
+            for (size_t idx = 0; idx < visible.size(); ++idx) {
+                const AlertItem& alert = *visible[idx];
+                const ImVec4 accent = severityColorVec(alert.severity, palette);
+                const ImU32 accent_u32 = ImGui::ColorConvertFloat4ToU32(accent);
+                const ImVec4 tint_bg = alertSeverityContainer(alert.severity, palette);
+
+                ImGui::PushID(static_cast<int>(idx));
+                const ImVec2 p0 = ImGui::GetCursorScreenPos();
+                const ImVec2 p1(p0.x + tile_sz, p0.y + tile_sz);
+
+                ImGui::InvisibleButton("##AlertCardBtn", ImVec2(tile_sz, tile_sz));
+                const bool hovered = ImGui::IsItemHovered();
+                const bool left_clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+                const bool right_clicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
+
+                const float rounding = palette.radius_card;
+                const ImVec4 base_bg(
+                    palette.surface_container_low.x * 0.64f + tint_bg.x * 0.36f,
+                    palette.surface_container_low.y * 0.64f + tint_bg.y * 0.36f,
+                    palette.surface_container_low.z * 0.64f + tint_bg.z * 0.36f,
+                    hovered ? 0.99f : 0.96f);
+                const ImVec4 hover_bg(
+                    std::max(0.0f, base_bg.x - 0.06f),
+                    std::max(0.0f, base_bg.y - 0.06f),
+                    std::max(0.0f, base_bg.z - 0.06f),
+                    0.99f);
+                const ImVec4 rim_col(accent.x, accent.y, accent.z, hovered ? 0.96f : 0.72f);
+
+                dl->AddRectFilled(ImVec2(p0.x, p0.y + 2.0f * scale),
+                                  ImVec2(p1.x, p1.y + 3.0f * scale),
+                                  IM_COL32(20, 12, 6, 92),
+                                  rounding);
+                dl->AddRectFilled(p0, p1, ImGui::ColorConvertFloat4ToU32(hovered ? hover_bg : base_bg), rounding);
+                dl->AddRect(p0, p1, ImGui::ColorConvertFloat4ToU32(rim_col), rounding, 0, hovered ? 1.5f : 1.0f);
+
+                // 居中语义图标
+                const float icon_sz = 22.0f * scale;
+                const float ix = p0.x + (tile_sz - icon_sz) * 0.5f;
+                const float iy = p0.y + (tile_sz - icon_sz) * 0.5f;
+                icons.drawIcon(dl,
+                               alertSeverityIcon(alert.severity),
+                               ImVec2(ix, iy),
+                               ImVec2(ix + icon_sz, iy + icon_sz),
+                               accent_u32);
+
+                // 右上角定位圆点
+                if (alert.pos.valid()) {
+                    dl->AddCircleFilled(ImVec2(p1.x - 6.0f * scale, p0.y + 6.0f * scale),
+                                        2.6f * scale,
+                                        palette.col_text_primary,
+                                        10);
+                }
+
+                // 右下角 ×N 火漆印章数量徽章
+                if (alert.repeat_count > 1) {
+                    char cnt_buf[20];
+                    std::snprintf(cnt_buf, sizeof(cnt_buf), "×%d", static_cast<int>(alert.repeat_count));
+                    const float badge_font_sz = cap_sz * 0.88f;
+                    const ImVec2 csz = (cap_f != nullptr)
+                        ? cap_f->CalcTextSizeA(badge_font_sz, FLT_MAX, 0.0f, cnt_buf)
+                        : ImGui::CalcTextSize(cnt_buf);
+                    const ImVec2 b0(p1.x - csz.x - 6.0f * scale, p1.y - csz.y - 3.0f * scale);
+                    const ImVec2 b1(p1.x - 2.0f * scale, p1.y - 2.0f * scale);
+                    dl->AddRectFilled(b0, b1, accent_u32, 2.0f * scale);
+                    if (cap_f != nullptr) {
+                        dl->AddText(cap_f, badge_font_sz, ImVec2(b0.x + 2.0f * scale, b0.y + 0.5f * scale),
+                                    palette.col_on_seal, cnt_buf);
+                    } else {
+                        dl->AddText(ImVec2(b0.x + 2.0f * scale, b0.y + 0.5f * scale),
+                                    palette.col_on_seal, cnt_buf);
+                    }
+                }
+
+                if (hovered) {
+                    const bool en = i18n.isEnglishUi();
+                    const std::string plain_text = plainAnnouncementText(alert.raw_text);
+                    const std::string zh_text = en
+                        ? plain_text
+                        : plainAnnouncementText(i18n.translateTerm(alert.raw_text, GlossaryMode::GlossaryLookup));
+                    const std::string display_text = plainAnnouncementText(i18n.translateTerm(alert.raw_text, mode));
+                    ImGui::BeginTooltip();
+                    ImGui::PushTextWrapPos(360.0f * scale);
+                    ImGui::TextColored(accent,
+                                       uiText(en, "[%s] 第 %d 年", "[%s] Year %d"),
+                                       severityLabel(alert.severity, en),
+                                       alert.year);
+                    if (alert.repeat_count > 1) {
+                        ImGui::SameLine();
+                        ImGui::TextDisabled(uiText(en, "(累计 ×%d)", "(×%d total)"), alert.repeat_count);
+                    }
+                    ImGui::Separator();
+                    if (en) {
+                        ImGui::TextColored(palette.text_primary, "%s", plain_text.c_str());
+                    } else if (mode == GlossaryMode::Original) {
+                        ImGui::TextColored(palette.text_primary,
+                                           uiText(en, "原文: %s", "Original: %s"),
+                                           display_text.c_str());
+                        if (zh_text != plain_text) {
+                            ImGui::TextColored(palette.text_secondary,
+                                               uiText(en, "译文: %s", "Translated: %s"),
+                                               zh_text.c_str());
+                        }
+                    } else {
+                        ImGui::TextColored(palette.text_primary, "%s: %s",
+                                           zh_text != plain_text
+                                               ? uiText(en, "译文", "Translated")
+                                               : uiText(en, "原文", "Original"),
+                                           zh_text.c_str());
+                        if (zh_text != plain_text) {
+                            ImGui::TextColored(palette.text_secondary,
+                                               uiText(en, "原文: %s", "Original: %s"),
+                                               plain_text.c_str());
+                        }
+                    }
+                    if (alert.pos.valid()) {
+                        ImGui::TextColored(palette.info,
+                                           uiText(en, "坐标: (%d, %d, Z:%d)", "Coords: (%d, %d, Z:%d)"),
+                                           alert.pos.x, alert.pos.y, alert.pos.z);
+                    }
+                    ImGui::Separator();
+                    ImGui::TextDisabled(uiText(en, "%s右键点击消隐此警报", "%sRight-click to dismiss"),
+                                        alert.pos.valid()
+                                            ? uiText(en, "左键点击定焦位置 · ", "Left-click to focus · ")
+                                            : "");
+                    ImGui::PopTextWrapPos();
+                    ImGui::EndTooltip();
+                }
+
+                if (left_clicked && alert.pos.valid()) {
+                    emitFocusCoord(alert.pos, out_commands);
+                }
+                if (right_clicked) {
+                    dismissed_report_ids_.insert(alert.report_id);
+                }
+
+                ImGui::PopID();
             }
         }
         ImGui::EndChild();
-        ImGui::PopStyleColor();
+        ImGui::PopStyleVar();
 
-        if (!alerts_collapsed_) {
-            const float list_max_h = std::max(44.0f * scale, max_h - header_h - 6.0f * scale);
-            const float inner_pad = 8.0f * scale;
-            const float stripe_w = 4.0f * scale;
-            const float card_gap = 4.0f * scale;
-
-            std::vector<std::string> display_texts;
-            display_texts.reserve(visible.size());
+        ImGui::Dummy(ImVec2(0.0f, clear_gap));
+        if (iconActionButton("##AlertClearAll", IconId::Clear, "", false, palette.col_warning,
+                             icons, fonts, palette, scale, ImVec2(tile_sz, clear_h))) {
             for (const AlertItem* item : visible) {
-                display_texts.push_back(svToStr(i18n.translateTerm(item->raw_text, mode)));
+                dismissed_report_ids_.insert(item->report_id);
             }
-
-            std::vector<float> card_heights(visible.size(), 0.0f);
-            auto computeContentHeight = [&](float cw) -> float {
-                const float text_w = std::max(80.0f * scale, cw - stripe_w - inner_pad * 2.0f - 42.0f * scale);
-                float total_h = 0.0f;
-                for (size_t i = 0; i < display_texts.size(); ++i) {
-                    const ImVec2 wrapped_sz = ImGui::CalcTextSize(display_texts[i].c_str(), nullptr, false, text_w);
-                    const float ch = std::max(38.0f * scale, wrapped_sz.y + inner_pad * 2.0f + 2.0f * scale);
-                    card_heights[i] = ch;
-                    total_h += ch;
-                    if (i + 1 < display_texts.size()) {
-                        total_h += card_gap;
-                    }
-                }
-                return total_h;
-            };
-
-            // 先按无滚动条宽度测算精确总高度；若超出上限再扣滚动条宽度重算一次
-            float card_w = stack_w - 2.0f * scale;
-            float content_h = computeContentHeight(card_w);
-            const bool needs_scroll = (content_h > list_max_h + 0.5f);
-            if (needs_scroll) {
-                card_w = std::max(120.0f * scale, stack_w - ImGui::GetStyle().ScrollbarSize - 4.0f * scale);
-                content_h = computeContentHeight(card_w);
-            }
-
-            const float child_h = std::min(content_h, list_max_h);
-            const ImGuiWindowFlags scroll_flags = needs_scroll
-                ? ImGuiWindowFlags_AlwaysVerticalScrollbar
-                : (ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, card_gap));
-            if (ImGui::BeginChild("##AlertScroll", ImVec2(stack_w, child_h), ImGuiChildFlags_None, scroll_flags)) {
-                recordCurrentWindowRect();
-                const float text_w = std::max(80.0f * scale, card_w - stripe_w - inner_pad * 2.0f - 42.0f * scale);
-
-                for (size_t idx = 0; idx < visible.size(); ++idx) {
-                    const AlertItem& alert = *visible[idx];
-                    const ImVec4 accent = severityColorVec(alert.severity, palette);
-                    const ImU32 accent_u32 = ImGui::ColorConvertFloat4ToU32(accent);
-                    const std::string& display_text = display_texts[idx];
-                    const float card_h = card_heights[idx];
-
-                    ImGui::PushID(static_cast<int>(idx));
-                    const ImVec2 card_pos = ImGui::GetCursorScreenPos();
-
-                    ImGui::InvisibleButton("##AlertCardBtn", ImVec2(card_w, card_h));
-                    const bool hovered = ImGui::IsItemHovered();
-                    const bool left_clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
-                    const bool right_clicked = ImGui::IsItemClicked(ImGuiMouseButton_Right);
-
-                    ImDrawList* dl = ImGui::GetWindowDrawList();
-                    const ImVec2 card_max(card_pos.x + card_w, card_pos.y + card_h);
-                    const ImVec4 bg_base = hovered ? palette.bg_hover : palette.bg_obsidian;
-                    const ImU32 fill_col = ImGui::ColorConvertFloat4ToU32(
-                        ImVec4(bg_base.x * 0.88f + accent.x * 0.12f,
-                               bg_base.y * 0.88f + accent.y * 0.12f,
-                               bg_base.z * 0.88f + accent.z * 0.12f,
-                               0.95f));
-
-                    const float rounding = 4.0f * scale;
-                    dl->AddRectFilled(card_pos, card_max, fill_col, rounding);
-                    // 左侧三色信封脊线
-                    dl->AddRectFilled(ImVec2(card_pos.x + 1.0f, card_pos.y + 1.0f),
-                                      ImVec2(card_pos.x + stripe_w + 1.0f, card_max.y - 1.0f),
-                                      accent_u32,
-                                      rounding,
-                                      ImDrawFlags_RoundCornersLeft);
-                    dl->AddRect(card_pos,
-                                card_max,
-                                hovered ? accent_u32 : palette.col_border_gold,
-                                rounding,
-                                0,
-                                hovered ? 1.5f : 1.0f);
-
-                    // 摘要文本
-                    dl->AddText(ImGui::GetFont(),
-                                ImGui::GetFontSize(),
-                                ImVec2(card_pos.x + stripe_w + inner_pad, card_pos.y + inner_pad),
-                                palette.col_text_primary,
-                                display_text.c_str(),
-                                nullptr,
-                                text_w);
-
-                    // 右上角合并计数 ×N 与坐标指示
-                    if (alert.repeat_count > 1) {
-                        char cnt_buf[24];
-                        std::snprintf(cnt_buf, sizeof(cnt_buf), "×%d", static_cast<int>(alert.repeat_count));
-                        const ImVec2 cnt_sz = ImGui::CalcTextSize(cnt_buf);
-                        const ImVec2 badge_min(card_max.x - cnt_sz.x - 10.0f * scale, card_pos.y + 5.0f * scale);
-                        const ImVec2 badge_max(card_max.x - 5.0f * scale, badge_min.y + cnt_sz.y + 4.0f * scale);
-                        dl->AddRectFilled(badge_min, badge_max, accent_u32, 3.0f * scale);
-                        dl->AddText(ImVec2(badge_min.x + 2.5f * scale, badge_min.y + 2.0f * scale),
-                                    palette.col_text_primary,
-                                    cnt_buf);
-                    }
-                    if (alert.pos.valid()) {
-                        const char* loc_tag = "定位";
-                        const ImVec2 loc_sz = ImGui::CalcTextSize(loc_tag);
-                        dl->AddText(ImVec2(card_max.x - loc_sz.x - 6.0f * scale,
-                                           card_max.y - loc_sz.y - 4.0f * scale),
-                                    palette.col_text_secondary,
-                                    loc_tag);
-                    }
-
-                    if (hovered) {
-                        const std::string zh_text = svToStr(i18n.translateTerm(alert.raw_text, GlossaryMode::GlossaryLookup));
-                        ImGui::BeginTooltip();
-                        ImGui::PushTextWrapPos(360.0f * scale);
-                        ImGui::TextColored(accent, "[%s] 第 %d 年", severityLabel(alert.severity), alert.year);
-                        if (alert.repeat_count > 1) {
-                            ImGui::SameLine();
-                            ImGui::TextDisabled("(累计 ×%d)", alert.repeat_count);
-                        }
-                        ImGui::Separator();
-                        ImGui::TextColored(palette.text_primary, "中文: %s", zh_text.c_str());
-                        if (zh_text != alert.raw_text) {
-                            ImGui::TextColored(palette.text_secondary, "原文: %s", alert.raw_text.c_str());
-                        }
-                        if (alert.pos.valid()) {
-                            ImGui::TextColored(palette.info, "坐标: (%d, %d, Z:%d)",
-                                               alert.pos.x, alert.pos.y, alert.pos.z);
-                        }
-                        ImGui::Separator();
-                        ImGui::TextDisabled("%s右键点击消隐此警报",
-                                            alert.pos.valid() ? "左键点击定焦位置 · " : "");
-                        ImGui::PopTextWrapPos();
-                        ImGui::EndTooltip();
-                    }
-
-                    if (left_clicked && alert.pos.valid()) {
-                        emitFocusCoord(alert.pos, out_commands);
-                    }
-                    if (right_clicked) {
-                        dismissed_report_ids_.insert(alert.report_id);
-                    }
-
-                    ImGui::PopID();
-                }
-            }
-            ImGui::EndChild();
-            ImGui::PopStyleVar();
+        }
+        {
+            const ImVec2 cp0 = ImGui::GetItemRectMin();
+            const ImVec2 cp1 = ImGui::GetItemRectMax();
+            interactive_rects_.push_back(HudRect{cp0.x, cp0.y, cp1.x, cp1.y});
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip(uiText(i18n,
+                                     "一键清空当前可见的 %zu 条警报（可在设置中恢复）",
+                                     "Dismiss all %zu visible alerts (restorable in Settings)"),
+                              visible.size());
         }
     }
     ImGui::End();
@@ -2307,114 +2663,176 @@ void M1Hud::renderAlertStack(const ImVec2& display_size,
     ImGui::PopStyleColor(2);
 }
 
-void M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
-                                     float bottom_reserve,
-                                     float scale,
-                                     const FortressSnapshot& snapshot,
-                                     const I18nManager& i18n,
-                                     const FontManager& fonts,
-                                     const ThemePalette& palette,
-                                     GlossaryMode mode,
-                                     std::vector<UiCommand>& out_commands) {
-    // 严格锚定左下角，紧贴现代底坞或原版底栏上方 2*scale
+float M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
+                                      float bottom_reserve,
+                                      float scale,
+                                      const FortressSnapshot& snapshot,
+                                      const I18nManager& i18n,
+                                      const FontManager& fonts,
+                                      const ThemePalette& palette,
+                                      const IconAtlas& icons,
+                                      GlossaryMode mode,
+                                      std::vector<UiCommand>& out_commands) {
+    // 锚定左下角，紧贴底坞或原版底栏上方
     const float card_w = 336.0f * scale;
-    const float bottom_offset = std::max(0.0f, bottom_reserve) + 2.0f * scale;
+    const float bottom_offset = std::max(0.0f, bottom_reserve) + 4.0f * scale;
     const ImVec2 anchor(12.0f * scale, display_size.y - bottom_offset);
     ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, ImVec2(0.0f, 1.0f));
     ImGui::SetNextWindowSize(ImVec2(card_w, 0.0f), ImGuiCond_Always);
 
-    if (ImGui::Begin("##ModernUiSelectedCard", nullptr, kHudBaseFlags | ImGuiWindowFlags_AlwaysAutoResize)) {
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+
+    float rendered_min_y = 0.0f;
+    if (ImGui::Begin("##ModernUiSelectedCard", nullptr,
+                     kHudBaseFlags | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoBackground)) {
         recordCurrentWindowRect();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(1);
+
+        const float inner_w = card_w - 24.0f * scale;
+        const float action_h = 22.0f * scale;
+
         if (snapshot.selected_unit.present) {
+            const bool en = i18n.isEnglishUi();
             const auto& u = snapshot.selected_unit;
             const std::string prof = svToStr(i18n.translateTerm(u.raw_profession, mode));
             const std::string job = svToStr(i18n.translateTerm(
                 u.current_job.empty() ? std::string_view("No Job") : std::string_view(u.current_job), mode));
+            const ImU32 st_col = stressTierColor(u.stress_tier, palette);
 
+            // 头部：情绪徽章图标 + 姓名/职业 + 右侧紧凑图标按钮
+            const ImVec2 hdr_p0 = ImGui::GetCursorScreenPos();
+            const float avatar_sz = 34.0f * scale;
+            const ImVec4 st_f = ImGui::ColorConvertU32ToFloat4(st_col);
+            const ImU32 avatar_bg = ImGui::ColorConvertFloat4ToU32(
+                ImVec4(st_f.x * 0.22f + palette.surface_container_high.x * 0.78f,
+                       st_f.y * 0.22f + palette.surface_container_high.y * 0.78f,
+                       st_f.z * 0.22f + palette.surface_container_high.z * 0.78f,
+                       0.95f));
+            dl->AddRectFilled(hdr_p0, ImVec2(hdr_p0.x + avatar_sz, hdr_p0.y + avatar_sz), avatar_bg, palette.radius_control);
+            dl->AddRect(hdr_p0, ImVec2(hdr_p0.x + avatar_sz, hdr_p0.y + avatar_sz), st_col, palette.radius_control, 0, 1.0f);
+            const float mood_icon_sz = 20.0f * scale;
+            const float mi_off = (avatar_sz - mood_icon_sz) * 0.5f;
+            icons.drawIcon(dl,
+                           stressTierIcon(u.stress_tier),
+                           ImVec2(hdr_p0.x + mi_off, hdr_p0.y + mi_off),
+                           ImVec2(hdr_p0.x + mi_off + mood_icon_sz, hdr_p0.y + mi_off + mood_icon_sz),
+                           st_col);
+
+            const char* profile_btn_lbl = uiText(en, "深度档案", "Inspect");
+            const float focus_w = u.pos.valid() ? (26.0f * scale) : 0.0f;
+            const float prof_btn_w = (u.unit_id >= 0) ? calcIconActionButtonWidth(IconId::Population, profile_btn_lbl, fonts, scale) : 0.0f;
+            const float right_btns_w = focus_w + ((focus_w > 0.0f && prof_btn_w > 0.0f) ? (4.0f * scale) : 0.0f) + prof_btn_w;
+            const float name_max_w = std::max(72.0f * scale, inner_w - avatar_sz - 10.0f * scale - right_btns_w - 6.0f * scale);
+            const std::string disp_name = truncateUtf8ToWidth(
+                u.display_name.empty() ? std::string(uiText(en, "未命名单位", "Unnamed Unit")) : u.display_name,
+                fonts.titleFont(),
+                (fonts.titleFont() != nullptr) ? fonts.titleFont()->FontSize : (17.5f * scale),
+                name_max_w);
+            const std::string disp_prof = truncateUtf8ToWidth(
+                prof,
+                fonts.captionFont(),
+                (fonts.captionFont() != nullptr) ? fonts.captionFont()->FontSize : (11.5f * scale),
+                name_max_w);
+
+            ImGui::Dummy(ImVec2(avatar_sz, avatar_sz));
+            ImGui::SameLine(0.0f, 9.0f * scale);
+            ImGui::BeginGroup();
             if (fonts.titleFont() != nullptr) {
                 ImGui::PushFont(fonts.titleFont());
             }
-            ImGui::TextColored(palette.text_primary, "%s",
-                               u.display_name.empty() ? "未命名单位" : u.display_name.c_str());
+            ImGui::TextColored(palette.text_primary, "%s", disp_name.c_str());
             if (fonts.titleFont() != nullptr) {
                 ImGui::PopFont();
             }
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PushFont(fonts.captionFont());
+            }
+            ImGui::TextColored(palette.accent_primary, "%s", disp_prof.c_str());
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PopFont();
+            }
+            ImGui::EndGroup();
 
-            if (u.pos.valid()) {
-                ImGui::SameLine();
-                const float btn_w = 78.0f * scale;
-                ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), card_w - btn_w - 14.0f * scale));
-                if (ImGui::SmallButton("定焦位置")) {
-                    emitFocusCoord(u.pos, out_commands);
+            const float hdr_bottom = std::max(hdr_p0.y + avatar_sz, ImGui::GetItemRectMax().y);
+            if (right_btns_w > 0.0f) {
+                float rbx = hdr_p0.x + inner_w - right_btns_w;
+                const float rby = hdr_p0.y + (avatar_sz - action_h) * 0.5f;
+                if (u.pos.valid()) {
+                    ImGui::SetCursorScreenPos(ImVec2(rbx, rby));
+                    if (iconActionButton(uiText(en, "定焦位置", "Focus"), IconId::Minimap, "", false, 0,
+                                         icons, fonts, palette, scale, ImVec2(focus_w, action_h))) {
+                        emitFocusCoord(u.pos, out_commands);
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip(uiText(en, "定焦位置 (%d, %d, Z:%d)", "Focus (%d, %d, Z:%d)"),
+                                          u.pos.x, u.pos.y, u.pos.z);
+                    }
+                    rbx += focus_w + 4.0f * scale;
+                }
+                if (u.unit_id >= 0) {
+                    ImGui::SetCursorScreenPos(ImVec2(rbx, rby));
+                    if (iconActionButton(profile_btn_lbl, IconId::Population, profile_btn_lbl, true, palette.col_accent_primary,
+                                         icons, fonts, palette, scale, ImVec2(prof_btn_w, action_h))) {
+                        openUnitInspector(u.unit_id);
+                    }
                 }
             }
-
-            ImGui::TextColored(palette.border_gold, "%s", prof.c_str());
-            if (u.unit_id >= 0) {
-                ImGui::SameLine();
-                const float btn_w = 78.0f * scale;
-                ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), card_w - btn_w - 14.0f * scale));
-                if (ImGui::SmallButton("深度档案")) {
-                    openUnitInspector(u.unit_id);
-                }
-            }
+            ImGui::SetCursorScreenPos(ImVec2(hdr_p0.x, hdr_bottom + 4.0f * scale));
             ImGui::Separator();
 
-            // 压力等级色条
-            const ImU32 st_col = stressTierColor(u.stress_tier, palette);
-            ImGui::TextColored(palette.text_secondary, "压力:");
+            // 压力等级条
+            ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "情绪压力:", "Stress:"));
             ImGui::SameLine(0.0f, 6.0f * scale);
-            ImGui::TextColored(ImGui::ColorConvertU32ToFloat4(st_col),
-                               "%s (%d)", stressTierLabel(u.stress_tier), u.stress);
+            ImGui::TextColored(st_f, "%s (%d)", stressTierLabel(u.stress_tier, en), u.stress);
 
             const ImVec2 gauge_p0 = ImGui::GetCursorScreenPos();
-            const float gauge_w = card_w - 22.0f * scale;
-            const float gauge_h = 8.0f * scale;
-            drawProgressGauge(ImGui::GetWindowDrawList(),
+            const float gauge_h = 7.0f * scale;
+            drawProgressGauge(dl,
                               gauge_p0,
-                              ImVec2(gauge_p0.x + gauge_w, gauge_p0.y + gauge_h),
+                              ImVec2(gauge_p0.x + inner_w, gauge_p0.y + gauge_h),
                               stressTierFraction(u.stress_tier),
                               st_col,
                               palette,
                               scale);
-            ImGui::Dummy(ImVec2(gauge_w, gauge_h + 2.0f * scale));
+            ImGui::Dummy(ImVec2(inner_w, gauge_h + 2.0f * scale));
 
-            // 饥渴困伤状态徽章
+            // 饥渴困伤状态胶囊
             if (u.hungry || u.thirsty || u.drowsy || u.injured) {
-                ImDrawList* dl = ImGui::GetWindowDrawList();
                 ImVec2 cursor = ImGui::GetCursorScreenPos();
                 float row_h = 0.0f;
                 auto addBadge = [&](bool active, const char* txt, ImU32 col) {
-                    if (!active) {
-                        return;
-                    }
+                    if (!active) return;
                     ImVec2 sz{};
                     drawStatusPill(dl, cursor, txt, col, palette, scale, &sz);
                     cursor.x += sz.x + 5.0f * scale;
                     row_h = std::max(row_h, sz.y);
                 };
-                addBadge(u.injured, "受伤", palette.col_crisis);
-                addBadge(u.thirsty, "口渴", palette.col_warning);
-                addBadge(u.hungry,  "饥饿", palette.col_warning);
-                addBadge(u.drowsy,  "困倦", palette.col_info);
-                ImGui::Dummy(ImVec2(gauge_w, row_h + 2.0f * scale));
+                addBadge(u.injured, uiText(en, "受伤", "Injured"), palette.col_crisis);
+                addBadge(u.thirsty, uiText(en, "口渴", "Thirsty"), palette.col_warning);
+                addBadge(u.hungry,  uiText(en, "饥饿", "Hungry"), palette.col_warning);
+                addBadge(u.drowsy,  uiText(en, "困倦", "Drowsy"), palette.col_info);
+                ImGui::Dummy(ImVec2(inner_w, row_h + 2.0f * scale));
             }
 
             // 当前工作
             ImGui::PushTextWrapPos(card_w - 16.0f * scale);
-            ImGui::TextColored(palette.text_secondary, "当前工作:");
+            ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "当前工作:", "Current Job:"));
             ImGui::SameLine(0.0f, 5.0f * scale);
             ImGui::TextColored(palette.text_primary, "%s", job.c_str());
             ImGui::PopTextWrapPos();
 
-            // 最高 3 项技能等级
+            // 最高 3 项技能胶囊
             if (!u.top_skills.empty()) {
                 ImGui::Spacing();
-                ImGui::TextColored(palette.text_secondary, "核心专精:");
+                ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "核心专精:", "Top Skills:"));
                 const size_t count = std::min<size_t>(3, u.top_skills.size());
-                ImDrawList* dl = ImGui::GetWindowDrawList();
                 ImVec2 pos = ImGui::GetCursorScreenPos();
-                const float max_x = pos.x + gauge_w;
+                const float max_x = pos.x + inner_w;
                 float line_h = 0.0f;
                 float total_h = 0.0f;
 
@@ -2425,7 +2843,7 @@ void M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
                     std::snprintf(chip, sizeof(chip), "%s Lv.%d", sk_name.c_str(), static_cast<int>(sk.rating));
 
                     const ImVec2 txt_sz = ImGui::CalcTextSize(chip);
-                    const float est_w = txt_sz.x + 12.0f * scale;
+                    const float est_w = txt_sz.x + 14.0f * scale;
                     if (i > 0 && pos.x + est_w > max_x) {
                         pos.x = ImGui::GetCursorScreenPos().x;
                         pos.y += line_h + 4.0f * scale;
@@ -2433,53 +2851,103 @@ void M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
                         line_h = 0.0f;
                     }
                     ImVec2 chip_sz{};
-                    drawStatusPill(dl, pos, chip, palette.col_border_gold, palette, scale, &chip_sz);
+                    drawStatusPill(dl, pos, chip, palette.col_accent_primary, palette, scale, &chip_sz);
                     pos.x += chip_sz.x + 5.0f * scale;
                     line_h = std::max(line_h, chip_sz.y);
                 }
                 total_h += line_h;
-                ImGui::Dummy(ImVec2(gauge_w, total_h + 2.0f * scale));
+                ImGui::Dummy(ImVec2(inner_w, total_h + 2.0f * scale));
             }
         } else if (snapshot.selected_building.present) {
+            const bool en = i18n.isEnglishUi();
             const auto& b = snapshot.selected_building;
             const std::string b_name = b.raw_name.empty()
                 ? svToStr(i18n.translateTerm(b.raw_type_name, mode))
                 : svToStr(i18n.translateTerm(b.raw_name, mode));
             const std::string b_type = svToStr(i18n.translateTerm(b.raw_type_name, mode));
 
+            const ImVec2 hdr_p0 = ImGui::GetCursorScreenPos();
+            const float avatar_sz = 34.0f * scale;
+            dl->AddRectFilled(hdr_p0, ImVec2(hdr_p0.x + avatar_sz, hdr_p0.y + avatar_sz),
+                              palette.col_accent_container, palette.radius_control);
+            dl->AddRect(hdr_p0, ImVec2(hdr_p0.x + avatar_sz, hdr_p0.y + avatar_sz),
+                        palette.col_outline_strong, palette.radius_control, 0, 1.0f);
+            const float icon_sz = 20.0f * scale;
+            const float i_off = (avatar_sz - icon_sz) * 0.5f;
+            icons.drawIcon(dl, IconId::Build,
+                           ImVec2(hdr_p0.x + i_off, hdr_p0.y + i_off),
+                           ImVec2(hdr_p0.x + i_off + icon_sz, hdr_p0.y + i_off + icon_sz),
+                           palette.col_accent_primary);
+
+            const char* manage_btn_lbl = uiText(en, "设施管理", "Manage");
+            const float focus_w = b.pos.valid() ? (26.0f * scale) : 0.0f;
+            const float manage_w = (b.building_id >= 0) ? calcIconActionButtonWidth(IconId::Settings, manage_btn_lbl, fonts, scale) : 0.0f;
+            const float right_btns_w = focus_w + ((focus_w > 0.0f && manage_w > 0.0f) ? (4.0f * scale) : 0.0f) + manage_w;
+            const float name_max_w = std::max(72.0f * scale, inner_w - avatar_sz - 10.0f * scale - right_btns_w - 6.0f * scale);
+            const std::string disp_bname = truncateUtf8ToWidth(
+                b_name.empty() ? std::string(uiText(en, "建筑设施", "Building")) : b_name,
+                fonts.titleFont(),
+                (fonts.titleFont() != nullptr) ? fonts.titleFont()->FontSize : (17.5f * scale),
+                name_max_w);
+            const std::string disp_btype = truncateUtf8ToWidth(
+                std::string(uiText(en, "类型: ", "Type: ")) + b_type,
+                fonts.captionFont(),
+                (fonts.captionFont() != nullptr) ? fonts.captionFont()->FontSize : (11.5f * scale),
+                name_max_w);
+
+            ImGui::Dummy(ImVec2(avatar_sz, avatar_sz));
+            ImGui::SameLine(0.0f, 9.0f * scale);
+            ImGui::BeginGroup();
             if (fonts.titleFont() != nullptr) {
                 ImGui::PushFont(fonts.titleFont());
             }
-            ImGui::TextColored(palette.text_primary, "%s", b_name.empty() ? "建筑设施" : b_name.c_str());
+            ImGui::TextColored(palette.text_primary, "%s", disp_bname.c_str());
             if (fonts.titleFont() != nullptr) {
                 ImGui::PopFont();
             }
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PushFont(fonts.captionFont());
+            }
+            ImGui::TextColored(palette.accent_primary, "%s", disp_btype.c_str());
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PopFont();
+            }
+            ImGui::EndGroup();
 
-            if (b.pos.valid()) {
-                ImGui::SameLine();
-                const float btn_w = 78.0f * scale;
-                ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), card_w - btn_w - 14.0f * scale));
-                if (ImGui::SmallButton("定焦位置")) {
-                    emitFocusCoord(b.pos, out_commands);
+            const float hdr_bottom = std::max(hdr_p0.y + avatar_sz, ImGui::GetItemRectMax().y);
+            if (right_btns_w > 0.0f) {
+                float rbx = hdr_p0.x + inner_w - right_btns_w;
+                const float rby = hdr_p0.y + (avatar_sz - action_h) * 0.5f;
+                if (b.pos.valid()) {
+                    ImGui::SetCursorScreenPos(ImVec2(rbx, rby));
+                    if (iconActionButton(uiText(en, "定焦位置", "Focus"), IconId::Minimap, "", false, 0,
+                                         icons, fonts, palette, scale, ImVec2(focus_w, action_h))) {
+                        emitFocusCoord(b.pos, out_commands);
+                    }
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::SetTooltip(uiText(en, "定焦位置 (%d, %d, Z:%d)", "Focus (%d, %d, Z:%d)"),
+                                          b.pos.x, b.pos.y, b.pos.z);
+                    }
+                    rbx += focus_w + 4.0f * scale;
+                }
+                if (b.building_id >= 0) {
+                    ImGui::SetCursorScreenPos(ImVec2(rbx, rby));
+                    if (iconActionButton(manage_btn_lbl, IconId::Settings, manage_btn_lbl, true, palette.col_accent_primary,
+                                         icons, fonts, palette, scale, ImVec2(manage_w, action_h))) {
+                        openBuildingInspector(b.building_id);
+                    }
                 }
             }
-
-            ImGui::TextColored(palette.border_gold, "类型: %s", b_type.c_str());
-            if (b.building_id >= 0) {
-                ImGui::SameLine();
-                const float btn_w = 78.0f * scale;
-                ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), card_w - btn_w - 14.0f * scale));
-                if (ImGui::SmallButton("设施管理")) {
-                    openBuildingInspector(b.building_id);
-                }
-            }
+            ImGui::SetCursorScreenPos(ImVec2(hdr_p0.x, hdr_bottom + 4.0f * scale));
             ImGui::Separator();
 
             const ImVec2 pill_pos = ImGui::GetCursorScreenPos();
             ImVec2 pill_sz{};
-            drawStatusPill(ImGui::GetWindowDrawList(),
+            drawStatusPill(dl,
                            pill_pos,
-                           b.suspended ? "已暂停施工/运作" : "正常运转中",
+                           b.suspended
+                               ? uiText(en, "已暂停施工/运作", "Suspended")
+                               : uiText(en, "正常运转中", "Operational"),
                            b.suspended ? palette.col_warning : palette.col_healthy,
                            palette,
                            scale,
@@ -2488,14 +2956,22 @@ void M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
 
             ImGui::SameLine(0.0f, 10.0f * scale);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_secondary, "排程任务: %d", b.active_jobs);
+            ImGui::TextColored(palette.text_secondary, uiText(en, "排程任务: %d", "Queued Jobs: %d"), b.active_jobs);
         }
 
         const ImVec2 wp = ImGui::GetWindowPos();
         const ImVec2 ws = ImGui::GetWindowSize();
-        drawCarvedPanelDecor(ImGui::GetWindowDrawList(), wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale, true);
+        rendered_min_y = wp.y;
+        dl->ChannelsSetCurrent(0);
+        dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+        drawFloatingIsland(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale);
+        dl->PopClipRect();
+        dl->ChannelsMerge();
     }
     ImGui::End();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
+    return rendered_min_y;
 }
 
 void M1Hud::renderSettingsDrawer(const ImVec2& display_size,
@@ -2507,16 +2983,18 @@ void M1Hud::renderSettingsDrawer(const ImVec2& display_size,
                                  double local_render_us,
                                  const FontManager& fonts,
                                  const ThemePalette& palette,
+                                 const IconAtlas& icons,
+                                 bool en,
                                  const LocalizationStatus& loc_status,
                                  ModConfig& config,
                                  HudUpdateResult& res,
                                  std::vector<UiCommand>& out_commands) {
-    const float drawer_w = std::min(388.0f * scale, std::max(240.0f, display_size.x - 24.0f * scale));
-    const float top_y = (in_fortress_hud ? topBarHeight(display_size, scale) : 38.0f * scale) + 10.0f * scale;
+    const float drawer_w = std::min(404.0f * scale, std::max(260.0f, display_size.x - 24.0f * scale));
+    const float top_y = (in_fortress_hud ? topBarHeight(display_size, scale) : 44.0f * scale) + 10.0f * scale;
     const float bottom_guard = in_fortress_hud
         ? (ui_takeover_active ? std::max(0.0f, bottom_reserve) : (std::max(0.0f, bottom_reserve) + 2.0f * scale))
         : (20.0f * scale);
-    const float max_h = std::max(80.0f, display_size.y - top_y - bottom_guard);
+    const float max_h = std::max(100.0f, display_size.y - top_y - bottom_guard);
 
     ImGui::SetNextWindowPos(ImVec2(display_size.x - 12.0f * scale, top_y), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(drawer_w, 0.0f), ImVec2(drawer_w, max_h));
@@ -2525,290 +3003,460 @@ void M1Hud::renderSettingsDrawer(const ImVec2& display_size,
         (kHudBaseFlags & ~ImGuiWindowFlags_NoScrollbar) |
         ImGuiWindowFlags_AlwaysAutoResize;
 
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 12.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, palette.radius_island);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.surface_dim);
+
     if (ImGui::Begin("##ModernUiSettingsDrawer", nullptr, kSettingsDrawerFlags)) {
         settings_rect_index_ = interactive_rects_.size();
         recordCurrentWindowRect();
-        if (fonts.titleFont() != nullptr) {
-            ImGui::PushFont(fonts.titleFont());
-        }
-        ImGui::TextColored(palette.border_gold, "现代界面设置与遥测");
-        if (fonts.titleFont() != nullptr) {
-            ImGui::PopFont();
-        }
-        ImGui::SameLine();
-        const float close_x = ImGui::GetWindowContentRegionMax().x - 24.0f * scale;
-        if (close_x > ImGui::GetCursorPosX()) {
-            ImGui::SetCursorPosX(close_x);
-        }
-        if (ImGui::SmallButton("×")) {
-            setSettingsOpen(false);
-        }
 
-        ImGui::Separator();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float content_w = ImGui::GetContentRegionAvail().x;
+        const float card_pad_x = 10.0f * scale;
+        const float card_pad_y = 9.0f * scale;
 
-        // 1) 主题切换
-        ImGui::TextColored(palette.text_secondary, "视觉主题");
-        const bool is_warm = (config.theme == ThemeId::CarvedStoneWarm);
-        if (ImGui::RadioButton("奇幻石刻暖色", is_warm)) {
-            if (!is_warm) {
-                config.theme = ThemeId::CarvedStoneWarm;
-                res.config_changed = true;
-                res.theme_dirty = true;
-                emitSaveConfig(config, out_commands);
+        // 标题行：齿轮图标 + 标题 + 关闭按钮
+        {
+            const ImVec2 hp = ImGui::GetCursorScreenPos();
+            const float h_icon = 18.0f * scale;
+            icons.drawIcon(dl, IconId::Settings,
+                           ImVec2(hp.x, hp.y + 2.0f * scale),
+                           ImVec2(hp.x + h_icon, hp.y + 2.0f * scale + h_icon),
+                           palette.col_accent_primary);
+            ImGui::Dummy(ImVec2(h_icon, h_icon + 2.0f * scale));
+            ImGui::SameLine(0.0f, 7.0f * scale);
+            if (fonts.titleFont() != nullptr) {
+                ImGui::PushFont(fonts.titleFont());
             }
-        }
-        ImGui::SameLine(0.0f, 12.0f * scale);
-        if (ImGui::RadioButton("现代深色石板", !is_warm)) {
-            if (is_warm) {
-                config.theme = ThemeId::DarkSlate;
-                res.config_changed = true;
-                res.theme_dirty = true;
-                emitSaveConfig(config, out_commands);
+            ImGui::TextColored(palette.text_primary, "%s", uiText(en, "现代界面设置与遥测", "Modern UI Settings & Telemetry"));
+            if (fonts.titleFont() != nullptr) {
+                ImGui::PopFont();
+            }
+            ImGui::SameLine();
+            const float close_x = ImGui::GetWindowContentRegionMax().x - 24.0f * scale;
+            if (close_x > ImGui::GetCursorPosX()) {
+                ImGui::SetCursorPosX(close_x);
+            }
+            if (ImGui::SmallButton("×")) {
+                setSettingsOpen(false);
             }
         }
 
         ImGui::Spacing();
 
-        // 2) 术语词表模式
-        const std::string glossary_heading = formatSuffixHotkeyLabel(
-            "术语本地化模式", config.hotkeys.toggle_glossary, true);
-        ImGui::TextColored(palette.text_secondary, "%s", glossary_heading.c_str());
-        const bool is_glossary = (config.glossary_mode == GlossaryMode::GlossaryLookup);
-        if (ImGui::RadioButton("词表中文优先", is_glossary)) {
-            if (!is_glossary) {
-                config.glossary_mode = GlossaryMode::GlossaryLookup;
-                res.config_changed = true;
-                emitSaveConfig(config, out_commands);
-            }
-        }
-        ImGui::SameLine(0.0f, 12.0f * scale);
-        if (ImGui::RadioButton("保持英文原文", !is_glossary)) {
-            if (is_glossary) {
-                config.glossary_mode = GlossaryMode::Original;
-                res.config_changed = true;
-                emitSaveConfig(config, out_commands);
-            }
-        }
+        auto renderCard = [&](const char* card_title, auto&& body_fn) {
+            const ImVec2 card_start = ImGui::GetCursorScreenPos();
+            const float card_x0 = card_start.x;
+            const float card_x1 = card_x0 + content_w;
+            dl->ChannelsSplit(2);
+            dl->ChannelsSetCurrent(1);
 
-        ImGui::Spacing();
-
-        // 3) UI 缩放（拖动释放或点预设时才重建字体图集，保证 60fps 流畅）
-        ImGui::TextColored(palette.text_secondary, "界面缩放 (80%% ~ 200%%)");
-        float pct_val = FontManager::clampScale(scale_draft_) * 100.0f;
-        ImGui::SetNextItemWidth(std::max(120.0f * scale, ImGui::GetContentRegionAvail().x - 4.0f * scale));
-        if (ImGui::SliderFloat("##UiScaleSlider", &pct_val, 80.0f, 200.0f, "%.0f%%")) {
-            scale_draft_ = FontManager::clampScale(pct_val / 100.0f);
-        }
-        if (ImGui::IsItemDeactivatedAfterEdit()) {
-            const float committed = FontManager::clampScale(std::round(scale_draft_ * 20.0f) / 20.0f);
-            scale_draft_ = committed;
-            if (std::fabs(committed - config.ui_scale) > 0.001f) {
-                config.ui_scale = committed;
-                res.config_changed = true;
-                res.theme_dirty = true;
-                res.font_rebuild_needed = true;
-                emitSaveConfig(config, out_commands);
+            ImGui::SetCursorScreenPos(ImVec2(card_x0 + card_pad_x, card_start.y + card_pad_y));
+            ImGui::BeginGroup();
+            if (card_title != nullptr && card_title[0] != '\0') {
+                if (fonts.captionFont() != nullptr) {
+                    ImGui::PushFont(fonts.captionFont());
+                }
+                ImGui::TextColored(palette.accent_primary, "%s", card_title);
+                if (fonts.captionFont() != nullptr) {
+                    ImGui::PopFont();
+                }
+                ImGui::Spacing();
             }
-        }
+            const float inner_w = std::max(120.0f, content_w - card_pad_x * 2.0f);
+            body_fn(card_x0 + card_pad_x, inner_w);
+            ImGui::EndGroup();
 
-        auto scalePreset = [&](const char* lbl, float target) {
-            if (ImGui::SmallButton(lbl)) {
-                scale_draft_ = target;
-                if (std::fabs(target - config.ui_scale) > 0.001f) {
-                    config.ui_scale = target;
+            const float card_y1 = std::max(card_start.y + 24.0f * scale, ImGui::GetItemRectMax().y + card_pad_y);
+            dl->ChannelsSetCurrent(0);
+            drawCardSection(dl, ImVec2(card_x0, card_start.y), ImVec2(card_x1, card_y1), palette, scale, false);
+            dl->ChannelsMerge();
+
+            ImGui::SetCursorScreenPos(ImVec2(card_x0, card_y1 + 8.0f * scale));
+            ImGui::Dummy(ImVec2(content_w, 0.0f));
+        };
+
+        // ==================================================================
+        // 卡片 1：外观与布局
+        // ==================================================================
+        renderCard(uiText(en, "外观与布局", "Appearance & Layout"), [&](float inner_x0, float inner_w) {
+            // 界面语言（自动 / 简体中文 / English）
+            ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "界面语言", "UI Language"));
+            const char* lang_labels[3] = {
+                uiText(en, "自动", "Auto"),
+                uiText(en, "简体中文", "简体中文"),
+                "English",
+            };
+            int lang_idx = (config.ui_language == UiLanguage::ZhCn)
+                ? 1
+                : ((config.ui_language == UiLanguage::EnUs) ? 2 : 0);
+            if (segmentedControl("UiLangSeg", lang_labels, 3, &lang_idx, palette, scale)) {
+                const UiLanguage next_lang = (lang_idx == 1)
+                    ? UiLanguage::ZhCn
+                    : ((lang_idx == 2) ? UiLanguage::EnUs : UiLanguage::Auto);
+                if (next_lang != config.ui_language) {
+                    config.ui_language = next_lang;
+                    res.config_changed = true;
+                    emitSaveConfig(config, out_commands);
+                }
+            }
+
+            ImGui::Spacing();
+
+            // 术语本地化模式
+            const std::string glossary_heading = formatSuffixHotkeyLabel(
+                uiText(en, "术语本地化模式", "Glossary Mode"), config.hotkeys.toggle_glossary, true);
+            ImGui::TextColored(palette.text_secondary, "%s", glossary_heading.c_str());
+            const char* glossary_labels[2] = {
+                uiText(en, "词表中文", "Glossary"),
+                uiText(en, "英文原文", "Original"),
+            };
+            int glossary_idx = (config.glossary_mode == GlossaryMode::Original) ? 1 : 0;
+            if (segmentedControl("GlossarySeg", glossary_labels, 2, &glossary_idx, palette, scale)) {
+                const GlossaryMode next_mode = (glossary_idx == 1) ? GlossaryMode::Original : GlossaryMode::GlossaryLookup;
+                if (next_mode != config.glossary_mode) {
+                    config.glossary_mode = next_mode;
+                    res.config_changed = true;
+                    emitSaveConfig(config, out_commands);
+                }
+            }
+
+            ImGui::Spacing();
+
+            // UI 缩放滑块 + 胶囊预设
+            ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "界面缩放 (80% ~ 200%)", "UI Scale (80% ~ 200%)"));
+            float pct_val = FontManager::clampScale(scale_draft_) * 100.0f;
+            ImGui::SetNextItemWidth(std::max(120.0f * scale, inner_w));
+            if (ImGui::SliderFloat("##UiScaleSlider", &pct_val, 80.0f, 200.0f, "%.0f%%")) {
+                scale_draft_ = FontManager::clampScale(pct_val / 100.0f);
+            }
+            if (ImGui::IsItemDeactivatedAfterEdit()) {
+                const float committed = FontManager::clampScale(std::round(scale_draft_ * 20.0f) / 20.0f);
+                scale_draft_ = committed;
+                if (std::fabs(committed - config.ui_scale) > 0.001f) {
+                    config.ui_scale = committed;
                     res.config_changed = true;
                     res.theme_dirty = true;
                     res.font_rebuild_needed = true;
                     emitSaveConfig(config, out_commands);
                 }
             }
-        };
-        scalePreset("85%", 0.85f);
-        ImGui::SameLine();
-        scalePreset("100%", 1.0f);
-        ImGui::SameLine();
-        scalePreset("125%", 1.25f);
-        ImGui::SameLine();
-        scalePreset("150%", 1.50f);
 
-        ImGui::Spacing();
-        const std::string hud_visible_lbl = formatSuffixHotkeyLabel(
-            "显示现代主界面", config.hotkeys.toggle_hud, true);
-        if (ImGui::Checkbox(hud_visible_lbl.c_str(), &config.hud_visible)) {
-            if (!config.hud_visible) {
-                setSettingsOpen(false);
-                setSystemMenuOpen(false);
-                active_preview_ = PreviewModule::None;
-                closeAllMainPanels();
-                closeM6All();
-                closeM7All();
-                closeM8All();
-                setOverlayOpen(false);
-            }
-            res.config_changed = true;
-            emitSaveConfig(config, out_commands);
-        }
-
-        if (!dismissed_report_ids_.empty()) {
-            ImGui::SameLine();
-            char restore_buf[48];
-            std::snprintf(restore_buf, sizeof(restore_buf), "恢复已消隐警报(%zu)", dismissed_report_ids_.size());
-            if (ImGui::SmallButton(restore_buf)) {
-                dismissed_report_ids_.clear();
-            }
-        }
-
-        ImGui::Separator();
-
-        // 4) 快捷键自定义
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(palette.border_gold, "快捷键自定义");
-        ImGui::SameLine();
-        const char* reset_lbl = "恢复默认热键";
-        const float reset_w = ImGui::CalcTextSize(reset_lbl).x + ImGui::GetStyle().FramePadding.x * 2.0f;
-        const float reset_x = ImGui::GetWindowContentRegionMax().x - reset_w;
-        if (reset_x > ImGui::GetCursorPosX()) {
-            ImGui::SetCursorPosX(reset_x);
-        }
-        if (ImGui::SmallButton(reset_lbl)) {
-            cancelHotkeyCapture();
-            const HotkeyBindings defaults{};
-            if (config.hotkeys != defaults) {
-                config.hotkeys = defaults;
-                res.config_changed = true;
-                emitSaveConfig(config, out_commands);
-            }
-        }
-
-        const float trailing_btn_w = std::max(
-            ImGui::CalcTextSize("解绑").x,
-            ImGui::CalcTextSize("取消").x) + ImGui::GetStyle().FramePadding.x * 2.0f + 4.0f * scale;
-        const float normal_key_w = std::max(
-            ImGui::CalcTextSize("Ctrl+Shift+F12").x + ImGui::GetStyle().FramePadding.x * 2.0f,
-            96.0f * scale);
-        const float content_max_x = ImGui::GetWindowContentRegionMax().x;
-
-        for (HotkeyAction action : kAllHotkeyActions) {
-            ImGui::PushID(static_cast<int>(action));
-            const bool is_recording = (capturing_hotkey_ && capturing_action_ == action);
-            const std::string& bound = config.hotkeys.get(action);
-
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(hotkeyActionLabel(action));
-
-            if (is_recording) {
-                const char* prompt_lbl = "请按键... (Esc取消/退格解绑)###HotkeyBind";
-                const float prompt_text_w = ImGui::CalcTextSize("请按键... (Esc取消/退格解绑)").x +
-                                            ImGui::GetStyle().FramePadding.x * 2.0f + 4.0f * scale;
-                const float same_line_needed = prompt_text_w + 4.0f * scale + trailing_btn_w;
-                const float right_edge_avail = content_max_x - (ImGui::GetItemRectSize().x + 8.0f * scale);
-                if (right_edge_avail >= same_line_needed) {
-                    ImGui::SameLine();
-                    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(), content_max_x - same_line_needed));
-                }
-
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-                ImGui::PushStyleColor(ImGuiCol_Text, palette.border_gold);
-                ImGui::SmallButton(prompt_lbl);
-                ImGui::PopStyleColor(4);
-
-                ImGui::SameLine(0.0f, 4.0f * scale);
-                if (ImGui::SmallButton("取消###HotkeyCancel")) {
-                    cancelHotkeyCapture();
-                }
-            } else {
-                const float pair_w = normal_key_w + 4.0f * scale + trailing_btn_w;
-                ImGui::SameLine();
-                const float target_x = content_max_x - pair_w;
-                if (target_x > ImGui::GetCursorPosX()) {
-                    ImGui::SetCursorPosX(target_x);
-                }
-
-                const std::string key_btn_lbl = (bound.empty() ? std::string("未绑定") : bound) + "###HotkeyBind";
-                if (bound.empty()) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, palette.text_secondary);
-                }
-                if (ImGui::Button(key_btn_lbl.c_str(), ImVec2(normal_key_w, 0.0f))) {
-                    capturing_hotkey_ = true;
-                    capturing_action_ = action;
-                    hotkey_feedback_msg_.clear();
-                }
-                if (bound.empty()) {
-                    ImGui::PopStyleColor();
-                }
-
-                ImGui::SameLine(0.0f, 4.0f * scale);
-                if (bound.empty()) {
-                    ImGui::BeginDisabled(true);
-                    ImGui::SmallButton("解绑###HotkeyUnbind");
-                    ImGui::EndDisabled();
-                } else {
-                    if (ImGui::SmallButton("解绑###HotkeyUnbind")) {
-                        config.hotkeys.mutableGet(action).clear();
-                        hotkey_feedback_msg_.clear();
+            auto scalePresetChip = [&](const char* lbl, float target) {
+                const bool sel = (std::fabs(config.ui_scale - target) < 0.01f);
+                if (filterChip(lbl, lbl, sel, palette, scale)) {
+                    scale_draft_ = target;
+                    if (std::fabs(target - config.ui_scale) > 0.001f) {
+                        config.ui_scale = target;
                         res.config_changed = true;
+                        res.theme_dirty = true;
+                        res.font_rebuild_needed = true;
                         emitSaveConfig(config, out_commands);
                     }
                 }
+            };
+            scalePresetChip("85%", 0.85f);
+            ImGui::SameLine(0.0f, 5.0f * scale);
+            scalePresetChip("100%", 1.0f);
+            ImGui::SameLine(0.0f, 5.0f * scale);
+            scalePresetChip("125%", 1.25f);
+            ImGui::SameLine(0.0f, 5.0f * scale);
+            scalePresetChip("150%", 1.50f);
+
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+
+            const float switch_w = 40.0f * scale;
+            const float switch_x = inner_x0 + inner_w - switch_w;
+            auto toggleRow = [&](const char* label, const char* widget_id, bool* value) -> bool {
+                const ImVec2 row_p = ImGui::GetCursorScreenPos();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(palette.text_primary, "%s", label);
+                ImGui::SetCursorScreenPos(ImVec2(std::max(ImGui::GetItemRectMax().x + 8.0f * scale, switch_x),
+                                                 row_p.y + 1.0f * scale));
+                const bool toggled = toggleSwitch(widget_id, value, palette, scale);
+                ImGui::SetCursorScreenPos(ImVec2(inner_x0, std::max(ImGui::GetItemRectMax().y, row_p.y + 24.0f * scale) + 4.0f * scale));
+                ImGui::Dummy(ImVec2(inner_w, 0.0f));
+                return toggled;
+            };
+
+            if (toggleRow(uiText(en, "底栏纯图标紧凑模式", "Compact Icon Bottom Dock"),
+                          "##CompactIconDockToggle",
+                          &config.compact_icon_dock)) {
+                res.config_changed = true;
+                emitSaveConfig(config, out_commands);
+            }
+            if (toggleRow(uiText(en, "右上角实时小地图", "Live Top-Right Minimap"),
+                          "##MinimapVisibleToggle",
+                          &config.minimap_visible)) {
+                res.config_changed = true;
+                emitSaveConfig(config, out_commands);
             }
 
-            ImGui::PopID();
-        }
+            const std::string hud_visible_lbl = formatSuffixHotkeyLabel(
+                uiText(en, "显示现代主界面", "Show Modern HUD"), config.hotkeys.toggle_hud, true);
+            if (toggleRow(hud_visible_lbl.c_str(), uiText(en, "显示现代主界面", "Show Modern HUD"), &config.hud_visible)) {
+                if (!config.hud_visible) {
+                    setSettingsOpen(false);
+                    setSystemMenuOpen(false);
+                    active_preview_ = PreviewModule::None;
+                    closeAllMainPanels();
+                    closeM6All();
+                    closeM7All();
+                    closeM8All();
+                    setOverlayOpen(false);
+                }
+                res.config_changed = true;
+                emitSaveConfig(config, out_commands);
+            }
 
-        if (!hotkey_feedback_msg_.empty()) {
-            ImGui::PushTextWrapPos(std::max(120.0f * scale, ImGui::GetWindowContentRegionMax().x - 4.0f * scale));
-            ImGui::TextColored(palette.warning, "%s", hotkey_feedback_msg_.c_str());
+            if (!dismissed_report_ids_.empty()) {
+                char restore_buf[64];
+                std::snprintf(restore_buf,
+                              sizeof(restore_buf),
+                              uiText(en, "恢复已消隐警报(%zu)", "Restore Dismissed Alerts (%zu)"),
+                              dismissed_report_ids_.size());
+                if (filterChip("##RestoreAlerts", restore_buf, false, palette, scale)) {
+                    dismissed_report_ids_.clear();
+                }
+            }
+        });
+
+        // ==================================================================
+        // 卡片 2：快捷键自定义
+        // ==================================================================
+        renderCard("", [&](float inner_x0, float inner_w) {
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PushFont(fonts.captionFont());
+            }
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.accent_primary, "%s", uiText(en, "快捷键自定义", "Hotkey Bindings"));
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PopFont();
+            }
+
+            ImGui::SameLine();
+            const char* reset_lbl = uiText(en, "恢复默认热键", "Reset Defaults");
+            const float reset_w = ImGui::CalcTextSize(reset_lbl).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+            const float reset_x = inner_x0 + inner_w - reset_w;
+            if (reset_x > ImGui::GetCursorScreenPos().x) {
+                ImGui::SetCursorScreenPos(ImVec2(reset_x, ImGui::GetCursorScreenPos().y));
+            }
+            if (ImGui::SmallButton(reset_lbl)) {
+                cancelHotkeyCapture();
+                const HotkeyBindings defaults{};
+                if (config.hotkeys != defaults) {
+                    config.hotkeys = defaults;
+                    res.config_changed = true;
+                    emitSaveConfig(config, out_commands);
+                }
+            }
+
+            ImGui::Spacing();
+
+            const float trailing_btn_w = std::max(
+                ImGui::CalcTextSize(uiText(en, "解绑", "Unbind")).x,
+                ImGui::CalcTextSize(uiText(en, "取消", "Cancel")).x) + ImGui::GetStyle().FramePadding.x * 2.0f + 4.0f * scale;
+            const float normal_key_w = std::max(
+                ImGui::CalcTextSize("Ctrl+Shift+F12").x + ImGui::GetStyle().FramePadding.x * 2.0f,
+                92.0f * scale);
+            const float right_edge_x = inner_x0 + inner_w;
+
+            for (HotkeyAction action : kAllHotkeyActions) {
+                ImGui::PushID(static_cast<int>(action));
+                const bool is_recording = (capturing_hotkey_ && capturing_action_ == action);
+                const std::string& bound = config.hotkeys.get(action);
+
+                const ImVec2 row_p0 = ImGui::GetCursorScreenPos();
+                const float row_h = ImGui::GetFrameHeight() + 6.0f * scale;
+                const ImU32 row_bg = is_recording ? palette.col_accent_container : palette.col_surface_low;
+                dl->AddRectFilled(ImVec2(inner_x0, row_p0.y),
+                                  ImVec2(right_edge_x, row_p0.y + row_h),
+                                  row_bg,
+                                  palette.radius_control);
+
+                ImGui::SetCursorScreenPos(ImVec2(inner_x0 + 6.0f * scale, row_p0.y + 3.0f * scale));
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(hotkeyActionLabel(action, en));
+
+                if (is_recording) {
+                    const char* prompt_lbl = uiText(en,
+                                                    "请按键... (Esc取消/退格解绑)###HotkeyBind",
+                                                    "Press key... (Esc/Bksp)###HotkeyBind");
+                    const float prompt_text_w = ImGui::CalcTextSize(uiText(en,
+                                                                           "请按键... (Esc取消/退格解绑)",
+                                                                           "Press key... (Esc/Bksp)")).x +
+                                                ImGui::GetStyle().FramePadding.x * 2.0f + 4.0f * scale;
+                    const float same_line_needed = prompt_text_w + 4.0f * scale + trailing_btn_w;
+                    const float avail_x = right_edge_x - 4.0f * scale - (ImGui::GetItemRectMax().x + 6.0f * scale);
+                    if (avail_x >= same_line_needed) {
+                        ImGui::SetCursorScreenPos(ImVec2(right_edge_x - 4.0f * scale - same_line_needed,
+                                                         row_p0.y + 3.0f * scale));
+                    } else {
+                        ImGui::SetCursorScreenPos(ImVec2(inner_x0 + 6.0f * scale, row_p0.y + row_h + 2.0f * scale));
+                    }
+
+                    ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.bg_active);
+                    ImGui::PushStyleColor(ImGuiCol_Border, palette.accent_primary);
+                    ImGui::PushStyleColor(ImGuiCol_Text, palette.accent_primary);
+                    ImGui::SmallButton(prompt_lbl);
+                    ImGui::PopStyleColor(4);
+
+                    ImGui::SameLine(0.0f, 4.0f * scale);
+                    if (ImGui::SmallButton(uiText(en, "取消###HotkeyCancel", "Cancel###HotkeyCancel"))) {
+                        cancelHotkeyCapture();
+                    }
+                } else {
+                    const float pair_w = normal_key_w + 4.0f * scale + trailing_btn_w;
+                    const float target_x = right_edge_x - 4.0f * scale - pair_w;
+                    ImGui::SetCursorScreenPos(ImVec2(std::max(ImGui::GetItemRectMax().x + 6.0f * scale, target_x),
+                                                     row_p0.y + 3.0f * scale));
+
+                    const std::string key_btn_lbl =
+                        (bound.empty() ? std::string(uiText(en, "未绑定", "Unbound")) : bound) + "###HotkeyBind";
+                    if (bound.empty()) {
+                        ImGui::PushStyleColor(ImGuiCol_Text, palette.text_secondary);
+                    }
+                    if (ImGui::Button(key_btn_lbl.c_str(), ImVec2(normal_key_w, 0.0f))) {
+                        capturing_hotkey_ = true;
+                        capturing_action_ = action;
+                        hotkey_feedback_msg_.clear();
+                    }
+                    if (bound.empty()) {
+                        ImGui::PopStyleColor();
+                    }
+
+                    ImGui::SameLine(0.0f, 4.0f * scale);
+                    const char* unbind_lbl = uiText(en, "解绑###HotkeyUnbind", "Unbind###HotkeyUnbind");
+                    if (bound.empty()) {
+                        ImGui::BeginDisabled(true);
+                        ImGui::SmallButton(unbind_lbl);
+                        ImGui::EndDisabled();
+                    } else {
+                        if (ImGui::SmallButton(unbind_lbl)) {
+                            config.hotkeys.mutableGet(action).clear();
+                            hotkey_feedback_msg_.clear();
+                            res.config_changed = true;
+                            emitSaveConfig(config, out_commands);
+                        }
+                    }
+                }
+
+                const float next_y = std::max(row_p0.y + row_h, ImGui::GetItemRectMax().y + 3.0f * scale) + 4.0f * scale;
+                ImGui::SetCursorScreenPos(ImVec2(inner_x0, next_y));
+                ImGui::Dummy(ImVec2(inner_w, 0.0f));
+                ImGui::PopID();
+            }
+
+            if (!hotkey_feedback_msg_.empty()) {
+                ImGui::PushTextWrapPos(inner_x0 + inner_w);
+                ImGui::TextColored(palette.warning, "%s", hotkey_feedback_msg_.c_str());
+                ImGui::PopTextWrapPos();
+            }
+        });
+
+        // ==================================================================
+        // 卡片 3：词库、字体与遥测
+        // ==================================================================
+        renderCard(uiText(en, "词库、字体与遥测", "Glossary, Font & Telemetry"), [&](float inner_x0, float inner_w) {
+            const ImVec2 pill_pos = ImGui::GetCursorScreenPos();
+            ImVec2 pill_sz{};
+            char dfcn_buf[96];
+            if (loc_status.dfcn_detected) {
+                std::snprintf(dfcn_buf,
+                              sizeof(dfcn_buf),
+                              uiText(en,
+                                     "DFCN 已挂载 (%zu条/%zu模板)",
+                                     "DFCN Mounted (%zu terms / %zu templates)"),
+                              loc_status.dfcn_entries,
+                              loc_status.dfcn_templates);
+            } else {
+                std::snprintf(dfcn_buf,
+                              sizeof(dfcn_buf),
+                              uiText(en, "内置词表模式 (%zu条)", "Built-in Glossary (%zu terms)"),
+                              loc_status.builtin_entries);
+            }
+            drawStatusPill(dl,
+                           pill_pos,
+                           dfcn_buf,
+                           loc_status.dfcn_detected ? palette.col_healthy : palette.col_warning,
+                           palette,
+                           scale,
+                           &pill_sz);
+            ImGui::Dummy(pill_sz);
+
+            ImGui::TextColored(palette.text_secondary,
+                               uiText(en,
+                                      "词条统计: 内置 %zu · DFCN %zu · 模板 %zu · 自定义 %zu",
+                                      "Entries: Built-in %zu · DFCN %zu · Templates %zu · User %zu"),
+                               loc_status.builtin_entries,
+                               loc_status.dfcn_entries,
+                               loc_status.dfcn_templates,
+                               loc_status.user_entries);
+
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PushFont(fonts.captionFont());
+            }
+            ImGui::PushTextWrapPos(inner_x0 + inner_w);
+            if (!loc_status.dfcn_detected) {
+                ImGui::TextColored(
+                    palette.text_secondary,
+                    "%s",
+                    uiText(en,
+                           "完整游戏文本汉化请订阅 Steam 创意工坊 DFCN (3811193379)（本MOD与汉化解耦）",
+                           "For full Chinese game text, subscribe to Steam Workshop DFCN (3811193379) (decoupled from this mod)."));
+            }
+            if (!loc_status.dfcn_runtime_dir.empty()) {
+                ImGui::TextColored(palette.text_tertiary,
+                                   uiText(en, "DFCN 路径: %s", "DFCN Path: %s"),
+                                   loc_status.dfcn_runtime_dir.c_str());
+            }
+            ImGui::TextColored(palette.text_tertiary,
+                               uiText(en, "当前字体: %s", "Active Font: %s"),
+                               loc_status.active_font_path.c_str());
             ImGui::PopTextWrapPos();
-        }
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PopFont();
+            }
 
-        ImGui::Separator();
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
 
-        // 5) 词库与字体诊断信息
-        ImGui::TextColored(palette.border_gold, "词库与字体状态");
-        ImGui::Text("DFCN 词库: ");
-        ImGui::SameLine(0.0f, 0.0f);
-        if (loc_status.dfcn_detected) {
-            ImGui::TextColored(palette.healthy, "已自动挂载 (%zu 条)", loc_status.dfcn_entries);
-        } else {
-            ImGui::TextColored(palette.warning, "未检测到 (使用内置词表)");
-        }
-        ImGui::Text("词条统计: 内置 %zu | DFCN %zu | 自定义 %zu",
-                    loc_status.builtin_entries,
-                    loc_status.dfcn_entries,
-                    loc_status.user_entries);
-
-        ImGui::PushTextWrapPos(drawer_w - 20.0f * scale);
-        if (!loc_status.dfcn_runtime_dir.empty()) {
-            ImGui::TextColored(palette.text_secondary, "DFCN 路径: %s", loc_status.dfcn_runtime_dir.c_str());
-        }
-        ImGui::TextColored(palette.text_secondary, "当前字体: %s", loc_status.active_font_path.c_str());
-        ImGui::PopTextWrapPos();
-
-        ImGui::Separator();
-
-        // 5) 性能遥测
-        ImGui::TextColored(palette.border_gold, "实时性能遥测");
-        const double render_us = (telemetry.last_render_us > 0.0) ? telemetry.last_render_us : local_render_us;
-        ImGui::Text("快照采集耗时: %.1f us (%.3f ms)", telemetry.last_snapshot_us, telemetry.last_snapshot_us / 1000.0);
-        ImGui::Text("UI 渲染耗时: %.1f us (%.3f ms)", render_us, render_us / 1000.0);
-        ImGui::TextColored(palette.text_secondary,
-                           "快照序号: %llu | 已渲染帧: %llu",
-                           static_cast<unsigned long long>(telemetry.snapshot_seq),
-                           static_cast<unsigned long long>(telemetry.rendered_frames));
+            const double render_us = (telemetry.last_render_us > 0.0) ? telemetry.last_render_us : local_render_us;
+            ImGui::Text(uiText(en, "快照采集耗时: %.1f us (%.3f ms)", "Snapshot Time: %.1f us (%.3f ms)"),
+                        telemetry.last_snapshot_us, telemetry.last_snapshot_us / 1000.0);
+            ImGui::Text(uiText(en, "UI 渲染耗时: %.1f us (%.3f ms)", "UI Render Time: %.1f us (%.3f ms)"),
+                        render_us, render_us / 1000.0);
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PushFont(fonts.captionFont());
+            }
+            ImGui::TextColored(palette.text_tertiary,
+                               uiText(en, "快照序号: %llu · 已渲染帧: %llu", "Snapshot #%llu · Rendered Frames: %llu"),
+                               static_cast<unsigned long long>(telemetry.snapshot_seq),
+                               static_cast<unsigned long long>(telemetry.rendered_frames));
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PopFont();
+            }
+        });
 
         const ImVec2 wp = ImGui::GetWindowPos();
         const ImVec2 ws = ImGui::GetWindowSize();
-        drawCarvedPanelDecor(ImGui::GetWindowDrawList(), wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale, true);
+        drawCarvedPanelDecor(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale, false);
     }
     ImGui::End();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
 }
 
 void M1Hud::renderMapCursorCanvas(const ImVec2& display_size,
                                   float scale,
                                   const FortressSnapshot& snapshot,
                                   const ThemePalette& palette) const {
+    (void)palette;
     if (!snapshot.ui_takeover_active || !snapshot.map_loaded) {
         return;
     }
@@ -2882,7 +3530,8 @@ void M1Hud::renderMapCursorCanvas(const ImVec2& display_size,
             drawTileFrame(hovered_map_tile_, cyan_accent, 0.14f, 1.4f * scale, false);
         }
         if (has_sel) {
-            drawTileFrame(snapshot.selected_map_coord, palette.border_gold, 0.20f, 2.0f * scale, true);
+            const ImVec4 map_gold_accent(0.92f, 0.76f, 0.36f, 1.0f);
+            drawTileFrame(snapshot.selected_map_coord, map_gold_accent, 0.20f, 2.0f * scale, true);
         }
     }
     ImGui::End();
@@ -2892,7 +3541,8 @@ void M1Hud::renderMapCursorCanvas(const ImVec2& display_size,
 void M1Hud::renderSavingBanner(const ImVec2& display_size,
                                float top_bar_h,
                                float scale,
-                               const ThemePalette& palette) const {
+                               const ThemePalette& palette,
+                               bool en) const {
     const float banner_y = top_bar_h + 12.0f * scale;
     ImGui::SetNextWindowPos(ImVec2(display_size.x * 0.5f, banner_y), ImGuiCond_Always, ImVec2(0.5f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 8.0f * scale));
@@ -2908,7 +3558,7 @@ void M1Hud::renderSavingBanner(const ImVec2& display_size,
             palette.border_gold.y * (0.80f + 0.20f * wave),
             palette.border_gold.z * (0.70f + 0.30f * wave),
             1.0f);
-        ImGui::TextColored(pulse_gold, "正在保存要塞进度，请稍候…");
+        ImGui::TextColored(pulse_gold, "%s", uiText(en, "正在保存要塞进度，请稍候…", "Saving fortress, please wait..."));
 
         const ImVec2 wp = ImGui::GetWindowPos();
         const ImVec2 ws = ImGui::GetWindowSize();
@@ -2919,156 +3569,657 @@ void M1Hud::renderSavingBanner(const ImVec2& display_size,
     ImGui::PopStyleVar();
 }
 
+void M1Hud::renderMinimapIsland(const ImVec2& display_size,
+                                float top_bar_h,
+                                float bottom_reserve,
+                                float scale,
+                                const FortressSnapshot& snapshot,
+                                const FontManager& fonts,
+                                const ThemePalette& palette,
+                                const IconAtlas& icons,
+                                bool en,
+                                ModConfig& config,
+                                HudUpdateResult& res,
+                                std::vector<UiCommand>& out_commands) {
+    const float top_y = top_bar_h + 10.0f * scale;
+    const float margin_r = 12.0f * scale;
+    const float avail_h = display_size.y - top_y - std::max(0.0f, bottom_reserve) - 8.0f * scale;
+    if (avail_h < 34.0f * scale) {
+        return;
+    }
+
+    ImGui::SetNextWindowPos(ImVec2(display_size.x - margin_r, top_y), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+
+    const bool expanded = config.minimap_visible;
+    const float card_w = std::min(176.0f * scale, std::max(136.0f * scale, display_size.x - 24.0f * scale));
+    if (expanded) {
+        ImGui::SetNextWindowSize(ImVec2(card_w, 0.0f), ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * scale, 8.0f * scale));
+    } else {
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * scale, 6.0f * scale));
+    }
+
+    if (ImGui::Begin("##ModernUiMinimapIsland", nullptr,
+                     kHudBaseFlags | ImGuiWindowFlags_AlwaysAutoResize |
+                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground)) {
+        recordCurrentWindowRect();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(1);
+
+        ImFont* cap_f = (fonts.captionFont() != nullptr) ? fonts.captionFont() : ImGui::GetFont();
+        const float cap_sz = (cap_f != nullptr) ? cap_f->FontSize : (11.5f * scale);
+        const auto& cal = snapshot.calendar;
+
+        if (expanded) {
+            const float inner_w = card_w - 16.0f * scale;
+
+            // 顶部：Minimap 图标 + 海拔 Z %d + 折叠按钮
+            const ImVec2 hdr_p = ImGui::GetCursorScreenPos();
+            const float icon_sz = 15.0f * scale;
+            const float toggle_sz = 22.0f * scale;
+            icons.drawIcon(dl, IconId::Minimap,
+                           ImVec2(hdr_p.x, hdr_p.y + (toggle_sz - icon_sz) * 0.5f),
+                           ImVec2(hdr_p.x + icon_sz, hdr_p.y + (toggle_sz + icon_sz) * 0.5f),
+                           palette.col_accent_primary);
+            ImGui::Dummy(ImVec2(icon_sz, toggle_sz));
+            ImGui::SameLine(0.0f, 5.0f * scale);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.accent_primary,
+                               uiText(en, "海拔 Z %d", "Elev Z %d"),
+                               static_cast<int>(snapshot.viewport.window_z));
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip(uiText(en,
+                                         "当前视口海拔 Z = %d (总层数 %d)",
+                                         "Current viewport Z = %d (Total levels: %d)"),
+                                  static_cast<int>(snapshot.viewport.window_z),
+                                  static_cast<int>(snapshot.map_size_z));
+            }
+            ImGui::SameLine();
+            const float toggle_x = hdr_p.x + inner_w - toggle_sz;
+            ImGui::SetCursorScreenPos(ImVec2(std::max(ImGui::GetCursorScreenPos().x, toggle_x), hdr_p.y));
+            if (iconActionButton("###MinimapToggle", IconId::Count, "—", false, 0,
+                                 icons, fonts, palette, scale, ImVec2(toggle_sz, toggle_sz))) {
+                config.minimap_visible = false;
+                res.config_changed = true;
+                emitSaveConfig(config, out_commands);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", uiText(en, "折叠右上实时小地图", "Collapse minimap"));
+            }
+
+            ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
+
+            // 中部：8px 圆角画框绘制实时小地图纹理与当前视口框
+            const int32_t map_w = (snapshot.minimap != nullptr && snapshot.minimap->map_size_x > 0)
+                ? snapshot.minimap->map_size_x
+                : snapshot.map_size_x;
+            const int32_t map_h = (snapshot.minimap != nullptr && snapshot.minimap->map_size_y > 0)
+                ? snapshot.minimap->map_size_y
+                : snapshot.map_size_y;
+
+            const float chrome_h = toggle_sz + 4.0f * scale + 6.0f * scale + 26.0f * scale + 5.0f * scale + cap_sz + 18.0f * scale;
+            const float max_canvas_h = std::max(44.0f * scale, avail_h - chrome_h);
+            const float canvas_w = inner_w;
+            float canvas_h = canvas_w;
+            if (map_w > 0 && map_h > 0) {
+                canvas_h = std::clamp(canvas_w * (static_cast<float>(map_h) / static_cast<float>(map_w)),
+                                      std::min(88.0f * scale, max_canvas_h),
+                                      canvas_w);
+            }
+            canvas_h = std::min(canvas_h, max_canvas_h);
+
+            const ImVec2 c0 = ImGui::GetCursorScreenPos();
+            const ImVec2 c1(c0.x + canvas_w, c0.y + canvas_h);
+            const float frame_r = 2.0f * scale;
+
+            ImGui::InvisibleButton("##MinimapCanvas", ImVec2(canvas_w, canvas_h));
+            const bool canvas_hovered = ImGui::IsItemHovered();
+            const bool canvas_clicked = ImGui::IsItemClicked(ImGuiMouseButton_Left);
+            const bool canvas_active = ImGui::IsItemActive();
+            const bool canvas_dragging = canvas_active && ImGui::IsMouseDragging(ImGuiMouseButton_Left, 1.0f);
+            if (!canvas_active) {
+                last_minimap_drag_coord_ = {};
+            }
+
+            dl->AddRectFilled(c0, c1, IM_COL32(22, 18, 14, 248), frame_r);
+            const ImTextureID mm_tex = icons.minimapTexture();
+            if (mm_tex != 0) {
+                dl->AddImageRounded(mm_tex, c0, c1, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32_WHITE, frame_r);
+            } else {
+                const ImU32 grid_col = IM_COL32(222, 203, 164, 24);
+                const float step = std::max(16.0f * scale, canvas_w * 0.25f);
+                for (float gx = c0.x + step; gx < c1.x - 1.0f; gx += step) {
+                    dl->AddLine(ImVec2(gx, c0.y + 2.0f), ImVec2(gx, c1.y - 2.0f), grid_col, 1.0f);
+                }
+                for (float gy = c0.y + step; gy < c1.y - 1.0f; gy += step) {
+                    dl->AddLine(ImVec2(c0.x + 2.0f, gy), ImVec2(c1.x - 2.0f, gy), grid_col, 1.0f);
+                }
+                const char* wait_lbl = uiText(en, "实时地形", "Live Map");
+                const ImVec2 wsz = (cap_f != nullptr)
+                    ? cap_f->CalcTextSizeA(cap_sz, FLT_MAX, 0.0f, wait_lbl)
+                    : ImGui::CalcTextSize(wait_lbl);
+                const ImVec2 wt_pos(c0.x + (canvas_w - wsz.x) * 0.5f, c0.y + (canvas_h - wsz.y) * 0.5f);
+                const ImU32 wait_col = ImGui::ColorConvertFloat4ToU32(
+                    ImVec4(palette.on_seal.x, palette.on_seal.y, palette.on_seal.z, 0.72f));
+                if (cap_f != nullptr) {
+                    dl->AddText(cap_f, cap_sz, wt_pos, wait_col, wait_lbl);
+                } else {
+                    dl->AddText(wt_pos, wait_col, wait_lbl);
+                }
+            }
+
+            // 叠加当前视口高亮框（在深色地形底上使用亮金框以确保清晰辨识）
+            if (map_w > 0 && map_h > 0 && snapshot.viewport.map_dim_x > 0 && snapshot.viewport.map_dim_y > 0) {
+                const float vx0 = std::clamp(static_cast<float>(snapshot.viewport.window_x) / static_cast<float>(map_w), 0.0f, 1.0f);
+                const float vy0 = std::clamp(static_cast<float>(snapshot.viewport.window_y) / static_cast<float>(map_h), 0.0f, 1.0f);
+                const float vx1 = std::clamp(static_cast<float>(snapshot.viewport.window_x + snapshot.viewport.map_dim_x) / static_cast<float>(map_w), 0.0f, 1.0f);
+                const float vy1 = std::clamp(static_cast<float>(snapshot.viewport.window_y + snapshot.viewport.map_dim_y) / static_cast<float>(map_h), 0.0f, 1.0f);
+                ImVec2 vp0(c0.x + vx0 * canvas_w, c0.y + vy0 * canvas_h);
+                ImVec2 vp1(c0.x + vx1 * canvas_w, c0.y + vy1 * canvas_h);
+                const float min_box = 4.0f * scale;
+                if (vp1.x - vp0.x < min_box) vp1.x = std::min(c1.x, vp0.x + min_box);
+                if (vp1.y - vp0.y < min_box) vp1.y = std::min(c1.y, vp0.y + min_box);
+                dl->AddRectFilled(vp0, vp1, IM_COL32(246, 212, 126, 48), 1.5f * scale);
+                dl->AddRect(vp0, vp1, IM_COL32(246, 212, 126, 240), 1.5f * scale, 0, 1.5f);
+            }
+            dl->AddRect(c0, c1, canvas_hovered ? palette.col_accent_primary : palette.col_outline_strong, frame_r, 0, 1.5f);
+
+            // 左键点击或拖拽小地图换算世界坐标并发射 FocusCoord
+            if ((canvas_clicked || canvas_dragging) && map_w > 0 && map_h > 0) {
+                const ImVec2 mouse = ImGui::GetIO().MousePos;
+                const float u = std::clamp((mouse.x - c0.x) / std::max(1.0f, canvas_w), 0.0f, 0.9999f);
+                const float v = std::clamp((mouse.y - c0.y) / std::max(1.0f, canvas_h), 0.0f, 0.9999f);
+                const int32_t wx = std::clamp(static_cast<int32_t>(u * static_cast<float>(map_w)), 0, map_w - 1);
+                const int32_t wy = std::clamp(static_cast<int32_t>(v * static_cast<float>(map_h)), 0, map_h - 1);
+                const int32_t wz = (snapshot.minimap != nullptr && snapshot.minimap->z > -30000)
+                    ? snapshot.minimap->z
+                    : snapshot.viewport.window_z;
+                const WorldCoord target{wx, wy, wz};
+                if (canvas_clicked ||
+                    target.x != last_minimap_drag_coord_.x ||
+                    target.y != last_minimap_drag_coord_.y ||
+                    target.z != last_minimap_drag_coord_.z) {
+                    last_minimap_drag_coord_ = target;
+                    emitFocusCoord(target, out_commands);
+                }
+            }
+            if (canvas_hovered && map_w > 0 && map_h > 0) {
+                const ImVec2 mouse = ImGui::GetIO().MousePos;
+                const float u = std::clamp((mouse.x - c0.x) / std::max(1.0f, canvas_w), 0.0f, 0.9999f);
+                const float v = std::clamp((mouse.y - c0.y) / std::max(1.0f, canvas_h), 0.0f, 0.9999f);
+                const int32_t hx = std::clamp(static_cast<int32_t>(u * static_cast<float>(map_w)), 0, map_w - 1);
+                const int32_t hy = std::clamp(static_cast<int32_t>(v * static_cast<float>(map_h)), 0, map_h - 1);
+                const int32_t hz = (snapshot.minimap != nullptr && snapshot.minimap->z > -30000)
+                    ? snapshot.minimap->z
+                    : snapshot.viewport.window_z;
+                ImGui::SetTooltip(uiText(en,
+                                         "坐标 (%d, %d, Z:%d)\n左键点击或拖拽快速跳转视角",
+                                         "Coords (%d, %d, Z:%d)\nLeft-click or drag to pan camera"),
+                                  hx, hy, hz);
+            }
+
+            ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+
+            // 下方一行 5 枚快捷图标按钮：Z+ / Z- / 缩小 / 放大 / 图层
+            const float btn_gap = 3.0f * scale;
+            const float btn_w = (inner_w - btn_gap * 4.0f) / 5.0f;
+            const float btn_h = 26.0f * scale;
+
+            if (iconActionButton("Z+", IconId::ZUp, "", false, 0, icons, fonts, palette, scale, ImVec2(btn_w, btn_h))) {
+                emitStepZLevel(1, out_commands);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", uiText(en,
+                                               "上升一层 (PageUp / Shift+, / E / Ctrl+上滚轮)",
+                                               "Up one Z-level (PageUp / Shift+, / E / Ctrl+WheelUp)"));
+            }
+
+            ImGui::SameLine(0.0f, btn_gap);
+            if (iconActionButton("Z-", IconId::ZDown, "", false, 0, icons, fonts, palette, scale, ImVec2(btn_w, btn_h))) {
+                emitStepZLevel(-1, out_commands);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", uiText(en,
+                                               "下降一层 (PageDown / Shift+. / C / Ctrl+下滚轮)",
+                                               "Down one Z-level (PageDown / Shift+. / C / Ctrl+WheelDown)"));
+            }
+
+            ImGui::SameLine(0.0f, btn_gap);
+            if (iconActionButton(uiText(en, "缩小", "ZoomOut"), IconId::ZoomOut, "", false, 0, icons, fonts, palette, scale, ImVec2(btn_w, btn_h))) {
+                emitZoomViewport(-16, out_commands);
+            }
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                emitZoomViewport(0, out_commands);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", uiText(en,
+                                               "缩小地图视口 (- / 下滚 · 右键复位 1:1)",
+                                               "Zoom out (- / WheelDown · Right-click reset 1:1)"));
+            }
+
+            ImGui::SameLine(0.0f, btn_gap);
+            if (iconActionButton(uiText(en, "放大", "ZoomIn"), IconId::ZoomIn, "", false, 0, icons, fonts, palette, scale, ImVec2(btn_w, btn_h))) {
+                emitZoomViewport(16, out_commands);
+            }
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
+                emitZoomViewport(0, out_commands);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", uiText(en,
+                                               "放大地图视口 (+ / 上滚 · 右键复位 1:1)",
+                                               "Zoom in (+ / WheelUp · Right-click reset 1:1)"));
+            }
+
+            ImGui::SameLine(0.0f, btn_gap);
+            const bool ov_open = m5_spatial_overlay_.isOpen();
+            const bool ov_isolated = (snapshot.overlay != nullptr && snapshot.overlay->isolated_stockpile_count > 0);
+            if (iconActionButton(uiText(en, "图层", "Layers"), IconId::Layers, "", ov_open || ov_isolated,
+                                 ov_open ? palette.col_accent_primary : (ov_isolated ? palette.col_crisis : 0),
+                                 icons, fonts, palette, scale, ImVec2(btn_w, btn_h))) {
+                const bool next = !ov_open;
+                setOverlayOpen(next);
+                if (next) {
+                    active_preview_ = PreviewModule::None;
+                    closeAllMainPanels();
+                }
+            }
+            if (ImGui::IsItemHovered()) {
+                const std::string hk = formatTooltipHotkeyTag(config.hotkeys.toggle_overlay, en);
+                ImGui::SetTooltip(uiText(en,
+                                         "打开/关闭空间区域与物流供应链叠层 %s",
+                                         "Toggle Spatial & Supply Overlay %s"),
+                                  hk.c_str());
+            }
+
+            ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
+
+            // 底部极简 SFPS · GFPS 与点击复位缩放
+            const int zoom_pct = (snapshot.viewport.viewport_zoom_factor > 0)
+                ? static_cast<int>(std::round(static_cast<float>(snapshot.viewport.viewport_zoom_factor) * 100.0f / 128.0f))
+                : 100;
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PushFont(fonts.captionFont());
+            }
+            ImGui::TextColored(palette.text_tertiary, "SFPS %d · GFPS %d",
+                               static_cast<int>(cal.fps), static_cast<int>(cal.gfps));
+            char zoom_lbl[32];
+            std::snprintf(zoom_lbl, sizeof(zoom_lbl), "%d%%###ResetZoom", zoom_pct);
+            const float zw = ImGui::CalcTextSize("100%").x + 6.0f * scale;
+            ImGui::SameLine();
+            const float zx = c0.x + inner_w - zw;
+            if (zx > ImGui::GetCursorScreenPos().x) {
+                ImGui::SetCursorScreenPos(ImVec2(zx, ImGui::GetCursorScreenPos().y));
+            }
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+            ImGui::PushStyleColor(ImGuiCol_Text, palette.text_secondary);
+            if (ImGui::SmallButton(zoom_lbl)) {
+                emitZoomViewport(0, out_commands);
+            }
+            ImGui::PopStyleColor(3);
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", uiText(en, "点击复位默认缩放 1:1 (快捷键 0)", "Reset zoom to 1:1 (0)"));
+            }
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PopFont();
+            }
+        } else {
+            // 折叠态：紧凑单行悬浮胶囊（展开图标 + Z+ / Z %d / Z- + SFPS %d）
+            const float btn_sz = 24.0f * scale;
+            if (iconActionButton("###MinimapToggle", IconId::Minimap, "", false, palette.col_accent_primary,
+                                 icons, fonts, palette, scale, ImVec2(btn_sz, btn_sz))) {
+                config.minimap_visible = true;
+                res.config_changed = true;
+                emitSaveConfig(config, out_commands);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", uiText(en, "展开右上实时小地图", "Expand minimap"));
+            }
+
+            ImGui::SameLine(0.0f, 4.0f * scale);
+            if (iconActionButton("Z+", IconId::ZUp, "", false, 0,
+                                 icons, fonts, palette, scale, ImVec2(btn_sz, btn_sz))) {
+                emitStepZLevel(1, out_commands);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", uiText(en, "上升一层 (PageUp / E)", "Up one Z-level (PageUp / E)"));
+            }
+
+            ImGui::SameLine(0.0f, 5.0f * scale);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.accent_primary, "Z %d", static_cast<int>(snapshot.viewport.window_z));
+
+            ImGui::SameLine(0.0f, 5.0f * scale);
+            if (iconActionButton("Z-", IconId::ZDown, "", false, 0,
+                                 icons, fonts, palette, scale, ImVec2(btn_sz, btn_sz))) {
+                emitStepZLevel(-1, out_commands);
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", uiText(en, "下降一层 (PageDown / C)", "Down one Z-level (PageDown / C)"));
+            }
+
+            ImGui::SameLine(0.0f, 6.0f * scale);
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PushFont(fonts.captionFont());
+            }
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.text_tertiary, "SFPS %d", static_cast<int>(cal.fps));
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PopFont();
+            }
+        }
+
+        const ImVec2 wp = ImGui::GetWindowPos();
+        const ImVec2 ws = ImGui::GetWindowSize();
+        dl->ChannelsSetCurrent(0);
+        dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+        drawFloatingIsland(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale);
+        dl->PopClipRect();
+        dl->ChannelsMerge();
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor(2);
+}
+
+void M1Hud::renderSelectedTileCapsule(const ImVec2& display_size,
+                                      float bottom_reserve,
+                                      float scale,
+                                      const FortressSnapshot& snapshot,
+                                      const I18nManager& i18n,
+                                      const FontManager& fonts,
+                                      const ThemePalette& palette,
+                                      const IconAtlas& icons,
+                                      const ModConfig& config,
+                                      std::vector<UiCommand>& out_commands) {
+    if (!snapshot.selected_map_coord.valid()) {
+        return;
+    }
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+    const std::string tile_desc = formatTileSummaryLocalized(snapshot, i18n, eff_mode);
+    char sel_buf[192];
+    std::snprintf(sel_buf,
+                  sizeof(sel_buf),
+                  "(%d,%d,Z:%d) %s",
+                  static_cast<int>(snapshot.selected_map_coord.x),
+                  static_cast<int>(snapshot.selected_map_coord.y),
+                  static_cast<int>(snapshot.selected_map_coord.z),
+                  tile_desc.c_str());
+
+    const float cap_y = std::max(0.0f, display_size.y - std::max(0.0f, bottom_reserve) - 6.0f * scale);
+    ImGui::SetNextWindowPos(ImVec2(display_size.x * 0.5f, cap_y), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4.0f * scale, 4.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+
+    if (ImGui::Begin("##ModernUiSelectedTileCapsule", nullptr,
+                     kHudBaseFlags | ImGuiWindowFlags_AlwaysAutoResize |
+                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground)) {
+        recordCurrentWindowRect();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(1);
+
+        if (iconActionButton(sel_buf, IconId::Minimap, sel_buf, false, palette.col_accent_primary,
+                             icons, fonts, palette, scale, ImVec2(0.0f, 26.0f * scale))) {
+            emitFocusCoord(snapshot.selected_map_coord, out_commands);
+        }
+        if (ImGui::IsItemHovered()) {
+            ImGui::BeginTooltip();
+            ImGui::TextColored(palette.accent_primary,
+                               uiText(en, "已点选地图格 (%d, %d, Z:%d)", "Selected Tile (%d, %d, Z:%d)"),
+                               static_cast<int>(snapshot.selected_map_coord.x),
+                               static_cast<int>(snapshot.selected_map_coord.y),
+                               static_cast<int>(snapshot.selected_map_coord.z));
+            if (!snapshot.selected_tile_summary.empty()) {
+                ImGui::Text(uiText(en, "地形: %s", "Terrain: %s"), tile_desc.c_str());
+                if (tile_desc != snapshot.selected_tile_summary) {
+                    ImGui::TextColored(palette.text_secondary,
+                                       uiText(en, "原文: %s", "Original: %s"),
+                                       snapshot.selected_tile_summary.c_str());
+                }
+            }
+            ImGui::TextDisabled("%s", uiText(en,
+                                             "点击定位该坐标 · 右键地图空白处或按 Esc 清除点选",
+                                             "Click to focus · Right-click map or press Esc to clear"));
+            ImGui::EndTooltip();
+        }
+
+        const ImVec2 wp = ImGui::GetWindowPos();
+        const ImVec2 ws = ImGui::GetWindowSize();
+        dl->ChannelsSetCurrent(0);
+        dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+        drawFloatingIsland(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale, palette.radius_chip);
+        dl->PopClipRect();
+        dl->ChannelsMerge();
+    }
+    ImGui::End();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
+}
+
 void M1Hud::renderBottomDock(const ImVec2& display_size,
                              float scale,
                              const FortressSnapshot& snapshot,
                              const I18nManager& i18n,
+                             const FontManager& fonts,
                              const ThemePalette& palette,
+                             const IconAtlas& icons,
                              const ModConfig& config,
-                             std::vector<UiCommand>& out_commands) {
-    const float dock_h = bottomDockHeight(scale, true, true);
-    ImGui::SetNextWindowPos(ImVec2(0.0f, display_size.y - dock_h), ImGuiCond_Always);
-    ImGui::SetNextWindowSize(ImVec2(display_size.x, dock_h), ImGuiCond_Always);
-
+                             std::vector<UiCommand>& /*out_commands*/) {
+    const bool en = i18n.isEnglishUi();
     const float eff_w = display_size.x / scale;
-    const bool compact_dock = (eff_w < 1480.0f);
-    const float btn_gap = (compact_dock ? 1.0f : 2.0f) * scale;
-    const float div_gap = compact_dock ? 1.5f : 3.0f;
-    const ImVec2 win_pad((compact_dock ? 2.0f : 4.0f) * scale, 5.0f * scale);
+    const bool use_compact = config.compact_icon_dock || (eff_w < 1078.0f);
+    const float tile_sz = (use_compact ? 40.0f : 50.0f) * scale;
+    const float tile_gap = (use_compact ? 2.0f : 3.0f) * scale;
+    const float island_pad_x = (use_compact ? 5.0f : 6.0f) * scale;
+    const float island_pad_y = 4.0f * scale;
+    const float island_gap = (use_compact ? 8.0f : 10.0f) * scale;
+
+    const float island1_w = 6.0f * tile_sz + 5.0f * tile_gap + island_pad_x * 2.0f;
+    const float island2_w = 12.0f * tile_sz + 11.0f * tile_gap + island_pad_x * 2.0f;
+    const float island3_w = 1.0f * tile_sz + island_pad_x * 2.0f;
+    const float total_w = island1_w + island_gap + island2_w + island_gap + island3_w;
+    const float island_h = tile_sz + island_pad_y * 2.0f;
+
+    const float max_win_w = std::max(120.0f, display_size.x - 16.0f * scale);
+    const bool needs_hscroll = (total_w > max_win_w + 0.5f);
+    const float win_w = needs_hscroll ? max_win_w : total_w;
+    const float scroll_h = needs_hscroll ? ImGui::GetStyle().ScrollbarSize : 0.0f;
+    const float win_h = island_h + scroll_h;
+    const float bottom_gap = 10.0f * scale;
+    const float win_x = std::max(8.0f * scale, (display_size.x - win_w) * 0.5f);
+    const float win_y = std::max(0.0f, display_size.y - bottom_gap - win_h);
+
+    ImGui::SetNextWindowPos(ImVec2(win_x, win_y), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(win_w, win_h), ImGuiCond_Always);
+
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, win_pad);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-                        ImVec2((compact_dock ? 2.0f : 3.5f) * scale, 3.0f * scale));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg,
-                          ImVec4(palette.bg_obsidian.x, palette.bg_obsidian.y, palette.bg_obsidian.z, 0.98f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
     constexpr ImGuiWindowFlags kDockFlags =
-        (kHudBaseFlags & ~ImGuiWindowFlags_NoScrollbar) | ImGuiWindowFlags_HorizontalScrollbar;
+        (kHudBaseFlags & ~ImGuiWindowFlags_NoScrollbar) |
+        ImGuiWindowFlags_HorizontalScrollbar |
+        ImGuiWindowFlags_NoBackground;
+
     if (ImGui::Begin("##ModernUiBottomDock", nullptr, kDockFlags)) {
-        recordCurrentWindowRect();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
         const ImVec2 win_pos = ImGui::GetWindowPos();
         const ImVec2 win_sz = ImGui::GetWindowSize();
-        const float frame_h = ImGui::GetFrameHeight();
-        const float row_y = std::max(3.0f * scale, (dock_h - frame_h) * 0.5f);
-        ImGui::SetCursorPosY(row_y);
+        const float scroll_x = ImGui::GetScrollX();
 
-        // 1) 核心工作台切换组：挖掘 / 建造 / 机关 + 职责 / 工单 / 军团 / 图层
-        auto renderModuleBtn = [&](const char* label,
-                                   bool active,
-                                   bool alert_border,
-                                   const ImVec4& alert_col,
-                                   std::string_view chord,
-                                   const char* tip_title,
-                                   auto&& on_click) {
-            if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-            } else if (alert_border) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_panel);
-                ImGui::PushStyleColor(ImGuiCol_Border, alert_col);
+        auto recordIslandRect = [&](const ImVec2& p0, const ImVec2& p1) {
+            const float cx0 = std::max(p0.x, win_pos.x);
+            const float cx1 = std::min(p1.x, win_pos.x + win_sz.x);
+            if (cx1 > cx0 && p1.y > p0.y) {
+                interactive_rects_.push_back(HudRect{cx0, p0.y, cx1, p1.y});
             }
-            if (ImGui::Button(label)) {
+        };
+
+        auto renderTile = [&](const char* widget_id,
+                              IconId icon,
+                              const char* short_label,
+                              std::string_view corner_hk,
+                              std::string_view tooltip_hk,
+                              bool active,
+                              bool has_alert,
+                              ImU32 alert_col,
+                              const char* tip_title,
+                              auto&& on_click) {
+            if (iconDockTile(widget_id,
+                             icon,
+                             short_label,
+                             corner_hk,
+                             active,
+                             has_alert,
+                             alert_col,
+                             use_compact,
+                             icons,
+                             fonts,
+                             palette,
+                             scale)) {
                 on_click();
             }
-            if (active || alert_border) {
-                ImGui::PopStyleColor(2);
-            }
             if (ImGui::IsItemHovered()) {
-                const std::string hk = formatTooltipHotkeyTag(chord);
+                const std::string hk = formatTooltipHotkeyTag(tooltip_hk, en);
                 ImGui::SetTooltip("%s %s", tip_title, hk.c_str());
             }
         };
 
+        const float i1_x = win_pos.x - scroll_x;
+        const float i2_x = i1_x + island1_w + island_gap;
+        const float i3_x = i2_x + island2_w + island_gap;
+        const ImVec2 i1_p0(i1_x, win_pos.y);
+        const ImVec2 i1_p1(i1_x + island1_w, win_pos.y + island_h);
+        const ImVec2 i2_p0(i2_x, win_pos.y);
+        const ImVec2 i2_p1(i2_x + island2_w, win_pos.y + island_h);
+        const ImVec2 i3_p0(i3_x, win_pos.y);
+        const ImVec2 i3_p1(i3_x + island3_w, win_pos.y + island_h);
+
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(0);
+        if (!needs_hscroll) {
+            dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+        }
+        drawFloatingIsland(dl, i1_p0, i1_p1, palette, scale);
+        drawFloatingIsland(dl, i2_p0, i2_p1, palette, scale);
+        drawFloatingIsland(dl, i3_p0, i3_p1, palette, scale);
+        if (!needs_hscroll) {
+            dl->PopClipRect();
+        }
+
+        // 仅注册 3 座浮岛本体区域，岛间缝隙穿透地图；存在横向滚动条时额外登记滚动条命中区
+        recordIslandRect(i1_p0, i1_p1);
+        recordIslandRect(i2_p0, i2_p1);
+        recordIslandRect(i3_p0, i3_p1);
+        if (needs_hscroll || ImGui::GetScrollMaxX() > 0.5f) {
+            const float sb_y0 = std::max(
+                win_pos.y,
+                win_pos.y + win_sz.y - ImGui::GetStyle().ScrollbarSize - 2.0f * scale);
+            interactive_rects_.push_back(HudRect{
+                win_pos.x,
+                sb_y0,
+                win_pos.x + win_sz.x,
+                win_pos.y + win_sz.y,
+            });
+        }
+
+        dl->ChannelsSetCurrent(1);
+
+        // ---- 岛 1：建造与空间（6 枚）----
         const bool m6_open = m6_construction_dock_.isDrawerOpen();
         const M6Tab m6_tab = m6_construction_dock_.activeTab();
-        renderModuleBtn("挖掘 [B]",
-                        (m6_open && m6_tab == M6Tab::Designation) || m6_construction_dock_.hasActiveDesignationTool(),
-                        false,
-                        palette.border_gold,
-                        "B",
-                        "打开/关闭挖掘、阶梯、打磨与物品标记工具坞",
-                        [&]() { toggleM6Tab(M6Tab::Designation); });
-
-        ImGui::SameLine(0.0f, btn_gap);
-        renderModuleBtn("建造 [V]",
-                        (m6_open && m6_tab == M6Tab::Blueprint) || m6_construction_dock_.hasActiveBlueprintTool(),
-                        false,
-                        palette.border_gold,
-                        "V",
-                        "打开/关闭建筑蓝图目录与选材放置抽屉",
-                        [&]() { toggleM6Tab(M6Tab::Blueprint); });
-
-        ImGui::SameLine(0.0f, btn_gap);
-        renderModuleBtn("机关 [M]",
-                        m6_open && m6_tab == M6Tab::Mechanisms,
-                        false,
-                        palette.border_gold,
-                        "M",
-                        "打开/关闭拉杆机关连线与矿车货运路线工作台",
-                        [&]() { toggleM6Tab(M6Tab::Mechanisms); });
-
         const bool m7_open = m7_zones_burrows_.isDrawerOpen();
         const M7Tab m7_tab = m7_zones_burrows_.activeTab();
         const M7BrushTool m7_tool = m7_zones_burrows_.activeTool();
-        ImGui::SameLine(0.0f, btn_gap);
-        renderModuleBtn(compact_dock ? "储藏" : "储藏 [P]",
-                        (m7_open && m7_tab == M7Tab::Stockpiles) ||
-                            m7_tool == M7BrushTool::StockpileNew ||
-                            m7_tool == M7BrushTool::StockpileExtend ||
-                            m7_tool == M7BrushTool::StockpileErase,
-                        false,
-                        palette.border_gold,
-                        "P",
-                        "打开/关闭储藏区涂刷、类别配置与供应链链接抽屉",
-                        [&]() { toggleM7Tab(M7Tab::Stockpiles); });
-
-        ImGui::SameLine(0.0f, btn_gap);
-        renderModuleBtn(compact_dock ? "区域" : "区域 [Z]",
-                        (m7_open && m7_tab == M7Tab::Zones) ||
-                            m7_tool == M7BrushTool::CivzoneNew ||
-                            m7_tool == M7BrushTool::CivzoneExtend ||
-                            m7_tool == M7BrushTool::CivzoneErase,
-                        false,
-                        palette.border_gold,
-                        "Z",
-                        "打开/关闭活动区域、场所挂载与医院/牧场/兵营抽屉",
-                        [&]() { toggleM7Tab(M7Tab::Zones); });
-
-        ImGui::SameLine(0.0f, btn_gap);
         const bool burrow_emergency =
             (snapshot.zones_burrows != nullptr && snapshot.zones_burrows->active_emergency_burrow_count > 0);
-        renderModuleBtn(compact_dock ? "防区" : "防区 [U]",
-                        (m7_open && m7_tab == M7Tab::Burrows) ||
-                            m7_tool == M7BrushTool::BurrowPaint ||
-                            m7_tool == M7BrushTool::BurrowErase,
-                        burrow_emergency,
-                        palette.warning,
-                        "U",
-                        "打开/关闭防区涂刷与战时紧急避难限行抽屉",
-                        [&]() { toggleM7Tab(M7Tab::Burrows); });
 
-        drawTopBarDivider(palette, scale, div_gap);
+        float tx = island_pad_x;
+        const float ty = island_pad_y;
 
-        renderModuleBtn("职责",
-                        m2_labor_matrix_.isOpen(),
-                        false,
-                        palette.border_gold,
-                        config.hotkeys.toggle_labor,
-                        "打开/关闭矮人职责调度矩阵",
-                        [&]() { setLaborMatrixOpen(!m2_labor_matrix_.isOpen()); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "挖掘 [B]", "Dig [B]"), IconId::Dig, uiText(en, "挖掘", "Dig"), "B", "B",
+                   (m6_open && m6_tab == M6Tab::Designation) || m6_construction_dock_.hasActiveDesignationTool(),
+                   false, 0,
+                   uiText(en, "打开/关闭挖掘、阶梯、打磨与物品标记工具坞", "Toggle Digging, Stairs, Smoothing & Item Designations"),
+                   [&]() { toggleM6Tab(M6Tab::Designation); });
+        tx += tile_sz + tile_gap;
 
-        ImGui::SameLine(0.0f, btn_gap);
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "建造 [V]", "Build [V]"), IconId::Build, uiText(en, "建造", "Build"), "V", "V",
+                   (m6_open && m6_tab == M6Tab::Blueprint) || m6_construction_dock_.hasActiveBlueprintTool(),
+                   false, 0,
+                   uiText(en, "打开/关闭建筑蓝图目录与选材放置抽屉", "Toggle Construction Blueprints & Material Placement"),
+                   [&]() { toggleM6Tab(M6Tab::Blueprint); });
+        tx += tile_sz + tile_gap;
+
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "机关 [M]", "Mech [M]"), IconId::Mechanism, uiText(en, "机关", "Mech"), "M", "M",
+                   m6_open && m6_tab == M6Tab::Mechanisms,
+                   false, 0,
+                   uiText(en, "打开/关闭拉杆机关连线与矿车货运路线工作台", "Toggle Lever Linking & Minecart Hauling Routes"),
+                   [&]() { toggleM6Tab(M6Tab::Mechanisms); });
+        tx += tile_sz + tile_gap;
+
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "储藏 [P]", "Pile [P]"), IconId::Stockpile, uiText(en, "储藏", "Pile"), "P", "P",
+                   (m7_open && m7_tab == M7Tab::Stockpiles) ||
+                       m7_tool == M7BrushTool::StockpileNew ||
+                       m7_tool == M7BrushTool::StockpileExtend ||
+                       m7_tool == M7BrushTool::StockpileErase,
+                   false, 0,
+                   uiText(en, "打开/关闭储藏区涂刷、类别配置与供应链链接抽屉", "Toggle Stockpile Painting, Categories & Supply Links"),
+                   [&]() { toggleM7Tab(M7Tab::Stockpiles); });
+        tx += tile_sz + tile_gap;
+
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "区域 [Z]", "Zone [Z]"), IconId::Zone, uiText(en, "区域", "Zone"), "Z", "Z",
+                   (m7_open && m7_tab == M7Tab::Zones) ||
+                       m7_tool == M7BrushTool::CivzoneNew ||
+                       m7_tool == M7BrushTool::CivzoneExtend ||
+                       m7_tool == M7BrushTool::CivzoneErase,
+                   false, 0,
+                   uiText(en, "打开/关闭活动区域、场所挂载与医院/牧场/兵营抽屉", "Toggle Zones, Locations, Hospitals, Pastures & Barracks"),
+                   [&]() { toggleM7Tab(M7Tab::Zones); });
+        tx += tile_sz + tile_gap;
+
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "防区 [U]", "Burrow [U]"), IconId::Burrow, uiText(en, "防区", "Burrow"), "U", "U",
+                   (m7_open && m7_tab == M7Tab::Burrows) ||
+                       m7_tool == M7BrushTool::BurrowPaint ||
+                       m7_tool == M7BrushTool::BurrowErase,
+                   burrow_emergency, palette.col_warning,
+                   uiText(en, "打开/关闭防区涂刷与战时紧急避难限行抽屉", "Toggle Burrow Painting & Emergency Alerts"),
+                   [&]() { toggleM7Tab(M7Tab::Burrows); });
+
+        // ---- 岛 2：运营与政务（12 枚）----
+        tx = island1_w + island_gap + island_pad_x;
+
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "职责", "Labor"), IconId::Labor, uiText(en, "职责", "Labor"), "", config.hotkeys.toggle_labor,
+                   m2_labor_matrix_.isOpen(), false, 0,
+                   uiText(en, "打开/关闭矮人职责调度矩阵", "Toggle Labor Matrix"),
+                   [&]() { setLaborMatrixOpen(!m2_labor_matrix_.isOpen()); });
+        tx += tile_sz + tile_gap;
+
         const bool orders_blocked = (snapshot.orders != nullptr && snapshot.orders->blocked_count > 0);
-        renderModuleBtn("工单",
-                        m3_work_orders_.isOpen(),
-                        orders_blocked,
-                        palette.crisis,
-                        config.hotkeys.toggle_orders,
-                        "打开/关闭工单与车间流水线看板",
-                        [&]() { setWorkOrdersOpen(!m3_work_orders_.isOpen()); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "工单", "Orders"), IconId::Orders, uiText(en, "工单", "Orders"), "", config.hotkeys.toggle_orders,
+                   m3_work_orders_.isOpen(), orders_blocked, palette.col_crisis,
+                   uiText(en, "打开/关闭工单与车间流水线看板", "Toggle Work Orders Board"),
+                   [&]() { setWorkOrdersOpen(!m3_work_orders_.isOpen()); });
+        tx += tile_sz + tile_gap;
 
-        ImGui::SameLine(0.0f, btn_gap);
         bool mil_missing = false;
         if (snapshot.military != nullptr) {
             for (const auto& sq : snapshot.military->squads) {
@@ -3078,351 +4229,114 @@ void M1Hud::renderBottomDock(const ImVec2& display_size,
                 }
             }
         }
-        renderModuleBtn("军团",
-                        m4_military_.isOpen(),
-                        mil_missing,
-                        palette.warning,
-                        config.hotkeys.toggle_military,
-                        "打开/关闭军团排班与装备缺口矩阵",
-                        [&]() { setMilitaryOpen(!m4_military_.isOpen()); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "军团", "Squads"), IconId::Military, uiText(en, "军团", "Squads"), "", config.hotkeys.toggle_military,
+                   m4_military_.isOpen(), mil_missing, palette.col_warning,
+                   uiText(en, "打开/关闭军团排班与装备缺口矩阵", "Toggle Military Schedule & Equipment Gaps"),
+                   [&]() { setMilitaryOpen(!m4_military_.isOpen()); });
+        tx += tile_sz + tile_gap;
 
-        ImGui::SameLine(0.0f, btn_gap);
         const bool ov_isolated = (snapshot.overlay != nullptr && snapshot.overlay->isolated_stockpile_count > 0);
-        renderModuleBtn("图层",
-                        m5_spatial_overlay_.isOpen(),
-                        ov_isolated,
-                        palette.crisis,
-                        config.hotkeys.toggle_overlay,
-                        "打开/关闭空间区域与物流供应链叠层",
-                        [&]() {
-                            const bool next = !m5_spatial_overlay_.isOpen();
-                            setOverlayOpen(next);
-                            if (next) {
-                                active_preview_ = PreviewModule::None;
-                                closeAllMainPanels();
-                            }
-                        });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "图层", "Layers"), IconId::Layers, uiText(en, "图层", "Layers"), "", config.hotkeys.toggle_overlay,
+                   m5_spatial_overlay_.isOpen(), ov_isolated, palette.col_crisis,
+                   uiText(en, "打开/关闭空间区域与物流供应链叠层", "Toggle Spatial & Supply Overlay"),
+                   [&]() {
+                       const bool next = !m5_spatial_overlay_.isOpen();
+                       setOverlayOpen(next);
+                       if (next) {
+                           active_preview_ = PreviewModule::None;
+                           closeAllMainPanels();
+                       }
+                   });
+        tx += tile_sz + tile_gap;
 
-        ImGui::SameLine(0.0f, btn_gap);
-        renderModuleBtn(compact_dock ? "库存" : "库存 [K]",
-                        m8_inspector_stocks_.isStocksOpen(),
-                        false,
-                        palette.border_gold,
-                        "K",
-                        "打开/关闭全局库存、厨房禁令与经济石材管理窗口",
-                        [&]() { setStocksOpen(!m8_inspector_stocks_.isStocksOpen()); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "库存", "Stocks"), IconId::Stocks, uiText(en, "库存", "Stocks"), "K", "K",
+                   m8_inspector_stocks_.isStocksOpen(), false, 0,
+                   uiText(en, "打开/关闭全局库存、厨房禁令与经济石材管理窗口", "Toggle Stocks, Kitchen & Economic Stone"),
+                   [&]() { setStocksOpen(!m8_inspector_stocks_.isStocksOpen()); });
+        tx += tile_sz + tile_gap;
 
         const bool m9_open = m9_civic_trade_.isOpen();
         const M9Tab m9_tab = m9_civic_trade_.activeTab();
 
-        ImGui::SameLine(0.0f, btn_gap);
         const bool nobles_alert =
             (snapshot.nobles != nullptr && snapshot.nobles->unsatisfied_demand_count > 0);
-        renderModuleBtn("内政",
-                        m9_open && m9_tab == M9Tab::Nobles,
-                        nobles_alert,
-                        palette.warning,
-                        "N",
-                        "打开/关闭贵族内政、职位任免与账房精度工作台",
-                        [&]() { toggleM9Tab(M9Tab::Nobles); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "内政", "Nobles"), IconId::Nobles, uiText(en, "内政", "Nobles"), "N", "N",
+                   m9_open && m9_tab == M9Tab::Nobles, nobles_alert, palette.col_warning,
+                   uiText(en, "打开/关闭贵族内政、职位任免与账房精度工作台", "Toggle Nobles, Appointments & Bookkeeping"),
+                   [&]() { toggleM9Tab(M9Tab::Nobles); });
+        tx += tile_sz + tile_gap;
 
-        ImGui::SameLine(0.0f, btn_gap);
         const bool trade_alert =
             (snapshot.trade != nullptr && snapshot.trade->at_depot_caravan_count > 0);
-        renderModuleBtn("贸易",
-                        m9_open && m9_tab == M9Tab::Trade,
-                        trade_alert,
-                        palette.border_gold,
-                        "T",
-                        "打开/关闭贸易站备货搬运与商队以物易物工作台",
-                        [&]() { toggleM9Tab(M9Tab::Trade); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "贸易", "Trade"), IconId::Trade, uiText(en, "贸易", "Trade"), "T", "T",
+                   m9_open && m9_tab == M9Tab::Trade, trade_alert, palette.col_accent_primary,
+                   uiText(en, "打开/关闭贸易站备货搬运与商队以物易物工作台", "Toggle Trade Depot & Caravan Barter"),
+                   [&]() { toggleM9Tab(M9Tab::Trade); });
+        tx += tile_sz + tile_gap;
 
-        ImGui::SameLine(0.0f, btn_gap);
         const bool dip_alert =
             (snapshot.diplomacy != nullptr &&
              (snapshot.diplomacy->active_meeting || snapshot.diplomacy->pending_petition_count > 0));
-        renderModuleBtn("外交",
-                        m9_open && m9_tab == M9Tab::Diplomacy,
-                        dip_alert,
-                        palette.warning,
-                        "Y",
-                        "打开/关闭外交联络官会谈与访客请愿批复工作台",
-                        [&]() { toggleM9Tab(M9Tab::Diplomacy); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "外交", "Diplo"), IconId::Diplomacy, uiText(en, "外交", "Diplo"), "Y", "Y",
+                   m9_open && m9_tab == M9Tab::Diplomacy, dip_alert, palette.col_warning,
+                   uiText(en, "打开/关闭外交联络官会谈与访客请愿批复工作台", "Toggle Diplomacy & Visitor Petitions"),
+                   [&]() { toggleM9Tab(M9Tab::Diplomacy); });
+        tx += tile_sz + tile_gap;
 
-        ImGui::SameLine(0.0f, btn_gap);
         const bool mis_alert =
             (snapshot.missions != nullptr && snapshot.missions->active_mission_count > 0);
-        renderModuleBtn("远征",
-                        m9_open && m9_tab == M9Tab::Missions,
-                        mis_alert,
-                        palette.border_gold,
-                        "G",
-                        "打开/关闭世界地图军团远征与流落神器寻回工作台",
-                        [&]() { toggleM9Tab(M9Tab::Missions); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "远征", "World"), IconId::Missions, uiText(en, "远征", "World"), "G", "G",
+                   m9_open && m9_tab == M9Tab::Missions, mis_alert, palette.col_accent_primary,
+                   uiText(en, "打开/关闭世界地图军团远征与流落神器寻回工作台", "Toggle World Missions & Artifact Recovery"),
+                   [&]() { toggleM9Tab(M9Tab::Missions); });
+        tx += tile_sz + tile_gap;
 
-        ImGui::SameLine(0.0f, btn_gap);
         const bool jus_alert =
             (snapshot.justice != nullptr && snapshot.justice->open_case_count > 0);
-        renderModuleBtn("司法",
-                        m9_open && m9_tab == M9Tab::Justice,
-                        jus_alert,
-                        palette.crisis,
-                        "J",
-                        "打开/关闭司法案件审讯、定罪与地牢监禁工作台",
-                        [&]() { toggleM9Tab(M9Tab::Justice); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "司法", "Justice"), IconId::Justice, uiText(en, "司法", "Justice"), "J", "J",
+                   m9_open && m9_tab == M9Tab::Justice, jus_alert, palette.col_crisis,
+                   uiText(en, "打开/关闭司法案件审讯、定罪与地牢监禁工作台", "Toggle Justice, Interrogations & Convictions"),
+                   [&]() { toggleM9Tab(M9Tab::Justice); });
+        tx += tile_sz + tile_gap;
 
-        ImGui::SameLine(0.0f, btn_gap);
-        renderModuleBtn("神器",
-                        m9_open && m9_tab == M9Tab::Artifacts,
-                        false,
-                        palette.border_gold,
-                        "H",
-                        "打开/关闭传世神器台账与展示台陈列工作台",
-                        [&]() { toggleM9Tab(M9Tab::Artifacts); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "神器", "Relics"), IconId::Artifacts, uiText(en, "神器", "Relics"), "H", "H",
+                   m9_open && m9_tab == M9Tab::Artifacts, false, 0,
+                   uiText(en, "打开/关闭传世神器台账与展示台陈列工作台", "Toggle Artifacts Ledger & Display Pedestals"),
+                   [&]() { toggleM9Tab(M9Tab::Artifacts); });
+        tx += tile_sz + tile_gap;
 
-        ImGui::SameLine(0.0f, btn_gap);
-        renderModuleBtn("日志",
-                        m9_open && m9_tab == M9Tab::Logs,
-                        false,
-                        palette.border_gold,
-                        "L",
-                        "打开/关闭战报与历史事件编年日志工作台",
-                        [&]() { toggleM9Tab(M9Tab::Logs); });
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "日志", "Logs"), IconId::Logs, uiText(en, "日志", "Logs"), "L", "L",
+                   m9_open && m9_tab == M9Tab::Logs, false, 0,
+                   uiText(en, "打开/关闭战报与历史事件编年日志工作台", "Toggle Combat Reports & Announcements Log"),
+                   [&]() { toggleM9Tab(M9Tab::Logs); });
 
-        drawTopBarDivider(palette, scale, div_gap);
+        // ---- 岛 3：系统（1 枚）----
+        tx = island1_w + island_gap + island2_w + island_gap + island_pad_x;
+        ImGui::SetCursorPos(ImVec2(tx, ty));
+        renderTile(uiText(en, "系统 [Esc]", "Menu [Esc]"), IconId::SystemMenu, uiText(en, "系统", "Menu"), "Esc", "Esc",
+                   system_menu_open_, false, 0,
+                   uiText(en, "打开/关闭现代 ESC 系统菜单（保存进度、返回标题、退出游戏、设置）", "Toggle System Menu (Save, Title, Quit, Settings)"),
+                   [&]() { setSystemMenuOpen(!system_menu_open_); });
 
-        // 2) 跨 Z 层与缩放控制组
-        if (ImGui::Button("Z+")) {
-            emitStepZLevel(1, out_commands);
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("上升一层 (PageUp / Shift+, / E / Ctrl+上滚轮)");
-        }
+        // 确保横向滚动内容宽度精确等于 total_w
+        ImGui::SetCursorPos(ImVec2(total_w, 0.0f));
+        ImGui::Dummy(ImVec2(0.0f, island_h));
 
-        ImGui::SameLine(0.0f, btn_gap);
-        char z_buf[32];
-        std::snprintf(z_buf, sizeof(z_buf), "Z %d", static_cast<int>(snapshot.viewport.window_z));
-        {
-            const ImVec2 z_sz = ImGui::CalcTextSize(z_buf);
-            const ImVec2 pad((compact_dock ? 2.5f : 4.5f) * scale, 2.5f * scale);
-            const ImVec2 chip_sz(z_sz.x + pad.x * 2.0f, frame_h);
-            const ImVec2 p0 = ImGui::GetCursorScreenPos();
-            const ImVec2 p1(p0.x + chip_sz.x, p0.y + chip_sz.y);
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            dl->AddRectFilled(p0, p1, palette.col_bg_panel, 3.0f * scale);
-            dl->AddRect(p0, p1, palette.col_border_gold, 3.0f * scale, 0, 1.0f);
-            dl->AddText(ImVec2(p0.x + pad.x, p0.y + (chip_sz.y - z_sz.y) * 0.5f),
-                        palette.col_border_gold,
-                        z_buf);
-            ImGui::Dummy(chip_sz);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("当前视口海拔 Z = %d (总层数 %d)",
-                                  static_cast<int>(snapshot.viewport.window_z),
-                                  static_cast<int>(snapshot.map_size_z));
-            }
-        }
-
-        ImGui::SameLine(0.0f, btn_gap);
-        if (ImGui::Button("Z-")) {
-            emitStepZLevel(-1, out_commands);
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("下降一层 (PageDown / Shift+. / C / Ctrl+下滚轮)");
-        }
-
-        ImGui::SameLine(0.0f, (compact_dock ? 2.0f : 4.0f) * scale);
-        if (ImGui::Button("缩小")) {
-            emitZoomViewport(-16, out_commands);
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("缩小地图视口 (- / 鼠标下滚)");
-        }
-
-        ImGui::SameLine(0.0f, btn_gap);
-        if (ImGui::Button(compact_dock ? "1:1###ResetZoom" : "重置缩放###ResetZoom")) {
-            emitZoomViewport(0, out_commands);
-        }
-        if (ImGui::IsItemHovered()) {
-            const int zoom_pct = (snapshot.viewport.viewport_zoom_factor > 0)
-                ? static_cast<int>(std::round(static_cast<float>(snapshot.viewport.viewport_zoom_factor) * 100.0f / 128.0f))
-                : 100;
-            ImGui::SetTooltip("重置默认缩放比例 (快捷键 0 · 当前 %d%%)", zoom_pct);
-        }
-
-        ImGui::SameLine(0.0f, btn_gap);
-        if (ImGui::Button("放大")) {
-            emitZoomViewport(16, out_commands);
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("放大地图视口 (+ / 鼠标上滚)");
-        }
-
-        drawTopBarDivider(palette, scale, div_gap);
-
-        // 3) 模拟倍速控制组：暂停/继续 + 0.5x / 1x / 2x / 极速
-        {
-            const bool paused = snapshot.calendar.paused;
-            const ImVec4 accent = paused ? palette.warning : palette.healthy;
-            ImGui::PushStyleColor(ImGuiCol_Button,
-                                  ImVec4(accent.x * 0.34f + palette.bg_obsidian.x * 0.66f,
-                                         accent.y * 0.34f + palette.bg_obsidian.y * 0.66f,
-                                         accent.z * 0.34f + palette.bg_obsidian.z * 0.66f,
-                                         1.0f));
-            ImGui::PushStyleColor(ImGuiCol_Border, accent);
-            if (ImGui::Button(paused ? "继续" : "暂停")) {
-                emitTogglePause(out_commands);
-            }
-            ImGui::PopStyleColor(2);
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("切换模拟暂停/继续 (快捷键 Space)");
-            }
-        }
-
-        struct SpeedTier {
-            const char* label;
-            int32_t target_fps;
-            int32_t min_fps;
-            int32_t max_fps;
-        };
-        static constexpr SpeedTier kSpeedTiers[] = {
-            {"0.5x", 50,  0,   65},
-            {"1x",   100, 66,  150},
-            {"2x",   200, 151, 350},
-            {"极速", 500, 351, 100000},
-        };
-        const int32_t cur_target = (snapshot.target_sim_fps > 0) ? snapshot.target_sim_fps : 100;
-        for (const auto& tier : kSpeedTiers) {
-            ImGui::SameLine(0.0f, btn_gap);
-            const bool active = (cur_target >= tier.min_fps && cur_target <= tier.max_fps);
-            if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-            }
-            if (ImGui::Button(tier.label)) {
-                emitSetSimSpeed(tier.target_fps, out_commands);
-            }
-            if (active) {
-                ImGui::PopStyleColor(2);
-            }
-            if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("设置目标模拟速度: %s (%d FPS)", tier.label, static_cast<int>(tier.target_fps));
-            }
-        }
-
-        // 4) 当前点选格摘要胶囊（点击可 FocusCoord）
-        if (snapshot.selected_map_coord.valid()) {
-            drawTopBarDivider(palette, scale, div_gap);
-            auto formatTileSummary = [&]() -> std::string {
-                if (snapshot.selected_tile_summary.empty()) {
-                    return "地块";
-                }
-                if (config.glossary_mode == GlossaryMode::Original) {
-                    return snapshot.selected_tile_summary;
-                }
-                std::string out;
-                size_t pos = 0;
-                bool first = true;
-                while (pos <= snapshot.selected_tile_summary.size()) {
-                    const size_t sep = snapshot.selected_tile_summary.find(" | ", pos);
-                    const std::string_view part = (sep == std::string::npos)
-                        ? std::string_view(snapshot.selected_tile_summary).substr(pos)
-                        : std::string_view(snapshot.selected_tile_summary).substr(pos, sep - pos);
-                    if (!first) {
-                        out += " · ";
-                    }
-                    first = false;
-                    if (part.rfind("Magma ", 0) == 0) {
-                        out += "岩浆 ";
-                        out.append(part.substr(6));
-                    } else if (part.rfind("Water ", 0) == 0) {
-                        out += "积水 ";
-                        out.append(part.substr(6));
-                    } else if (part == "Stockpile") {
-                        out += "储藏区";
-                    } else if (part.rfind("Dig: ", 0) == 0) {
-                        const std::string_view dig_kind = part.substr(5);
-                        if (dig_kind == "Default") out += "挖掘";
-                        else if (dig_kind == "Channel") out += "挖沟渠";
-                        else if (dig_kind == "UpStair") out += "上行阶梯";
-                        else if (dig_kind == "DownStair") out += "下行阶梯";
-                        else if (dig_kind == "UpDownStair") out += "双向阶梯";
-                        else if (dig_kind == "Ramp") out += "挖坡道";
-                        else out += "挖掘标记";
-                    } else {
-                        out += svToStr(i18n.translateTerm(part, config.glossary_mode));
-                    }
-                    if (sep == std::string::npos) {
-                        break;
-                    }
-                    pos = sep + 3;
-                }
-                return out;
-            };
-            const std::string tile_desc = formatTileSummary();
-            char sel_buf[160];
-            std::snprintf(sel_buf,
-                          sizeof(sel_buf),
-                          "(%d,%d,Z:%d) %s",
-                          static_cast<int>(snapshot.selected_map_coord.x),
-                          static_cast<int>(snapshot.selected_map_coord.y),
-                          static_cast<int>(snapshot.selected_map_coord.z),
-                          tile_desc.c_str());
-            ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_panel);
-            ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-            if (ImGui::Button(sel_buf)) {
-                emitFocusCoord(snapshot.selected_map_coord, out_commands);
-            }
-            ImGui::PopStyleColor(2);
-            if (ImGui::IsItemHovered()) {
-                ImGui::BeginTooltip();
-                ImGui::TextColored(palette.border_gold, "已点选地图格 (%d, %d, Z:%d)",
-                                   static_cast<int>(snapshot.selected_map_coord.x),
-                                   static_cast<int>(snapshot.selected_map_coord.y),
-                                   static_cast<int>(snapshot.selected_map_coord.z));
-                if (!snapshot.selected_tile_summary.empty()) {
-                    ImGui::Text("地形: %s", tile_desc.c_str());
-                    if (tile_desc != snapshot.selected_tile_summary) {
-                        ImGui::TextColored(palette.text_secondary, "原文: %s", snapshot.selected_tile_summary.c_str());
-                    }
-                }
-                ImGui::TextDisabled("点击定位该坐标 · 右键地图空白处或按 Esc 清除点选");
-                ImGui::EndTooltip();
-            }
-        }
-
-        // 5) 右侧「系统 [Esc]」按钮
-        const char* sys_label = "系统 [Esc]";
-        const float sys_btn_w =
-            ImGui::CalcTextSize(sys_label).x + ImGui::GetStyle().FramePadding.x * 2.0f + 4.0f * scale;
-        ImGui::SameLine();
-        const float min_sys_x = ImGui::GetCursorPosX() + 8.0f * scale;
-        const float desired_sys_x = display_size.x - sys_btn_w - win_pad.x;
-        ImGui::SetCursorPosX(std::max(min_sys_x, desired_sys_x));
-        const bool sys_open_before = system_menu_open_;
-        if (sys_open_before) {
-            ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-            ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-        }
-        if (ImGui::Button(sys_label, ImVec2(sys_btn_w, 0.0f))) {
-            setSystemMenuOpen(!system_menu_open_);
-        }
-        if (sys_open_before) {
-            ImGui::PopStyleColor(2);
-        }
-        if (ImGui::IsItemHovered()) {
-            ImGui::SetTooltip("打开/关闭现代 ESC 系统菜单（保存进度、返回标题、退出游戏、设置）");
-        }
-
-        drawCarvedPanelDecor(ImGui::GetWindowDrawList(),
-                             win_pos,
-                             ImVec2(win_pos.x + win_sz.x, win_pos.y + win_sz.y),
-                             palette,
-                             scale,
-                             false);
+        dl->ChannelsMerge();
     }
     ImGui::End();
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(4);
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(3);
 }
 
 void M1Hud::renderSystemMenu(const ImVec2& display_size,
@@ -3433,15 +4347,16 @@ void M1Hud::renderSystemMenu(const ImVec2& display_size,
                              const I18nManager& i18n,
                              const FontManager& fonts,
                              const ThemePalette& palette,
+                             const IconAtlas& icons,
                              const ModConfig& config,
                              std::vector<UiCommand>& out_commands) {
-    // 柔暗石板背景遮罩（仅绘制于背景层，不创建额外交互窗口）
+    // 暖褐古籍暗色遮罩（仅绘制于背景层，不创建额外交互窗口）
     ImGui::GetBackgroundDrawList()->AddRectFilled(
         ImVec2(0.0f, 0.0f),
         display_size,
-        IM_COL32(8, 7, 6, 120));
+        IM_COL32(20, 12, 6, 148));
 
-    const float menu_w = std::min(380.0f * scale, std::max(260.0f, display_size.x - 32.0f * scale));
+    const float menu_w = std::min(388.0f * scale, std::max(260.0f, display_size.x - 32.0f * scale));
     const float max_h = std::max(180.0f, display_size.y - top_bar_h - std::max(0.0f, bottom_reserve) - 24.0f * scale);
     ImGui::SetNextWindowPos(ImVec2(display_size.x * 0.5f, display_size.y * 0.5f),
                             ImGuiCond_Always,
@@ -3450,125 +4365,150 @@ void M1Hud::renderSystemMenu(const ImVec2& display_size,
 
     constexpr ImGuiWindowFlags kSystemMenuFlags =
         (kHudBaseFlags & ~ImGuiWindowFlags_NoScrollbar) |
-        ImGuiWindowFlags_AlwaysAutoResize;
+        ImGuiWindowFlags_AlwaysAutoResize |
+        ImGuiWindowFlags_NoBackground;
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(16.0f * scale, 14.0f * scale));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg,
-                          ImVec4(palette.bg_obsidian.x, palette.bg_obsidian.y, palette.bg_obsidian.z, 0.98f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
     if (ImGui::Begin("##ModernUiSystemMenu", nullptr, kSystemMenuFlags)) {
         system_menu_rect_index_ = interactive_rects_.size();
         recordCurrentWindowRect();
 
-        // 标题与关闭按钮
-        if (fonts.titleFont() != nullptr) {
-            ImGui::PushFont(fonts.titleFont());
-        }
-        ImGui::TextColored(palette.border_gold, "系统菜单");
-        if (fonts.titleFont() != nullptr) {
-            ImGui::PopFont();
-        }
-        ImGui::SameLine();
-        const float close_x = ImGui::GetWindowContentRegionMax().x - 24.0f * scale;
-        if (close_x > ImGui::GetCursorPosX()) {
-            ImGui::SetCursorPosX(close_x);
-        }
-        if (ImGui::SmallButton("×")) {
-            setSystemMenuOpen(false);
-        }
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(1);
 
-        ImGui::Separator();
+        const bool en = i18n.isEnglishUi();
+        const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+        const float content_w = ImGui::GetContentRegionAvail().x;
 
-        // 要塞纪年、季节、帧率与接管状态徽章
-        const auto& cal = snapshot.calendar;
-        const std::string season_text = svToStr(
-            i18n.translateTerm(cal.season_key.empty() ? std::string_view("spring") : std::string_view(cal.season_key),
-                               config.glossary_mode));
-        ImGui::TextColored(palette.text_primary,
-                           "第 %d 年 · %s %d/%d",
-                           static_cast<int>(cal.year),
-                           season_text.c_str(),
-                           static_cast<int>(cal.month + 1),
-                           static_cast<int>(cal.day));
-        ImGui::TextColored(palette.text_secondary,
-                           "模拟帧率: %d / %d FPS · 渲染 %d GFPS",
-                           static_cast<int>(cal.fps),
-                           static_cast<int>(snapshot.target_sim_fps > 0 ? snapshot.target_sim_fps : 100),
-                           static_cast<int>(cal.gfps));
-
-        const ImVec2 pill_pos = ImGui::GetCursorScreenPos();
-        ImVec2 pill_sz{};
-        if (snapshot.saving_in_progress) {
-            drawStatusPill(ImGui::GetWindowDrawList(),
-                           pill_pos,
-                           "保存进行中…",
-                           palette.col_warning,
-                           palette,
-                           scale,
-                           &pill_sz);
-        } else if (snapshot.ui_takeover_active) {
-            drawStatusPill(ImGui::GetWindowDrawList(),
-                           pill_pos,
-                           "全屏现代接管已激活",
-                           palette.col_healthy,
-                           palette,
-                           scale,
-                           &pill_sz);
-        } else {
-            drawStatusPill(ImGui::GetWindowDrawList(),
-                           pill_pos,
-                           "原版透传兼容模式",
-                           palette.col_info,
-                           palette,
-                           scale,
-                           &pill_sz);
+        // 标题行：图标 + 展示标题 + 关闭按钮
+        {
+            const ImVec2 hp = ImGui::GetCursorScreenPos();
+            const float h_icon = 20.0f * scale;
+            icons.drawIcon(dl, IconId::SystemMenu,
+                           ImVec2(hp.x, hp.y + 2.0f * scale),
+                           ImVec2(hp.x + h_icon, hp.y + 2.0f * scale + h_icon),
+                           palette.col_accent_primary);
+            ImGui::Dummy(ImVec2(h_icon, h_icon + 2.0f * scale));
+            ImGui::SameLine(0.0f, 8.0f * scale);
+            if (fonts.titleFont() != nullptr) {
+                ImGui::PushFont(fonts.titleFont());
+            }
+            ImGui::TextColored(palette.text_primary, "%s", uiText(en, "系统菜单", "System Menu"));
+            if (fonts.titleFont() != nullptr) {
+                ImGui::PopFont();
+            }
+            ImGui::SameLine();
+            const float close_x = ImGui::GetWindowContentRegionMax().x - 24.0f * scale;
+            if (close_x > ImGui::GetCursorPosX()) {
+                ImGui::SetCursorPosX(close_x);
+            }
+            if (ImGui::SmallButton("×")) {
+                setSystemMenuOpen(false);
+            }
         }
-        ImGui::Dummy(pill_sz);
 
         ImGui::Spacing();
-        ImGui::Separator();
-        ImGui::Spacing();
 
-        const ImVec2 btn_sz(-1.0f, 34.0f * scale);
+        // MIUIX 状态卡片：纪年、季节、帧率与接管状态徽章
+        {
+            const ImVec2 card_p0 = ImGui::GetCursorScreenPos();
+            const float card_pad = 10.0f * scale;
+            const auto& cal = snapshot.calendar;
+            const std::string season_text = svToStr(
+                i18n.translateTerm(cal.season_key.empty() ? std::string_view("spring") : std::string_view(cal.season_key),
+                                   eff_mode));
+            const std::string_view skey = cal.season_key.empty()
+                ? std::string_view("spring")
+                : std::string_view(cal.season_key);
+
+            ImGui::SetCursorScreenPos(ImVec2(card_p0.x + card_pad, card_p0.y + card_pad));
+            ImGui::BeginGroup();
+            const ImVec2 sp = ImGui::GetCursorScreenPos();
+            const float s_icon = 16.0f * scale;
+            icons.drawIcon(dl, seasonIconId(skey), sp, ImVec2(sp.x + s_icon, sp.y + s_icon), seasonIconColor(skey, palette));
+            ImGui::Dummy(ImVec2(s_icon, s_icon));
+            ImGui::SameLine(0.0f, 6.0f * scale);
+            ImGui::TextColored(palette.text_primary,
+                               uiText(en, "第 %d 年 · %s %d/%d", "Year %d · %s %d/%d"),
+                               static_cast<int>(cal.year),
+                               season_text.c_str(),
+                               static_cast<int>(cal.month + 1),
+                               static_cast<int>(cal.day));
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PushFont(fonts.captionFont());
+            }
+            ImGui::TextColored(palette.text_secondary,
+                               uiText(en, "模拟帧率: %d / %d FPS · 渲染 %d GFPS", "Sim: %d / %d FPS · Render %d GFPS"),
+                               static_cast<int>(cal.fps),
+                               static_cast<int>(snapshot.target_sim_fps > 0 ? snapshot.target_sim_fps : 100),
+                               static_cast<int>(cal.gfps));
+            if (fonts.captionFont() != nullptr) {
+                ImGui::PopFont();
+            }
+
+            ImGui::Spacing();
+            const ImVec2 pill_pos = ImGui::GetCursorScreenPos();
+            ImVec2 pill_sz{};
+            if (snapshot.saving_in_progress) {
+                drawStatusPill(dl, pill_pos, uiText(en, "保存进行中…", "Saving..."), palette.col_warning, palette, scale, &pill_sz);
+            } else if (snapshot.ui_takeover_active) {
+                drawStatusPill(dl, pill_pos, uiText(en, "全屏现代接管已激活", "Modern UI Takeover Active"), palette.col_healthy, palette, scale, &pill_sz);
+            } else {
+                drawStatusPill(dl, pill_pos, uiText(en, "原版透传兼容模式", "Vanilla Passthrough Mode"), palette.col_info, palette, scale, &pill_sz);
+            }
+            ImGui::Dummy(pill_sz);
+            ImGui::EndGroup();
+
+            const float card_y1 = ImGui::GetItemRectMax().y + card_pad;
+            dl->AddRect(card_p0, ImVec2(card_p0.x + content_w, card_y1), palette.col_outline_subtle, palette.radius_card, 0, 1.0f);
+            ImGui::SetCursorScreenPos(ImVec2(card_p0.x, card_y1 + 10.0f * scale));
+            ImGui::Dummy(ImVec2(content_w, 0.0f));
+        }
+
+        const ImVec2 btn_sz(content_w, 36.0f * scale);
 
         // 1) 继续游戏 [Esc]
-        ImGui::PushStyleColor(ImGuiCol_Button,
-                              ImVec4(palette.healthy.x * 0.28f + palette.bg_panel.x * 0.72f,
-                                     palette.healthy.y * 0.28f + palette.bg_panel.y * 0.72f,
-                                     palette.healthy.z * 0.28f + palette.bg_panel.z * 0.72f,
-                                     1.0f));
-        ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-        if (ImGui::Button("继续游戏 [Esc]", btn_sz)) {
+        const char* resume_lbl = uiText(en, "继续游戏 [Esc]", "Resume Game [Esc]");
+        if (iconActionButton(resume_lbl, IconId::Play, resume_lbl, true, palette.col_healthy,
+                             icons, fonts, palette, scale, btn_sz)) {
             setSystemMenuOpen(false);
         }
-        ImGui::PopStyleColor(2);
 
         ImGui::Spacing();
 
         // 保存进行中提示与防重复点击禁用
         if (snapshot.saving_in_progress) {
-            ImGui::TextColored(palette.warning, "保存进行中…请等待当前存档写入完成");
+            ImGui::TextColored(palette.warning, "%s", uiText(en, "保存进行中…请等待当前存档写入完成", "Saving in progress... Please wait"));
         }
         ImGui::BeginDisabled(snapshot.saving_in_progress);
 
         // 2) 保存当前进度
-        if (ImGui::Button("保存当前进度", btn_sz)) {
+        const char* save_cont_lbl = uiText(en, "保存当前进度", "Save & Continue");
+        if (iconActionButton(save_cont_lbl, IconId::Orders, save_cont_lbl, false, 0,
+                             icons, fonts, palette, scale, btn_sz)) {
             emitTriggerSystemSave(SystemSaveAction::SaveAndContinue, out_commands);
         }
         ImGui::Spacing();
 
         // 3) 保存并返回标题
-        if (ImGui::Button("保存并返回标题", btn_sz)) {
+        const char* save_title_lbl = uiText(en, "保存并返回标题", "Save & Return to Title");
+        if (iconActionButton(save_title_lbl, IconId::Minimap, save_title_lbl, false, 0,
+                             icons, fonts, palette, scale, btn_sz)) {
             emitTriggerSystemSave(SystemSaveAction::SaveAndReturnToTitle, out_commands);
         }
         ImGui::Spacing();
 
         // 4) 保存并退出游戏
-        ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
-        if (ImGui::Button("保存并退出游戏", btn_sz)) {
+        const char* save_quit_lbl = uiText(en, "保存并退出游戏", "Save & Quit Game");
+        if (iconActionButton(save_quit_lbl, IconId::AlertCrisis, save_quit_lbl, true, palette.col_crisis,
+                             icons, fonts, palette, scale, btn_sz)) {
             emitTriggerSystemSave(SystemSaveAction::SaveAndQuitGame, out_commands);
         }
-        ImGui::PopStyleColor();
 
         ImGui::EndDisabled();
 
@@ -3577,18 +4517,24 @@ void M1Hud::renderSystemMenu(const ImVec2& display_size,
         ImGui::Spacing();
 
         // 5) 界面、缩放与热键设置
-        if (ImGui::Button("界面、缩放与热键设置", btn_sz)) {
+        const char* ui_settings_lbl = uiText(en, "界面、缩放与热键设置", "UI, Scale & Hotkey Settings");
+        if (iconActionButton(ui_settings_lbl, IconId::Settings, ui_settings_lbl, false, 0,
+                             icons, fonts, palette, scale, btn_sz)) {
             setSystemMenuOpen(false);
             setSettingsOpen(true);
         }
 
         const ImVec2 wp = ImGui::GetWindowPos();
         const ImVec2 ws = ImGui::GetWindowSize();
-        drawCarvedPanelDecor(ImGui::GetWindowDrawList(), wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale, true);
+        dl->ChannelsSetCurrent(0);
+        dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+        drawFloatingIsland(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale);
+        dl->PopClipRect();
+        dl->ChannelsMerge();
     }
     ImGui::End();
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(2);
 }
 
 } // namespace modern_ui

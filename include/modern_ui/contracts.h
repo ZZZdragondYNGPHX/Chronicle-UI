@@ -19,9 +19,12 @@ union SDL_Event;
 
 namespace modern_ui {
 
-enum class ThemeId : uint8_t {
-    CarvedStoneWarm = 0, // 默认：奇幻石刻暖色主题
-    DarkSlate = 1,       // 备选：现代深色石板主题
+enum class ThemeId : uint8_t { AgedParchment = 0 };
+
+enum class UiLanguage : uint8_t {
+    Auto = 0, // 检测到 DFCN 或系统中文环境时使用 zh_CN，否则 en_US
+    ZhCn = 1,
+    EnUs = 2,
 };
 
 enum class GlossaryMode : uint8_t {
@@ -338,16 +341,21 @@ inline bool validateHotkeyBindings(const HotkeyBindings& bindings, std::string& 
 }
 
 struct ModConfig {
-    ThemeId theme = ThemeId::CarvedStoneWarm;
+    ThemeId theme = ThemeId::AgedParchment;
     GlossaryMode glossary_mode = GlossaryMode::GlossaryLookup;
+    UiLanguage ui_language = UiLanguage::Auto;
     float ui_scale = 1.0f;
     bool hud_visible = true;
+    bool compact_icon_dock = false;
+    bool minimap_visible = true;
     std::string custom_font_path;
     std::string custom_glossary_path;
     HotkeyBindings hotkeys;
 };
 
 struct LocalizationStatus {
+    UiLanguage resolved_ui_language = UiLanguage::ZhCn;
+    size_t dfcn_templates = 0;
     bool dfcn_detected = false;
     std::string dfcn_runtime_dir;
     size_t builtin_entries = 0;
@@ -855,6 +863,17 @@ struct OverlaySnapshot {
     std::vector<SupplyLinkEdge> links;
 };
 
+struct MinimapSnapshot {
+    uint64_t generation = 0;
+    int32_t z = -30000;
+    int32_t map_size_x = 0;
+    int32_t map_size_y = 0;
+    int32_t width = 0;   // 下采样宽度 (<= 128)
+    int32_t height = 0;  // 下采样高度 (<= 128)
+    // width * height * 4 字节 RGBA8888 像素数据（行主序，原点左上）
+    std::vector<uint8_t> rgba;
+};
+
 struct FortressSnapshot {
     uint64_t sequence = 0;
     bool world_loaded = false;
@@ -863,8 +882,11 @@ struct FortressSnapshot {
     bool in_fortress_mode = false;
     TakeoverScope takeover_scope = TakeoverScope::None;
     bool ui_takeover_active = false;
+    bool native_popup_active = false;
     bool show_world_canvas = true;
     bool saving_in_progress = false;
+    std::string fortress_name;
+    std::string fortress_translated_name;
     std::string focus_string;
     SurvivalMetrics survival;
     StressSummary stress;
@@ -883,6 +905,7 @@ struct FortressSnapshot {
     std::shared_ptr<const WorkOrdersSnapshot> orders;
     std::shared_ptr<const MilitarySnapshot> military;
     std::shared_ptr<const OverlaySnapshot> overlay;
+    std::shared_ptr<const MinimapSnapshot> minimap;
     std::shared_ptr<const Phase7ConstructionSnapshot> construction;
     std::shared_ptr<const Phase8ZonesBurrowsSnapshot> zones_burrows;
     std::shared_ptr<const Phase8UnitInspectorSnapshot> unit_inspector;
@@ -1062,6 +1085,8 @@ public:
               const std::string& hack_root_path,
               const ModConfig& initial_config);
     void shutdown();
+    // 宿主已先行销毁 SDL_Renderer 时的安全清理入口：跳过对失效纹理的 SDL_DestroyTexture 调用
+    void shutdownDetached();
 
     // 在 dfhooks_sdl_event 阶段调用；返回 true 表示事件已被现代 UI 消费（含 F10 显隐切换、F9 词表/原文切换，避让 Shift+F1/F5/F6/F8）
     bool processSdlEvent(const SDL_Event& event);

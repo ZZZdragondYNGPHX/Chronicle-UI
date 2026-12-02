@@ -47,15 +47,17 @@ modern-ui hotkey toggle_labor Alt+L
 modern-ui hotkey toggle_overlay none
 modern-ui hotkey reset
 modern-ui theme slate
+modern-ui lang auto
 modern-ui glossary lookup
 modern-ui scale 1.25
 modern-ui disable
 modern-ui enable
 ```
 
+- `modern-ui lang <auto|zh_CN|en_US>`（或在设置抽屉切换“界面语言”）可实时切换中英双语界面；`auto` 会在检测到 DFCN 或中文系统环境时默认使用简体中文，否则使用纯英文界面与游戏原文。
 - `modern-ui legacy-passthrough <on|off>`（或在 M10 标题/选址/出发页点击“原版界面”）可在不卸载插件的前提下随时临时切回原版 DF 界面。
 - 热键接受 `F1`–`F12` 或带 `Ctrl`/`Alt` 的单个英文字母/数字，可组合 `Shift`；`none` 解绑，配置文件中用 `""` 解绑。拒绝重复绑定、无 `Ctrl`/`Alt` 的字母数字、`Escape`、`Super`/`Win`，以及含 `Shift+F1/F5/F6/F8` 的全部组合（保留给 DFCN 汉化）。配置保存于游戏目录 `dfhack-config/modern-ui.json`。
-- 自动检测并兼容 DFCN 创意工坊项目 `3811193379` 词库与字体资源，不修改 DFCN 任何文件；本 MOD 不附带 DFCN。
+- 与汉化资产严格解耦：自动只读挂载 DFCN 创意工坊项目 `3811193379` 词库、模板规则与字体资源，支持复合词/品质标记/工单短语动态解析，不修改也不附带任何 DFCN 文件。
 - Windows 使用 DFCN core ABI 4 时，全屏接管会临时暂停 DFCN 的原版译文覆盖层，避免菜单叠字；返回原版界面或关闭 Modern UI 后恢复此前启用的译文。现代界面的词库和字体仍正常使用。
 
 ## 安装与卸载

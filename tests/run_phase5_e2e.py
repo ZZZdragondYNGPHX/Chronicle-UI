@@ -475,7 +475,7 @@ print(require('json').encode(r))"""))
     require(settling['status']['citizens']==250 and settling['status']['hospital_zones']==2 and settling['status']['stockpiles']>=150,'Native settling damaged required fixture')
     # Warm every panel/theme/glossary path once before taking the RSS baseline.
     def cycle(index):
-        rpc(client,'modern-ui',['theme','slate' if index%2 else 'warm'])
+        rpc(client,'modern-ui',['theme','parchment' if index%2 else 'warm'])
         rpc(client,'modern-ui',['glossary','original' if index%2 else 'lookup'])
         e.label('settings','##ModernUiTopBar');require('##ModernUiSettingsDrawer' in e.windows(),'Stress settings absent')
         e.label('settings','##ModernUiTopBar')
@@ -489,7 +489,7 @@ print(require('json').encode(r))"""))
                 standard=[t for t in e.capture()['tables'] if t['window']==panel]
                 require(standard and all(t['columns']<84 for t in standard),'Standard matrix view did not restore')
             e.frames(6);e.key(key,0x40);require(panel not in e.windows(),'Stress panel failed to close: '+panel)
-    # Warm all atlas sizes and both themes before measuring the plateau.
+    # Warm all atlas sizes and both theme command aliases before measuring the plateau.
     for index,scale in enumerate((.85,1.0,1.25,1.5,2.0)):
         rpc(client,'modern-ui',['scale',str(scale)]);cycle(index)
     rpc(client,'modern-ui',['scale','1.0']);e.frames(20)

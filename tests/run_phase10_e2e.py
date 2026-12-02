@@ -651,7 +651,7 @@ print(require('json').encode({
     soak_samples = []
     soak_start = time.monotonic()
     for r in range(8):
-        rpc(client, 'modern-ui', ['theme', 'slate' if r % 2 else 'warm'])
+        rpc(client, 'modern-ui', ['theme', 'parchment' if r % 2 else 'warm'])
         key('1', 0x40); frames(4); key('1', 0x40); frames(3)
         key('2', 0x40); frames(4); key('2', 0x40); frames(3)
         key('3', 0x40); frames(4); key('3', 0x40); frames(3)

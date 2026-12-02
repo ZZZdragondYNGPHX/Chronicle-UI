@@ -10,6 +10,13 @@
 #include "df/viewscreen_savegamest.h"
 #include "df/tile_designation.h"
 #include "df/tiletype.h"
+#include "df/map_block.h"
+#include "df/world_data.h"
+#include "df/world_site.h"
+#include "df/historical_entity.h"
+#include "df/building_stockpilest.h"
+#include "df/building_workshopst.h"
+#include "df/building_furnacest.h"
 #include <cmath>
 #include "phase3_orders_military.h"
 #include "phase4_spatial_overlay.h"
@@ -69,17 +76,17 @@ bool isAssignableAdultCitizen(df::unit* u) {
            !Units::isBaby(u) && !Units::isChild(u) && u->profession != df::profession::DRUNK;
 }
 WorldCoord coord(df::coord p) { return {p.x,p.y,p.z}; }
-bool available(df::item* item) {
+bool available(df::item* item, bool include_job_items = false) {
     return item&&!item->flags.bits.garbage_collect&&!item->flags.bits.removed&&!item->flags.bits.forbid&&
-           !item->flags.bits.trader&&!item->flags.bits.in_job&&!item->flags.bits.owned&&!item->flags.bits.in_building&&
+           !item->flags.bits.trader&&(include_job_items||!item->flags.bits.in_job)&&!item->flags.bits.owned&&!item->flags.bits.in_building&&
            !item->flags.bits.rotten&&!item->flags.bits.on_fire&&!item->flags.bits.hostile;
 }
-template<class T> int32_t count(const std::vector<T*>& items) {
-    int32_t result=0; for(auto item:items) if(available(item)) result+=item->getStackSize(); return result;
+template<class T> int32_t count(const std::vector<T*>& items, bool include_job_items = false) {
+    int32_t result=0; for(auto item:items) if(available(item,include_job_items)) result+=item->getStackSize(); return result;
 }
 template<class T> int32_t countEdiblePlants(const std::vector<T*>& items) {
     int32_t result=0;
-    for(auto item:items) if(available(item)) {
+    for(auto item:items) if(available(item,true)) {
         DFHack::MaterialInfo mat(item);
         if(mat.material&&(mat.material->flags.is_set(df::material_flags::EDIBLE_RAW)||
                          mat.material->flags.is_set(df::material_flags::EDIBLE_COOKED))) result+=item->getStackSize();
@@ -89,6 +96,7 @@ template<class T> int32_t countEdiblePlants(const std::vector<T*>& items) {
 AlertSeverity severity(df::announcement_type type) {
     // Classification follows the official enum identifiers, never localized text.
     std::string key=ENUM_KEY_STR(announcement_type,type);
+    if(key=="CITIZEN_MISSING"||key=="PET_MISSING") return AlertSeverity::Crisis;
     for(const char* token:{"MEGABEAST","AMBUSH","SIEGE","BERSERK","INSANE","DEATH","DROWN","CAVE_COLLAPSE","UNDEAD_ATTACK"})
         if(key.find(token)!=std::string::npos) return AlertSeverity::Crisis;
     for(const char* token:{"CANCEL","STARV","THIRST","TANTRUM","INJUR","FIRE","WARNING","UNHAPPY"})
@@ -272,7 +280,8 @@ std::shared_ptr<const FortressSnapshot> SnapshotCollector::collect(const RenderV
     const bool top_fortress = strict_virtual_cast<df::viewscreen_dwarfmodest>(top_vs) != nullptr || top_save_screen;
     const bool graphics_enabled = init && init->display.flag.is_set(df::init_display_flags::USE_GRAPHICS);
     s.in_fortress_mode = s.map_loaded && world && plotinfo && gamemode && *gamemode == df::game_mode::DWARF && top_fortress;
-    s.takeover_scope = (s.in_fortress_mode && graphics_enabled && !legacy_passthrough) ? TakeoverScope::Fortress : TakeoverScope::None;
+    s.native_popup_active = s.in_fortress_mode && !world->status.popups.empty();
+    s.takeover_scope = (s.in_fortress_mode && graphics_enabled && !legacy_passthrough && !s.native_popup_active) ? TakeoverScope::Fortress : TakeoverScope::None;
     s.ui_takeover_active = s.takeover_scope != TakeoverScope::None;
     s.show_world_canvas = s.ui_takeover_active;
     s.lifecycle.reset();
@@ -316,6 +325,8 @@ std::shared_ptr<const FortressSnapshot> SnapshotCollector::collect(const RenderV
         selection = {};
         clearPhase3EquipmentReservations();
         previous_world_=nullptr; previous_site_=-1; aggregate_age_=15; survival_={}; stress_={}; alerts_.clear();
+        fortress_name_.clear(); fortress_translated_name_.clear();
+        minimap_.reset(); minimap_age_=15; minimap_generation_=0;
         dirty_=true; labor_.reset(); unit_text_cache_.clear();
         orders_.reset(); military_.reset(); orders_generation_=0; military_generation_=0;
         overlay_.reset(); overlay_generation_=0; construction_={}; phase7_dirty_=true; phase8_={}; phase8_dirty_=true; phase9_={}; phase9_dirty_=true;
@@ -335,14 +346,17 @@ std::shared_ptr<const FortressSnapshot> SnapshotCollector::collect(const RenderV
                 } else if(Units::isVisitor(unit)) ++survival_.visitors;
                 else if(Units::isAnimal(unit)&&Units::isTame(unit)&&Units::isFortControlled(unit)) ++survival_.pets_livestock;
             }
-            survival_.drinks=count(world->items.other.DRINK);
-            survival_.food=count(world->items.other.FOOD)+count(world->items.other.MEAT)+count(world->items.other.FISH)+
-                           count(world->items.other.CHEESE)+count(world->items.other.EGG)+
+            // Eating/drinking jobs reserve whole stacks; the remaining contents are still reserves.
+            survival_.drinks=count(world->items.other.DRINK,true);
+            survival_.food=count(world->items.other.FOOD,true)+count(world->items.other.MEAT,true)+count(world->items.other.FISH,true)+
+                           count(world->items.other.CHEESE,true)+count(world->items.other.EGG,true)+
                            countEdiblePlants(world->items.other.PLANT)+countEdiblePlants(world->items.other.PLANT_GROWTH);
             survival_.logs=count(world->items.other.WOOD);
             for(auto item:world->items.other.BAR) if(available(item)&&item->getMaterial()==df::builtin_mats::COAL) survival_.fuel_coal+=item->getStackSize();
             for(auto bed:world->buildings.other.BED) if(bed&&bed->users.unit.empty()&&!bed->isAssigned()&&bed->getBuildStage()==bed->getMaxBuildStage()) ++survival_.free_beds;
-            const auto& reports=world->status.reports;
+            // The native announcement stream excludes per-strike combat/training
+            // reports, which otherwise crowd deaths and other alerts out of the HUD.
+            const auto& reports=world->status.announcements;
             for(auto it=reports.rbegin();it!=reports.rend()&&alerts_.size()<12;++it) {
                 auto report=*it; if(!report||report->text.empty()) continue;
                 if(!alerts_.empty()&&alerts_.back().raw_text==DF2UTF(report->text)&&alerts_.back().report_type==report->type) { alerts_.back().repeat_count+=std::max(1,report->repeat_count+1); continue; }
@@ -350,6 +364,94 @@ std::shared_ptr<const FortressSnapshot> SnapshotCollector::collect(const RenderV
             }
         };
         const bool site_changed = previous_world_ != world || previous_site_ != site;
+        if(site_changed) {
+            fortress_name_.clear(); fortress_translated_name_.clear();
+            df::language_name* name = nullptr;
+            if(world->world_data) for(auto active_site : world->world_data->active_site) {
+                if(active_site && active_site->id == site && active_site->name.has_name) {
+                    name = &active_site->name;
+                    break;
+                }
+            }
+            if(!name) if(auto entity = df::historical_entity::find(plotinfo->group_id)) name = &entity->name;
+            if(name) {
+                fortress_name_ = DF2UTF(Translation::translateName(name, false));
+                fortress_translated_name_ = DF2UTF(Translation::translateName(name, true));
+            }
+            minimap_.reset(); minimap_age_=15;
+        }
+        s.fortress_name=fortress_name_;
+        s.fortress_translated_name=fortress_translated_name_;
+        minimap_age_=std::min(15u,minimap_age_+1);
+        if((demand.flags & kDemandMinimap) != 0 &&
+           (!minimap_ || minimap_->z != v.window_z || minimap_age_ >= 15 || dirty_)) {
+            auto minimap=std::make_shared<MinimapSnapshot>();
+            minimap->generation=++minimap_generation_;
+            minimap->z=v.window_z;
+            minimap->map_size_x=s.map_size_x; minimap->map_size_y=s.map_size_y;
+            const int32_t step=std::max(1,(std::max(s.map_size_x,s.map_size_y)+127)/128);
+            minimap->width=(s.map_size_x+step-1)/step;
+            minimap->height=(s.map_size_y+step-1)/step;
+            minimap->rgba.resize(static_cast<size_t>(minimap->width)*minimap->height*4);
+            auto paint = [&](int32_t x,int32_t y,uint32_t color) {
+                const size_t offset=(static_cast<size_t>(y)*minimap->width+x)*4;
+                minimap->rgba[offset]=static_cast<uint8_t>(color>>16);
+                minimap->rgba[offset+1]=static_cast<uint8_t>(color>>8);
+                minimap->rgba[offset+2]=static_cast<uint8_t>(color);
+                minimap->rgba[offset+3]=255;
+            };
+            for(int32_t y=0;y<minimap->height;++y) for(int32_t x=0;x<minimap->width;++x) {
+                const int32_t tx=x*step,ty=y*step;
+                uint32_t color=0x171B22;
+                // getTileBlock takes tile coordinates and performs the block shift internally.
+                if(auto block=Maps::getTileBlock(tx,ty,v.window_z)) {
+                    const auto des=block->designation[tx&15][ty&15];
+                    const auto tile=block->tiletype[tx&15][ty&15];
+                    const auto shape=ENUM_ATTR(tiletype,shape,tile);
+                    const auto material=ENUM_ATTR(tiletype,material,tile);
+                    if(des.bits.hidden) color=0x101318;
+                    else if(des.bits.flow_size>0) color=des.bits.liquid_type==df::tile_liquid::Magma?0xE85A2A:0x2D82D6;
+                    else if(shape==df::tiletype_shape::WALL || shape==df::tiletype_shape::FORTIFICATION)
+                        color=material==df::tiletype_material::CONSTRUCTION?0x7A8599:
+                            material==df::tiletype_material::TREE?0x3D6B47:0x57606F;
+                    else if(shape==df::tiletype_shape::STAIR_UP || shape==df::tiletype_shape::STAIR_DOWN ||
+                            shape==df::tiletype_shape::STAIR_UPDOWN || shape==df::tiletype_shape::RAMP) color=0xB08D57;
+                    else if(shape==df::tiletype_shape::EMPTY || shape==df::tiletype_shape::ENDLESS_PIT ||
+                            shape==df::tiletype_shape::RAMP_TOP) color=0x171B22;
+                    else if(material==df::tiletype_material::TREE || material==df::tiletype_material::PLANT ||
+                            material==df::tiletype_material::ROOT || material==df::tiletype_material::MUSHROOM ||
+                            shape==df::tiletype_shape::SHRUB || shape==df::tiletype_shape::SAPLING ||
+                            shape==df::tiletype_shape::BRANCH || shape==df::tiletype_shape::TRUNK_BRANCH ||
+                            shape==df::tiletype_shape::TWIG) color=0x3D6B47;
+                    else if(des.bits.outside && (material==df::tiletype_material::SOIL ||
+                            material==df::tiletype_material::GRASS_LIGHT || material==df::tiletype_material::GRASS_DARK ||
+                            material==df::tiletype_material::GRASS_DRY || material==df::tiletype_material::GRASS_DEAD)) color=0x2B3E33;
+                    else color=0x262C36;
+                }
+                paint(x,y,color);
+            }
+            auto paintBuilding = [&](df::building* building,uint32_t color,bool frame) {
+                if(!building || building->z!=v.window_z) return;
+                const int32_t x1=std::max(0,building->x1),y1=std::max(0,building->y1);
+                const int32_t x2=std::min(s.map_size_x-1,building->x2),y2=std::min(s.map_size_y-1,building->y2);
+                for(int32_t ty=y1;ty<=y2;++ty) for(int32_t tx=x1;tx<=x2;++tx) {
+                    if(frame && tx!=building->x1 && tx!=building->x2 && ty!=building->y1 && ty!=building->y2) continue;
+                    if(!Buildings::containsTile(building,df::coord2d(tx,ty))) continue;
+                    auto block=Maps::getTileBlock(tx,ty,v.window_z);
+                    if(!block || block->designation[tx&15][ty&15].bits.hidden) continue;
+                    // Never let an overlay disclose an unexplored representative tile.
+                    const int32_t px=tx/step,py=ty/step;
+                    auto sample_block=Maps::getTileBlock(px*step,py*step,v.window_z);
+                    if(!sample_block || sample_block->designation[(px*step)&15][(py*step)&15].bits.hidden) continue;
+                    paint(px,py,color);
+                }
+            };
+            for(auto building:world->buildings.other.STOCKPILE) paintBuilding(building,0xDBA63D,false);
+            for(auto building:world->buildings.other.WORKSHOP_ANY) paintBuilding(building,0x46A8C9,true);
+            for(auto building:world->buildings.other.FURNACE_ANY) paintBuilding(building,0x46A8C9,true);
+            minimap_=std::move(minimap); minimap_age_=0;
+        }
+        s.minimap=minimap_;
         if(site_changed || dirty_ || !labor_ || !orders_ || !military_ || !overlay_) {
             if(site_changed) {
                 unit_text_cache_.clear(); orders_.reset(); military_.reset(); orders_generation_=0; military_generation_=0;

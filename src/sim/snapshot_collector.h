@@ -25,7 +25,7 @@ public:
     std::shared_ptr<const FortressSnapshot> collect(const RenderViewportMetrics& render_vp, const FrontendDemandState& demand, bool legacy_passthrough,
                                                    bool local_save_pending, MapSelectionState& selection,
                                                    DFHack::color_ostream& out);
-    void markDirty() noexcept { aggregate_age_ = 15; dirty_ = true; phase7_dirty_ = true; phase8_dirty_ = true; phase9_dirty_ = true; clearPhase10Cache(phase10_); }
+    void markDirty() noexcept { aggregate_age_ = 15; minimap_age_ = 15; dirty_ = true; phase7_dirty_ = true; phase8_dirty_ = true; phase9_dirty_ = true; clearPhase10Cache(phase10_); }
 private:
     struct UnitTextCache {
         int32_t hist_figure_id = -1;
@@ -58,6 +58,11 @@ private:
     bool dirty_ = true;
     const void* previous_world_ = nullptr;
     int32_t previous_site_ = -1;
+    std::string fortress_name_;
+    std::string fortress_translated_name_;
+    unsigned minimap_age_ = 15;
+    uint64_t minimap_generation_ = 0;
+    std::shared_ptr<const MinimapSnapshot> minimap_;
     SurvivalMetrics survival_;
     StressSummary stress_;
     std::vector<AlertItem> alerts_;

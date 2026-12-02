@@ -690,7 +690,7 @@ def run_case(results, work, unit):
             initial = wait_for(game, 'Native plugin first 60 frames',
                               lambda: (s if (s := status(client))['rendered_frames'] >= 60 else None), timeout=60)
             for key, value in {'enabled': True, 'event_shim_connected': True,
-                               'theme': 'warm', 'glossary_mode': 'lookup', 'hud_visible': True}.items():
+                               'theme': 'parchment', 'glossary_mode': 'lookup', 'hud_visible': True}.items():
                 require(initial[key] == value, f'Initial {key}: {initial}')
             require(initial['snapshot_seq'] > 0 and initial['dfcn_detected'] is True
                     and initial['dfcn_entries'] >= 30000 and initial['builtin_entries'] >= 400, str(initial))
@@ -700,7 +700,7 @@ def run_case(results, work, unit):
             require('app-t3code' not in results['game_cgroup'], 'Game inherited the Codex cgroup')
             results['config_transitions'] = []
             for action, value, key, expected in (
-                    ('theme', 'slate', 'theme', 'slate'), ('theme', 'warm', 'theme', 'warm'),
+                    ('theme', 'parchment', 'theme', 'parchment'), ('theme', 'warm', 'theme', 'parchment'),
                     ('glossary', 'original', 'glossary_mode', 'original'), ('glossary', 'lookup', 'glossary_mode', 'lookup'),
                     ('scale', '1.25', 'ui_scale', 1.25), ('scale', '1.0', 'ui_scale', 1.0)):
                 baseline = status(client)['rendered_frames']
@@ -708,6 +708,10 @@ def run_case(results, work, unit):
                 advance(client, game, baseline, count=5)
                 results['config_transitions'].append({'command': f'modern-ui {action} {value}',
                                                       **consistent_config(client, runtime, {key: expected})})
+            for value in ('slate', 'invalid'):
+                rejected = client.command('modern-ui', ['theme', value])
+                require(rejected['return_code'] != 0, f'Unknown theme accepted: {value}: {rejected}')
+                consistent_config(client, runtime, {'theme': 'parchment'})
             # Build and load an input-only module after normal startup is proven.
             source, library = work / 'input.cpp', work / 'input.so'
             source.write_text(INPUT_MODULE)
@@ -764,7 +768,7 @@ def run_case(results, work, unit):
             resumed = advance(client, game, disabled['rendered_frames'], count=10)
             require(resumed['enabled'] is True and resumed['event_shim_connected'] is True, str(resumed))
             results['lifecycle'].append({'disabled_status':disabled,'base_game_frame_timestamps':graphics,
-                'reenabled':consistent_config(client,runtime,{'theme':'warm','glossary_mode':'lookup','ui_scale':1.0,'hud_visible':True})})
+                'reenabled':consistent_config(client,runtime,{'theme':'parchment','glossary_mode':'lookup','ui_scale':1.0,'hud_visible':True})})
             before=status(client)
             require(before['enabled'] is True,'Direct unload must start enabled')
             hooks_before=json.loads(lua(client,'print(phase1_input("hook_state",select(2,df.sizeof(df.global.enabler.renderer))))'))

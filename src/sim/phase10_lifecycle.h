@@ -185,9 +185,9 @@ inline uint16_t phase10SiteWarnFlags(uint16_t flags,bool warning_always,bool has
     if(flags&0x010) flags&=~uint16_t{0x020};
     return flags;
 }
-inline int32_t phase10TitleTopRowY(int32_t grid_y) noexcept {return grid_y<60?25:grid_y/2+3;}
 inline int32_t phase10TitleMainChoiceY(int32_t grid_y,size_t choice_count,size_t index) noexcept {
-    int32_t base=grid_y<=60?25:(grid_y-60)/2+32;
+    // DF 53.17 titlest::feed shares this origin with its world/save lists.
+    int32_t base=grid_y<60?24:(grid_y-60)/2+32;
     if(choice_count==7) --base; else if(choice_count>=8) base-=2;
     return base+static_cast<int32_t>(index)*3+1;
 }

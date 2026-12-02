@@ -29,6 +29,7 @@ inline bool phase9RefreshDue(bool present,uint64_t revision,uint64_t current,boo
     return !present || revision!=current || !was_open || sequence-last>=32;
 }
 inline std::string_view phase9LogCategory(std::string_view key) noexcept {
+    if(key=="CITIZEN_DEATH" || key=="PET_DEATH" || key=="CITIZEN_MISSING" || key=="PET_MISSING") return "DeathMissing";
     if(key.find("COMBAT")!=key.npos || key.find("BATTLE")!=key.npos || key.find("DODGE")!=key.npos || key.find("STRIKE")!=key.npos || key.find("WRESTL")!=key.npos) return "Combat";
     if(key.find("ARTIFACT")!=key.npos || key.find("MOOD")!=key.npos) return "MoodArtifact";
     if(key.find("CARAVAN")!=key.npos || key.find("TRADE")!=key.npos || key.find("DIPLOMA")!=key.npos || key.find("PETITION")!=key.npos || key.find("LIAISON")!=key.npos) return "TradeDiplomacy";

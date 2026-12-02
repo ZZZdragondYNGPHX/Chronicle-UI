@@ -27,6 +27,7 @@ inline constexpr uint32_t kDemandPhase9Diplomacy     = 1u << 9; // 打开外交�
 inline constexpr uint32_t kDemandPhase9Missions      = 1u << 10;// 打开世界地图军团远征页签时置位
 inline constexpr uint32_t kDemandPhase9Justice       = 1u << 11;// 打开司法审讯与地牢页签时置位
 inline constexpr uint32_t kDemandPhase9LogsArtifacts = 1u << 12;// 打开传世神器或战报事件日志页签时置位
+inline constexpr uint32_t kDemandMinimap             = 1u << 13;
 
 enum class DesignationTool : uint8_t {
     None = 0,

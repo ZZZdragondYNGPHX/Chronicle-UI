@@ -17,6 +17,8 @@ $Plugin = Join-Path $DFHackDir 'hack/plugins/modern-ui.plug.dll'
 $Shim = Join-Path $DFHackDir 'hack/dfhooks_modern_ui.dll'
 $Loader = Join-Path $GameDir 'dfhooks_modern_ui.ini'
 $Glossary = Join-Path $GameDir 'data/modern-ui/i18n/zh_CN_glossary.json'
+$AssetsDir = Join-Path $GameDir 'data/modern-ui/assets'
+$Assets = @('ui_atlas.png', 'ui_atlas.json', 'title_hero.png')
 $LegacyShim = Join-Path $GameDir 'dfhooks_modern_ui.dll'
 
 function Remove-EmptyDirectory([string]$Path) {
@@ -67,11 +69,26 @@ if ($Install) {
     if (Test-Path -LiteralPath $LegacyShim -PathType Leaf) { Remove-Item -LiteralPath $LegacyShim -Force }
     [System.IO.Directory]::CreateDirectory((Split-Path -Parent $Glossary)) | Out-Null
     Copy-Item -LiteralPath $SourceGlossary -Destination $Glossary -Force
+    foreach ($Asset in $Assets) {
+        $SourceAsset = Join-Path $Root "data/assets/$Asset"
+        if (-not (Test-Path -LiteralPath $SourceAsset -PathType Leaf)) {
+            $SourceAsset = Join-Path $PSScriptRoot "data/modern-ui/assets/$Asset"
+        }
+        if (Test-Path -LiteralPath $SourceAsset -PathType Leaf) {
+            [System.IO.Directory]::CreateDirectory($AssetsDir) | Out-Null
+            Copy-Item -LiteralPath $SourceAsset -Destination (Join-Path $AssetsDir $Asset) -Force
+        }
+    }
     Write-Output 'Installed. Restart the game to load the event shim.'
 } elseif ($Uninstall) {
     foreach ($File in @($Plugin, $Shim, $Loader, $Glossary, $LegacyShim)) {
         if (Test-Path -LiteralPath $File -PathType Leaf) { Remove-Item -LiteralPath $File -Force }
     }
+    foreach ($Asset in $Assets) {
+        $File = Join-Path $AssetsDir $Asset
+        if (Test-Path -LiteralPath $File -PathType Leaf) { Remove-Item -LiteralPath $File -Force }
+    }
+    Remove-EmptyDirectory $AssetsDir
     Remove-EmptyDirectory (Join-Path $GameDir 'data/modern-ui/i18n')
     Remove-EmptyDirectory (Join-Path $GameDir 'data/modern-ui')
     Write-Output 'Removed plugin and shim. User configuration retained. Restart the game.'

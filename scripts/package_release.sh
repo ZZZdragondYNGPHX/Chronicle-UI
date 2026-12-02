@@ -52,6 +52,10 @@ sources = {
     installer: root / 'scripts' / installer,
     'README.md': root / 'README.md',
 }
+for asset in ('ui_atlas.png', 'ui_atlas.json', 'title_hero.png'):
+    source = root / 'data/assets' / asset
+    if source.is_file():
+        sources['data/modern-ui/assets/' + asset] = source
 # Read everything before creating output, so a missing artifact leaves no archive.
 files = {name: path.read_bytes() for name, path in sources.items()}
 files['dfhooks_modern_ui.ini'] = ('hack/' + shim + '\n').encode('utf-8')

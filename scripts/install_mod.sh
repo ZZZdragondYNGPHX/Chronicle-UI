@@ -14,7 +14,7 @@ Usage: install_mod.sh [--status|--install|--uninstall] [--game-dir PATH] [--dfha
 
 --status       Report installed plugin, event shim and loader config (default).
 --install      Install built artifacts into the specified game and DFHack roots.
---uninstall    Remove plugin, shim, loader config and bundled glossary; retain user config.
+--uninstall    Remove plugin, shim, loader config, bundled glossary and assets; retain user config.
 --game-dir     Directory containing the game executable / dfhooks loader.
 --dfhack-dir   DFHack root containing hack/plugins (the game root for integrated installs).
 --build-dir    CMake artifact directory (default: workspace/build).
@@ -36,6 +36,8 @@ plugin="$dfhack_dir/hack/plugins/modern-ui.plug.so"
 shim="$dfhack_dir/hack/libdfhooks_modern_ui.so"
 loader="$game_dir/dfhooks_modern_ui.ini"
 glossary="$game_dir/data/modern-ui/i18n/zh_CN_glossary.json"
+assets_dir="$game_dir/data/modern-ui/assets"
+assets=(ui_atlas.png ui_atlas.json title_hero.png)
 case "$action" in
     --status)
         for file in "$plugin" "$shim" "$loader" "$glossary"; do
@@ -65,10 +67,16 @@ Path(loader).write_text(os.path.relpath(shim, game) + '\n')
 PYTHON
         rm -f -- "$game_dir/libdfhooks_modern_ui.so"
         install -D -m 644 -- "$source_glossary" "$glossary"
+        for asset in "${assets[@]}"; do
+            source_asset="$root/data/assets/$asset"
+            [[ -f "$source_asset" ]] || source_asset="$script_dir/data/modern-ui/assets/$asset"
+            if [[ -f "$source_asset" ]]; then install -D -m 644 -- "$source_asset" "$assets_dir/$asset"; fi
+        done
         printf 'Installed. Restart the game to load the event shim.\n' ;;
     --uninstall)
         rm -f -- "$plugin" "$shim" "$loader" "$glossary" "$game_dir/libdfhooks_modern_ui.so"
-        for directory in "$game_dir/data/modern-ui/i18n" "$game_dir/data/modern-ui"; do
+        for asset in "${assets[@]}"; do rm -f -- "$assets_dir/$asset"; done
+        for directory in "$assets_dir" "$game_dir/data/modern-ui/i18n" "$game_dir/data/modern-ui"; do
             if [[ -d "$directory" ]]; then rmdir -- "$directory" 2>/dev/null || true; fi
         done
         printf 'Removed plugin and shim. User configuration retained. Restart the game.\n' ;;

@@ -97,6 +97,9 @@ void collectTitle(Phase10TitleSnapshot& result,df::viewscreen_titlest* screen) {
         result.saves.push_back({static_cast<int32_t>(i),wi,DF2UTF(header->fort_name),DF2UTF(header->world_name),header->filename_noext,header->year,static_cast<int16_t>(header->gametype)});
         for(auto& timeline:result.timelines) if(timeline.world_index==wi) {++timeline.save_count;break;}
     }
+    std::stable_sort(result.saves.begin(),result.saves.end(),[&](const auto& a,const auto& b) {
+        return screen->savegame_header[a.flat_index]->timestamp > screen->savegame_header[b.flat_index]->timestamp;
+    });
     if(screen->mode==df::title_mode_type::CONTINUE_ACTIVE && !screen->savegame_header_game.empty())
         result.active_timeline_index=titleWorldIndex(screen,screen->savegame_header_game.front());
     for(size_t i=0;i<screen->region_choice.size();++i) if(auto* region=screen->region_choice[i]) {
@@ -441,9 +444,9 @@ bool simulateTitleGridClick(df::viewscreen* screen,int mx,int my) {
 }
 bool clickMainChoice(df::viewscreen_titlest* screen,df::main_choice_type choice) {
     const auto it=std::find(screen->menu_line_id.begin(),screen->menu_line_id.end(),choice);
-    if(it==screen->menu_line_id.end() || !gps) return false;
+    if(it==screen->menu_line_id.end() || !gps || !init) return false;
     screen->mode=df::title_mode_type::MAIN_MENU;
-    return simulateTitleGridClick(screen,gps->dimx/2,phase10TitleMainChoiceY(gps->dimy,screen->menu_line_id.size(),it-screen->menu_line_id.begin()));
+    return simulateTitleGridClick(screen,init->display.grid_x/2,phase10TitleMainChoiceY(init->display.grid_y,screen->menu_line_id.size(),it-screen->menu_line_id.begin()));
 }
 void leaveScreen(df::viewscreen* screen) {std::set<df::interface_key> keys{df::interface_key::LEAVESCREEN};screen->feed(&keys);}
 std::string dfName(const std::string& text) {auto result=UTF2DF(text);if(result.size()>63) result.resize(63);return result;}
@@ -647,7 +650,9 @@ bool executePhase10Command(const UiCommand& command,DFHack::color_ostream& out) 
         if(kind!=LifecycleScreenKind::Title) return reject();
         auto* title=static_cast<df::viewscreen_titlest*>(top);
         if(command.type==CommandType::LifecycleTitleQuit) {title->breakdown_level=df::interface_breakdown_types::QUIT;return true;}
-        if(!gps || !enabler) return reject();
+        if(!gps || !enabler || !init) return reject();
+        const int title_x=init->display.grid_x/2;
+        const int title_row=phase10TitleMainChoiceY(init->display.grid_y,title->menu_line_id.size(),0);
         if(command.type==CommandType::LifecycleTitleLoadSave) {
             if(!indexValid(p.world_index,title->savegame_header_world.size()) || !title->savegame_header_world[p.world_index] || p.save_folder.empty()) return reject();
             bool found=false;
@@ -656,10 +661,10 @@ bool executePhase10Command(const UiCommand& command,DFHack::color_ostream& out) 
             if(title->mode!=df::title_mode_type::CONTINUE_ACTIVE_WORLD && !clickMainChoice(title,df::main_choice_type::Continue)) return reject();
             if(Gui::getCurViewscreen(true)!=title || title->mode!=df::title_mode_type::CONTINUE_ACTIVE_WORLD) return reject();
             title->scroll_position_world_choice=p.world_index;
-            if(!simulateTitleGridClick(title,gps->dimx/2,phase10TitleTopRowY(gps->dimy)) || Gui::getCurViewscreen(true)!=title || title->mode!=df::title_mode_type::CONTINUE_ACTIVE) return reject();
+            if(!simulateTitleGridClick(title,title_x,title_row) || Gui::getCurViewscreen(true)!=title || title->mode!=df::title_mode_type::CONTINUE_ACTIVE) return reject();
             for(size_t i=0;i<title->savegame_header_game.size();++i) if(auto* header=title->savegame_header_game[i];header && header->filename_noext==p.save_folder && titleWorldIndex(title,header)==p.world_index) {
                 title->scroll_position_game_choice=static_cast<int32_t>(i);
-                return simulateTitleGridClick(title,gps->dimx/2,phase10TitleTopRowY(gps->dimy));
+                return simulateTitleGridClick(title,title_x,title_row);
             }
             return reject();
         }
@@ -668,7 +673,7 @@ bool executePhase10Command(const UiCommand& command,DFHack::color_ostream& out) 
             if(title->mode!=df::title_mode_type::CONTINUE_INACTIVE && !clickMainChoice(title,df::main_choice_type::Start)) return reject();
             if(Gui::getCurViewscreen(true)!=title || title->mode!=df::title_mode_type::CONTINUE_INACTIVE) return reject();
             title->scroll_position_region_choice=p.region_index;
-            return simulateTitleGridClick(title,gps->dimx/2,phase10TitleTopRowY(gps->dimy));
+            return simulateTitleGridClick(title,title_x,title_row);
         }
         const auto choice=static_cast<df::main_choice_type>(p.title_choice_id);
         if(choice!=df::main_choice_type::NewWorld && choice!=df::main_choice_type::TestingArena && choice!=df::main_choice_type::Mods && choice!=df::main_choice_type::Settings && choice!=df::main_choice_type::AboutDF) return reject();

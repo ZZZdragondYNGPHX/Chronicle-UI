@@ -1,0 +1,231 @@
+{
+  "width": 512,
+  "height": 512,
+  "cell_size": 64,
+  "icons": {
+    "dig": {
+      "col": 0,
+      "row": 0
+    },
+    "build": {
+      "col": 1,
+      "row": 0
+    },
+    "mechanism": {
+      "col": 2,
+      "row": 0
+    },
+    "stockpile": {
+      "col": 3,
+      "row": 0
+    },
+    "zone": {
+      "col": 4,
+      "row": 0
+    },
+    "burrow": {
+      "col": 5,
+      "row": 0
+    },
+    "labor": {
+      "col": 6,
+      "row": 0
+    },
+    "orders": {
+      "col": 7,
+      "row": 0
+    },
+    "military": {
+      "col": 0,
+      "row": 1
+    },
+    "layers": {
+      "col": 1,
+      "row": 1
+    },
+    "stocks": {
+      "col": 2,
+      "row": 1
+    },
+    "nobles": {
+      "col": 3,
+      "row": 1
+    },
+    "trade": {
+      "col": 4,
+      "row": 1
+    },
+    "diplomacy": {
+      "col": 5,
+      "row": 1
+    },
+    "missions": {
+      "col": 6,
+      "row": 1
+    },
+    "justice": {
+      "col": 7,
+      "row": 1
+    },
+    "artifacts": {
+      "col": 0,
+      "row": 2
+    },
+    "logs": {
+      "col": 1,
+      "row": 2
+    },
+    "system_menu": {
+      "col": 2,
+      "row": 2
+    },
+    "settings": {
+      "col": 3,
+      "row": 2
+    },
+    "glossary": {
+      "col": 4,
+      "row": 2
+    },
+    "play": {
+      "col": 5,
+      "row": 2
+    },
+    "pause": {
+      "col": 6,
+      "row": 2
+    },
+    "speed_fast": {
+      "col": 7,
+      "row": 2
+    },
+    "z_up": {
+      "col": 0,
+      "row": 3
+    },
+    "z_down": {
+      "col": 1,
+      "row": 3
+    },
+    "zoom_in": {
+      "col": 2,
+      "row": 3
+    },
+    "zoom_out": {
+      "col": 3,
+      "row": 3
+    },
+    "population": {
+      "col": 4,
+      "row": 3
+    },
+    "drink": {
+      "col": 5,
+      "row": 3
+    },
+    "food": {
+      "col": 6,
+      "row": 3
+    },
+    "wood": {
+      "col": 7,
+      "row": 3
+    },
+    "fuel": {
+      "col": 0,
+      "row": 4
+    },
+    "bed": {
+      "col": 1,
+      "row": 4
+    },
+    "wounded": {
+      "col": 2,
+      "row": 4
+    },
+    "mood_happy": {
+      "col": 3,
+      "row": 4
+    },
+    "mood_neutral": {
+      "col": 4,
+      "row": 4
+    },
+    "mood_stressed": {
+      "col": 5,
+      "row": 4
+    },
+    "mood_crisis": {
+      "col": 6,
+      "row": 4
+    },
+    "season_spring": {
+      "col": 7,
+      "row": 4
+    },
+    "season_summer": {
+      "col": 0,
+      "row": 5
+    },
+    "season_autumn": {
+      "col": 1,
+      "row": 5
+    },
+    "season_winter": {
+      "col": 2,
+      "row": 5
+    },
+    "alert_crisis": {
+      "col": 3,
+      "row": 5
+    },
+    "alert_warning": {
+      "col": 4,
+      "row": 5
+    },
+    "alert_info": {
+      "col": 5,
+      "row": 5
+    },
+    "minimap": {
+      "col": 6,
+      "row": 5
+    },
+    "clear": {
+      "col": 7,
+      "row": 5
+    },
+    "cat_terrain": {
+      "col": 0,
+      "row": 6
+    },
+    "cat_workshop": {
+      "col": 1,
+      "row": 6
+    },
+    "cat_furnace": {
+      "col": 2,
+      "row": 6
+    },
+    "cat_furniture": {
+      "col": 3,
+      "row": 6
+    },
+    "cat_doors": {
+      "col": 4,
+      "row": 6
+    },
+    "cat_farm_road": {
+      "col": 5,
+      "row": 6
+    },
+    "cat_traps": {
+      "col": 6,
+      "row": 6
+    },
+    "cat_mechanical": {
+      "col": 7,
+      "row": 6
+    }
+  }
+}

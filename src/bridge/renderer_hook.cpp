@@ -46,6 +46,7 @@ struct State {
     // SDL-only persistent terrain. DF renderer objects cannot have added fields.
     SDL_Texture* world_canvas_tex_=nullptr;
     SDL_Renderer* canvas_renderer=nullptr;
+    const void* canvas_df_renderer=nullptr;
     int canvas_w=0,canvas_h=0,canvas_zoom=0,saved_lw=0,saved_lh=0;
     SDL_bool saved_integer_scale=SDL_FALSE;
     bool canvas_bound=false,suppress_ui_frame=false;
@@ -75,6 +76,7 @@ struct State {
     CommandQueue queue;
     // Created, accessed and destroyed exclusively on SDL main thread.
     std::unique_ptr<UiFrontend> frontend;
+    const void* df_renderer=nullptr;
     SDL_Renderer* renderer=nullptr;
     SDL_Window* window=nullptr;
     bool text_input_owned=false;
@@ -174,13 +176,16 @@ void restoreWindowTargetLocked() {
     if(state.saved_lw>0 && state.saved_lh>0) SDL_RenderSetLogicalSize(state.canvas_renderer,state.saved_lw,state.saved_lh);
     state.canvas_bound=false;
 }
-void destroyWorldCanvasLocked() {
-    restoreWindowTargetLocked();
+void destroyWorldCanvasLocked(bool renderer_alive = true) {
+    if(renderer_alive) restoreWindowTargetLocked();
     if(state.world_canvas_tex_) {
-        SDL_DestroyTexture(state.world_canvas_tex_); state.world_canvas_tex_=nullptr;
+        if(renderer_alive) SDL_DestroyTexture(state.world_canvas_tex_);
+        state.world_canvas_tex_=nullptr;
         state.request_full_display.store(true,std::memory_order_release);
     }
-    state.canvas_renderer=nullptr; state.canvas_w=0; state.canvas_h=0; state.canvas_zoom=0;
+    if(!renderer_alive) state.request_full_display.store(true,std::memory_order_release);
+    state.canvas_bound=false;
+    state.canvas_renderer=nullptr; state.canvas_df_renderer=nullptr; state.canvas_w=0; state.canvas_h=0; state.canvas_zoom=0;
     state.suppress_ui_frame=false; state.canvas_snapshot.reset();
     state.vanilla_tiles_suppressed.store(false,std::memory_order_relaxed);
 }
@@ -195,10 +200,16 @@ void fillTakeoverTelemetry(TelemetryMetrics& metrics) {
     metrics.suppressed_ui_frames=state.suppressed_ui_frames.load(std::memory_order_relaxed);
     metrics.world_canvas_frames=state.world_canvas_frames.load(std::memory_order_relaxed);
 }
-void cleanupFrontendLocked() {
-    destroyWorldCanvasLocked();
-    if(state.frontend) { state.frontend->shutdown(); state.frontend.reset(); }
-    stopTextInput(); state.renderer=nullptr; state.window=nullptr;
+void cleanupFrontendLocked(bool renderer_alive = true, SDL_Renderer* current_renderer = nullptr, const void* current_df_renderer = nullptr) {
+    const bool canvas_renderer_alive=state.canvas_renderer!=nullptr && state.canvas_renderer==current_renderer &&
+        (current_df_renderer==nullptr || state.canvas_df_renderer==current_df_renderer);
+    destroyWorldCanvasLocked(canvas_renderer_alive || renderer_alive);
+    if(state.frontend) {
+        if(renderer_alive) state.frontend->shutdown();
+        else state.frontend->shutdownDetached();
+        state.frontend.reset();
+    }
+    stopTextInput(); state.df_renderer=nullptr; state.renderer=nullptr; state.window=nullptr;
     state.frontend_live.store(false,std::memory_order_release);
     state.cleanup_requested.store(false,std::memory_order_release);
 }
@@ -254,23 +265,26 @@ bool inputCallback(const SDL_Event* event) {
     applyPendingSimSpeedOnPausedLoop();
     if(speed_ev!=0 && event->type==speed_ev) return true;
     std::lock_guard<std::mutex> lock(state.render_mutex);
+    if(event->type==SDL_RENDER_DEVICE_RESET || event->type==SDL_RENDER_TARGETS_RESET) destroyWorldCanvasLocked(true);
     if(state.cleanup_requested.load(std::memory_order_acquire)) cleanupFrontendLocked();
     if(!state.enabled.load(std::memory_order_acquire)||!state.frontend) return false;
     try { return state.frontend->processSdlEvent(*event); }
     catch(...) { state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release); return false; }
 }
 // Caller owns render_mutex; lock order is render_mutex -> control_mutex.
-void drawLocked(SDL_Window* window,SDL_Renderer* renderer) {
-    if(state.cleanup_requested.load(std::memory_order_acquire)) cleanupFrontendLocked();
+void drawLocked(const void* df_renderer,SDL_Window* window,SDL_Renderer* renderer) {
+    const bool renderer_replaced=(state.renderer!=nullptr && state.renderer!=renderer) ||
+        (state.df_renderer!=nullptr && state.df_renderer!=df_renderer);
+    if(state.cleanup_requested.load(std::memory_order_acquire)) cleanupFrontendLocked(!renderer_replaced,renderer,df_renderer);
     if(!state.enabled.load(std::memory_order_acquire)||!window||!renderer) return;
     RenderStateGuard restore(renderer);
     ModConfig config; uint64_t revision;
     { std::lock_guard<std::mutex> control(state.control_mutex); config=state.config; revision=state.config_revision; }
-    if(state.frontend&&(state.renderer!=renderer||state.window!=window)) cleanupFrontendLocked();
+    if(state.frontend&&(renderer_replaced||state.window!=window)) cleanupFrontendLocked(!renderer_replaced,renderer,df_renderer);
     if(!state.frontend) {
         auto frontend=std::make_unique<UiFrontend>();
         if(!frontend->init(window,renderer,state.game_root.string(),state.hack_root.string(),config)) { frontend->shutdown(); return; }
-        state.frontend=std::move(frontend); state.renderer=renderer; state.window=window; state.applied_revision=revision;
+        state.frontend=std::move(frontend); state.df_renderer=df_renderer; state.renderer=renderer; state.window=window; state.applied_revision=revision;
         state.frontend_live.store(true,std::memory_order_release);
     } else if(state.applied_revision!=revision) { state.frontend->applyConfig(config); state.applied_revision=revision; }
     auto snapshot=state.snapshot.load(std::memory_order_acquire);
@@ -298,22 +312,24 @@ struct RendererHook:df::renderer_2d {
         const auto chain=interpose_tidy_tile_cache.chain?interpose_tidy_tile_cache.chain:state.saved_tidy_tile_cache_chain;
         if(chain) (this->*chain)();
         std::lock_guard<std::mutex> lock(state.render_mutex);
-        if(!takeoverActiveLocked()) { destroyWorldCanvasLocked(); return; }
         auto* r=static_cast<SDL_Renderer*>(this->sdl_renderer);
-        if(!r) { destroyWorldCanvasLocked(); return; }
+        const bool canvas_host_replaced=(state.canvas_renderer!=nullptr && r!=nullptr && state.canvas_renderer!=r) ||
+            (state.canvas_df_renderer!=nullptr && state.canvas_df_renderer!=this);
+        if(!takeoverActiveLocked()) { destroyWorldCanvasLocked(!canvas_host_replaced); return; }
+        if(!r) { destroyWorldCanvasLocked(!canvas_host_replaced); return; }
         int lw=0,lh=0; SDL_RenderGetLogicalSize(r,&lw,&lh);
         const auto integer_scale=SDL_RenderGetIntegerScale(r);
         const int width=lw>0?lw:this->cur_w, height=lh>0?lh:this->cur_h;
-        if(width<=0 || height<=0) { destroyWorldCanvasLocked(); return; }
-        if(!state.world_canvas_tex_ || state.canvas_renderer!=r || state.canvas_w!=width || state.canvas_h!=height) {
-            destroyWorldCanvasLocked();
+        if(width<=0 || height<=0) { destroyWorldCanvasLocked(!canvas_host_replaced); return; }
+        if(!state.world_canvas_tex_ || canvas_host_replaced || state.canvas_w!=width || state.canvas_h!=height) {
+            destroyWorldCanvasLocked(!canvas_host_replaced);
             state.world_canvas_tex_=SDL_CreateTexture(r,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_TARGET,width,height);
             if(!state.world_canvas_tex_) {
                 SDL_LogError(SDL_LOG_CATEGORY_RENDER,"modern-ui: world canvas creation failed: %s",SDL_GetError());
                 state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
                 state.request_full_display.store(true,std::memory_order_release); return;
             }
-            state.canvas_renderer=r; state.canvas_w=width; state.canvas_h=height; state.canvas_zoom=this->viewport_zoom_factor;
+            state.canvas_renderer=r; state.canvas_df_renderer=this; state.canvas_w=width; state.canvas_h=height; state.canvas_zoom=this->viewport_zoom_factor;
             SDL_SetTextureBlendMode(state.world_canvas_tex_,SDL_BLENDMODE_NONE);
             if(SDL_SetRenderTarget(r,state.world_canvas_tex_)!=0) {
                 SDL_LogError(SDL_LOG_CATEGORY_RENDER,"modern-ui: world canvas target failed: %s",SDL_GetError());
@@ -433,7 +449,7 @@ struct RendererHook:df::renderer_2d {
             metrics.demand=state.viewport_metrics.demand;
             state.viewport_metrics=metrics;
         }
-        try { drawLocked(static_cast<SDL_Window*>(this->window),r); }
+        try { drawLocked(this,static_cast<SDL_Window*>(this->window),r); }
         catch(...) { state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release); }
         // DFHack can clear chains during process teardown; keep the last live one.
         const auto chain=interpose_render.chain?interpose_render.chain:state.saved_render_chain;

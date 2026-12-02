@@ -158,14 +158,19 @@ bool ConfigStore::load(ModConfig& config,std::string& error) const {
             using T=std::decay_t<decltype(dst)>;
             auto p=std::get_if<T>(&it->second); if(!p) throw std::runtime_error(std::string("Invalid type: ")+key); dst=*p;
         };
-        std::string theme=next.theme==ThemeId::DarkSlate?"slate":"warm", glossary=next.glossary_mode==GlossaryMode::Original?"original":"lookup";
+        std::string theme="parchment", glossary=next.glossary_mode==GlossaryMode::Original?"original":"lookup";
+        std::string language=next.ui_language==UiLanguage::ZhCn?"zh_CN":next.ui_language==UiLanguage::EnUs?"en_US":"auto";
+        get("ui_language",language);
+        if(language!="auto"&&language!="zh_CN"&&language!="en_US") throw std::runtime_error("Invalid ui_language");
+        next.ui_language=language=="zh_CN"?UiLanguage::ZhCn:language=="en_US"?UiLanguage::EnUs:UiLanguage::Auto;
         double scale=next.ui_scale;
         get("theme",theme); get("glossary_mode",glossary); get("ui_scale",scale); get("hud_visible",next.hud_visible);
+        get("compact_icon_dock",next.compact_icon_dock); get("minimap_visible",next.minimap_visible);
         get("custom_font_path",next.custom_font_path); get("custom_glossary_path",next.custom_glossary_path);
-        if(theme!="warm"&&theme!="slate") throw std::runtime_error("Invalid theme");
+        if(theme!="parchment"&&theme!="warm"&&theme!="slate") throw std::runtime_error("Invalid theme");
         if(glossary!="lookup"&&glossary!="original") throw std::runtime_error("Invalid glossary_mode");
         if(scale<0.8||scale>2.0) throw std::runtime_error("ui_scale must be 0.8..2.0");
-        next.theme=theme=="slate"?ThemeId::DarkSlate:ThemeId::CarvedStoneWarm;
+        next.theme=ThemeId::AgedParchment;
         next.glossary_mode=glossary=="original"?GlossaryMode::Original:GlossaryMode::GlossaryLookup;
         next.ui_scale=static_cast<float>(scale);
         if(auto it=fields.find("hotkeys");it!=fields.end()) {
@@ -190,12 +195,16 @@ bool ConfigStore::save(const ModConfig& config,std::string& error) const {
 #endif
     try {
         if(!std::isfinite(config.ui_scale)||config.ui_scale<0.8f||config.ui_scale>2.f) throw std::runtime_error("ui_scale must be 0.8..2.0");
+        if(config.ui_language!=UiLanguage::Auto&&config.ui_language!=UiLanguage::ZhCn&&config.ui_language!=UiLanguage::EnUs) throw std::runtime_error("Invalid ui_language");
         HotkeyBindings normalized=config.hotkeys; std::string hot_err;
         if(!normalizeAndValidateHotkeys(normalized,hot_err)) throw std::runtime_error(hot_err);
         std::ostringstream out; out.imbue(std::locale::classic());
-        out<<"{\n  \"theme\": "<<jsonQuote(config.theme==ThemeId::DarkSlate?"slate":"warm")
+        out<<"{\n  \"theme\": "<<jsonQuote("parchment")
            <<",\n  \"glossary_mode\": "<<jsonQuote(config.glossary_mode==GlossaryMode::Original?"original":"lookup")
+           <<",\n  \"ui_language\": "<<jsonQuote(config.ui_language==UiLanguage::ZhCn?"zh_CN":config.ui_language==UiLanguage::EnUs?"en_US":"auto")
            <<",\n  \"ui_scale\": "<<config.ui_scale<<",\n  \"hud_visible\": "<<(config.hud_visible?"true":"false")
+           <<",\n  \"compact_icon_dock\": "<<(config.compact_icon_dock?"true":"false")
+           <<",\n  \"minimap_visible\": "<<(config.minimap_visible?"true":"false")
            <<",\n  \"custom_font_path\": "<<jsonQuote(config.custom_font_path)<<",\n  \"custom_glossary_path\": "<<jsonQuote(config.custom_glossary_path)<<",\n  \"hotkeys\": {";
         bool first=true;
         for(auto action:kAllHotkeyActions) {

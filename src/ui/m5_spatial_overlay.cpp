@@ -1,6 +1,8 @@
 #include "m5_spatial_overlay.h"
 
 #include "bridge/viewport_projector.h"
+#include "modern_widgets.h"
+#include "ui_locale.h"
 
 #include <algorithm>
 #include <array>
@@ -31,6 +33,14 @@ constexpr ImGuiWindowFlags kCompactControlFlags =
     ImGuiWindowFlags_NoFocusOnAppearing |
     ImGuiWindowFlags_NoNav |
     ImGuiWindowFlags_AlwaysAutoResize;
+
+thread_local bool t_m5_en = false;
+
+struct ScopedM5En {
+    bool prev;
+    explicit ScopedM5En(bool en) noexcept : prev(t_m5_en) { t_m5_en = en; }
+    ~ScopedM5En() noexcept { t_m5_en = prev; }
+};
 
 std::string svToStr(std::string_view sv) {
     return std::string(sv.data(), sv.size());
@@ -357,15 +367,15 @@ struct HospitalSupplySpec {
     const HospitalSupplyItem* item;
 };
 
-std::array<HospitalSupplySpec, 7> collectHospitalSupplies(const HospitalSummary& h) noexcept {
+std::array<HospitalSupplySpec, 7> collectHospitalSupplies(const HospitalSummary& h, bool en) noexcept {
     return {{
-        {"夹板", "件", &h.splints},
-        {"缝合线", "轴", &h.thread},
-        {"布匹", "匹", &h.cloth},
-        {"拐杖", "件", &h.crutches},
-        {"石膏粉", "份", &h.powder},
-        {"水桶", "只", &h.buckets},
-        {"肥皂", "份", &h.soap},
+        {uiText(en, "夹板", "Splints"),   uiText(en, "件", ""), &h.splints},
+        {uiText(en, "缝合线", "Thread"),  uiText(en, "轴", ""), &h.thread},
+        {uiText(en, "布匹", "Cloth"),     uiText(en, "匹", ""), &h.cloth},
+        {uiText(en, "拐杖", "Crutches"),  uiText(en, "件", ""), &h.crutches},
+        {uiText(en, "石膏粉", "Plaster"), uiText(en, "份", ""), &h.powder},
+        {uiText(en, "水桶", "Buckets"),   uiText(en, "只", ""), &h.buckets},
+        {uiText(en, "肥皂", "Soap"),      uiText(en, "份", ""), &h.soap},
     }};
 }
 
@@ -381,7 +391,7 @@ ImVec4 zoneTintColor(const CivzoneOverlayItem& zone, const ThemePalette& palette
     }
     if (key == "MeetingHall" || key == "DiningHall" || key == "INN_TAVERN" ||
         key == "TEMPLE" || key == "Temple" || key == "GUILDHALL" || key == "LIBRARY" || key == "Library") {
-        return palette.border_gold;
+        return palette.accent_primary;
     }
     if (key == "Bedroom" || key == "Dormitory" || key == "Office" || key == "Tomb" || key == "TOMB") {
         return palette.info;
@@ -394,9 +404,10 @@ ImVec4 zoneTintColor(const CivzoneOverlayItem& zone, const ThemePalette& palette
 }
 
 ImVec4 supplyLinkColor(SupplyLinkKind kind, const ThemePalette& palette) noexcept {
+    (void)palette;
     switch (kind) {
         case SupplyLinkKind::PileToPile:
-            return palette.border_gold;
+            return ImVec4(0.92f, 0.74f, 0.36f, 0.96f);
         case SupplyLinkKind::PileToWorkshop:
             return ImVec4(0.95f, 0.64f, 0.22f, 0.96f);
         case SupplyLinkKind::WorkshopToPile:
@@ -408,19 +419,19 @@ ImVec4 supplyLinkColor(SupplyLinkKind kind, const ThemePalette& palette) noexcep
         case SupplyLinkKind::TrackStopDump:
             return ImVec4(1.00f, 0.86f, 0.24f, 0.98f);
     }
-    return palette.border_gold;
+    return ImVec4(0.92f, 0.74f, 0.36f, 0.96f);
 }
 
-const char* supplyLinkKindLabel(SupplyLinkKind kind) noexcept {
+const char* supplyLinkKindLabel(SupplyLinkKind kind, bool en) noexcept {
     switch (kind) {
-        case SupplyLinkKind::PileToPile:     return "储藏区 → 储藏区";
-        case SupplyLinkKind::PileToWorkshop: return "储藏区 → 车间";
-        case SupplyLinkKind::WorkshopToPile: return "车间 → 储藏区";
-        case SupplyLinkKind::HaulingGive:    return "货运站投送 (Give)";
-        case SupplyLinkKind::HaulingTake:    return "货运站取货 (Take)";
-        case SupplyLinkKind::TrackStopDump:  return "矿车轨道站倾倒";
+        case SupplyLinkKind::PileToPile:     return uiText(en, "储藏区 → 储藏区", "Stockpile → Stockpile");
+        case SupplyLinkKind::PileToWorkshop: return uiText(en, "储藏区 → 车间", "Stockpile → Workshop");
+        case SupplyLinkKind::WorkshopToPile: return uiText(en, "车间 → 储藏区", "Workshop → Stockpile");
+        case SupplyLinkKind::HaulingGive:    return uiText(en, "货运站投送 (Give)", "Hauling Give");
+        case SupplyLinkKind::HaulingTake:    return uiText(en, "货运站取货 (Take)", "Hauling Take");
+        case SupplyLinkKind::TrackStopDump:  return uiText(en, "矿车轨道站倾倒", "Track Stop Dump");
     }
-    return "物流连线";
+    return uiText(en, "物流连线", "Supply Link");
 }
 
 ImVec2 evalCubicBezier(const ImVec2& p0, const ImVec2& p1, const ImVec2& p2, const ImVec2& p3, float t) noexcept {
@@ -449,31 +460,34 @@ void drawStockpileBadge(ImDrawList* dl,
                         const ImVec4& accent,
                         int occ_pct,
                         const ThemePalette& palette,
-                        float scale) {
+                        float scale,
+                        bool en) {
     char line1[160];
-    const char* name = sp.display_name.empty() ? "储藏区" : sp.display_name.c_str();
-    std::snprintf(line1, sizeof(line1), "%s  %d%%%s", name, occ_pct, (occ_pct >= 95 ? " 满" : ""));
+    const char* name = sp.display_name.empty() ? uiText(en, "储藏区", "Stockpile") : sp.display_name.c_str();
+    std::snprintf(line1, sizeof(line1), "%s  %d%%%s", name, occ_pct, (occ_pct >= 95 ? uiText(en, " 满", " FULL") : ""));
 
     std::string line2;
     if (sp.max_barrels > 0 || sp.barrel_count > 0) {
         char buf[32];
-        std::snprintf(buf, sizeof(buf), "桶%d/%d", sp.barrel_count, sp.max_barrels);
+        std::snprintf(buf, sizeof(buf), uiText(en, "桶%d/%d", "Brl %d/%d"), sp.barrel_count, sp.max_barrels);
         line2 += buf;
     }
     if (sp.max_bins > 0 || sp.bin_count > 0) {
         if (!line2.empty()) line2 += " · ";
         char buf[32];
-        std::snprintf(buf, sizeof(buf), "箱%d/%d", sp.bin_count, sp.max_bins);
+        std::snprintf(buf, sizeof(buf), uiText(en, "箱%d/%d", "Bin %d/%d"), sp.bin_count, sp.max_bins);
         line2 += buf;
     }
     if (sp.max_wheelbarrows > 0 || sp.wheelbarrow_count > 0) {
         if (!line2.empty()) line2 += " · ";
         char buf[32];
-        std::snprintf(buf, sizeof(buf), "车%d/%d", sp.wheelbarrow_count, sp.max_wheelbarrows);
+        std::snprintf(buf, sizeof(buf), uiText(en, "车%d/%d", "Whl %d/%d"), sp.wheelbarrow_count, sp.max_wheelbarrows);
         line2 += buf;
     }
 
-    const char* warn_line = sp.isolated_links_only_warning ? "断链: 仅连线无输入源" : nullptr;
+    const char* warn_line = sp.isolated_links_only_warning
+        ? uiText(en, "断链: 仅连线无输入源", "Isolated: links-only, no source")
+        : nullptr;
 
     const ImVec2 sz1 = ImGui::CalcTextSize(line1);
     const ImVec2 sz2 = line2.empty() ? ImVec2(0.0f, 0.0f) : ImGui::CalcTextSize(line2.c_str());
@@ -495,10 +509,15 @@ void drawStockpileBadge(ImDrawList* dl,
         4.0f * scale);
     const ImVec2 p1(origin.x + w, origin.y + h);
 
-    const ImU32 bg = withAlpha(palette.bg_obsidian, 0.86f);
-    const ImU32 border = sp.isolated_links_only_warning ? palette.col_crisis : withAlpha(accent, 0.92f);
-    dl->AddRectFilled(origin, p1, bg, 4.0f * scale);
-    dl->AddRect(origin, p1, border, 4.0f * scale, 0, sp.isolated_links_only_warning ? 1.8f : 1.1f);
+    const ImU32 bg = withAlpha(palette.surface_container_low, 0.95f);
+    const ImU32 border = sp.isolated_links_only_warning ? palette.col_crisis : palette.col_outline_strong;
+    dl->AddRectFilled(origin, p1, bg, palette.radius_card);
+    dl->AddRectFilled(origin,
+                      ImVec2(origin.x + 2.5f * scale, p1.y),
+                      sp.isolated_links_only_warning ? palette.col_crisis : withAlpha(accent, 0.95f),
+                      palette.radius_card,
+                      ImDrawFlags_RoundCornersLeft);
+    dl->AddRect(origin, p1, border, palette.radius_card, 0, sp.isolated_links_only_warning ? 1.8f : 1.3f);
 
     float y = origin.y + pad_y;
     dl->AddText(ImVec2(origin.x + pad_x, y), palette.col_text_primary, line1);
@@ -520,9 +539,10 @@ void drawHospitalBubble(ImDrawList* dl,
                         const ImVec2& canvas_min,
                         const ImVec2& canvas_max,
                         const ThemePalette& palette,
-                        float scale) {
+                        float scale,
+                        bool en) {
     const HospitalSummary& h = zone.hospital;
-    const auto supplies = collectHospitalSupplies(h);
+    const auto supplies = collectHospitalSupplies(h, en);
 
     int32_t shortage_count = 0;
     for (const auto& spec : supplies) {
@@ -534,19 +554,26 @@ void drawHospitalBubble(ImDrawList* dl,
 
     const char* title_name = !h.display_name.empty()
         ? h.display_name.c_str()
-        : (!zone.display_name.empty() ? zone.display_name.c_str() : "医院");
+        : (!zone.display_name.empty() ? zone.display_name.c_str() : uiText(en, "医院", "Hospital"));
 
     char header_buf[160];
     if (shortage_count > 0) {
-        std::snprintf(header_buf, sizeof(header_buf), "医院: %s  [缺%d项物资]", title_name, shortage_count);
+        std::snprintf(header_buf, sizeof(header_buf),
+                      uiText(en, "医院: %s  [缺%d项物资]", "Hospital: %s  [%d short]"),
+                      title_name, shortage_count);
     } else if (furniture_short) {
-        std::snprintf(header_buf, sizeof(header_buf), "医院: %s  [缺基础家具]", title_name);
+        std::snprintf(header_buf, sizeof(header_buf),
+                      uiText(en, "医院: %s  [缺基础家具]", "Hospital: %s  [Low Furniture]"),
+                      title_name);
     } else {
-        std::snprintf(header_buf, sizeof(header_buf), "医院: %s  [完备]", title_name);
+        std::snprintf(header_buf, sizeof(header_buf),
+                      uiText(en, "医院: %s  [完备]", "Hospital: %s  [Ready]"),
+                      title_name);
     }
 
     char furn_buf[128];
-    std::snprintf(furn_buf, sizeof(furn_buf), "床 %d · 手术台 %d · 牵引床 %d · 医疗箱 %d",
+    std::snprintf(furn_buf, sizeof(furn_buf),
+                  uiText(en, "床 %d · 手术台 %d · 牵引床 %d · 医疗箱 %d", "Beds %d · Tables %d · Traction %d · Chests %d"),
                   h.beds, h.tables, h.traction_benches, h.containers);
 
     struct SupplyChipText {
@@ -607,12 +634,12 @@ void drawHospitalBubble(ImDrawList* dl,
     const ImU32 border_col = (shortage_count > 0)
         ? palette.col_crisis
         : (furniture_short ? palette.col_warning : palette.col_healthy);
-    dl->AddRectFilled(origin, p1, withAlpha(palette.bg_obsidian, 0.92f), 5.0f * scale);
-    dl->AddRect(origin, p1, border_col, 5.0f * scale, 0, 1.5f);
+    dl->AddRectFilled(origin, p1, withAlpha(palette.surface_container_low, 0.97f), palette.radius_card);
+    dl->AddRect(origin, p1, border_col, palette.radius_card, 0, 1.5f);
 
     float y = origin.y + pad_y;
     dl->AddText(ImVec2(origin.x + pad_x, y),
-                (shortage_count > 0) ? palette.col_crisis : palette.col_border_gold,
+                (shortage_count > 0) ? palette.col_crisis : palette.col_accent_primary,
                 header_buf);
     y += header_sz.y + gap_y;
 
@@ -621,7 +648,7 @@ void drawHospitalBubble(ImDrawList* dl,
                 furn_buf);
     y += furn_sz.y + gap_y;
 
-    dl->AddLine(ImVec2(origin.x + pad_x, y), ImVec2(p1.x - pad_x, y), palette.col_border_shadow, 1.0f);
+    dl->AddLine(ImVec2(origin.x + pad_x, y), ImVec2(p1.x - pad_x, y), palette.col_outline_subtle, 1.0f);
     y += gap_y;
 
     for (size_t i = 0; i < chips.size(); i += 2) {
@@ -652,7 +679,7 @@ void drawZoneSimpleLabel(ImDrawList* dl,
 
     std::string label = !zone.display_name.empty() ? zone.display_name : type_zh;
     if (label.empty()) {
-        label = "活动区";
+        label = uiText(i18n, "活动区", "Zone");
     }
     if (!zone.owner_name.empty()) {
         label += " · ";
@@ -673,8 +700,8 @@ void drawZoneSimpleLabel(ImDrawList* dl,
         4.0f * scale);
     const ImVec2 p1(origin.x + w, origin.y + h);
 
-    dl->AddRectFilled(origin, p1, withAlpha(palette.bg_obsidian, zone.active ? 0.80f : 0.62f), 3.0f * scale);
-    dl->AddRect(origin, p1, withAlpha(tint, zone.active ? 0.88f : 0.45f), 3.0f * scale, 0, 1.0f);
+    dl->AddRectFilled(origin, p1, withAlpha(palette.surface_container_low, zone.active ? 0.94f : 0.82f), palette.radius_card);
+    dl->AddRect(origin, p1, zone.active ? palette.col_outline_strong : withAlpha(tint, 0.65f), palette.radius_card, 0, 1.1f);
     dl->AddText(ImVec2(origin.x + pad_x, origin.y + pad_y),
                 zone.active ? palette.col_text_primary : palette.col_text_secondary,
                 label.c_str());
@@ -850,6 +877,8 @@ void M5SpatialOverlay::renderBackground(const ImVec2& display_size,
         ImDrawList* dl = ImGui::GetWindowDrawList();
         dl->PushClipRect(canvas_min, canvas_max, true);
 
+        const bool en = i18n.isEnglishUi();
+        const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
         const OverlaySnapshot& ov = *snapshot.overlay;
 
         // 1. 活动区与医院精确 spans 色块
@@ -880,9 +909,9 @@ void M5SpatialOverlay::renderBackground(const ImVec2& display_size,
                 const ImVec2 anchor = resolveVisibleAnchor(
                     snapshot.viewport, zone.center, zone.spans, label_min, label_max, first_vis);
                 if (zone.is_hospital) {
-                    drawHospitalBubble(dl, zone, anchor, label_min, label_max, palette, scale);
+                    drawHospitalBubble(dl, zone, anchor, label_min, label_max, palette, scale, en);
                 } else {
-                    drawZoneSimpleLabel(dl, zone, anchor, label_min, label_max, tint, i18n, config.glossary_mode, palette, scale);
+                    drawZoneSimpleLabel(dl, zone, anchor, label_min, label_max, tint, i18n, eff_mode, palette, scale);
                 }
             }
         }
@@ -925,7 +954,7 @@ void M5SpatialOverlay::renderBackground(const ImVec2& display_size,
                 }
                 const ImVec2 anchor = resolveVisibleAnchor(
                     snapshot.viewport, sp.center, sp.spans, label_min, label_max, first_vis);
-                drawStockpileBadge(dl, sp, anchor, label_min, label_max, accent, occ_pct, palette, scale);
+                drawStockpileBadge(dl, sp, anchor, label_min, label_max, accent, occ_pct, palette, scale, en);
             }
         }
 
@@ -948,12 +977,14 @@ void M5SpatialOverlay::renderFloatingToolbar(const ImVec2& display_size,
                                              const ThemePalette& palette,
                                              std::vector<OverlayHitRect>& out_interactive_rects,
                                              std::vector<UiCommand>& out_commands) {
+    const bool en = t_m5_en;
     const float safe_bottom = std::max(top_bar_h, display_size.y - std::max(0.0f, bottom_reserve));
     const float pos_y = std::min(top_bar_h + 6.0f * scale, std::max(top_bar_h, safe_bottom - 34.0f * scale));
 
     ImGui::SetNextWindowPos(ImVec2(10.0f * scale, pos_y), ImGuiCond_Always);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * scale, 5.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * scale, 6.0f * scale));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f * scale, 3.0f * scale));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, palette.surface_dim);
 
     if (ImGui::Begin("##ModernUiSpatialBar", nullptr, kCompactControlFlags)) {
         const ImVec2 wp = ImGui::GetWindowPos();
@@ -963,28 +994,20 @@ void M5SpatialOverlay::renderFloatingToolbar(const ImVec2& display_size,
         }
 
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(palette.border_gold, "空间图层");
+        ImGui::TextColored(palette.text_primary, "%s", uiText(en, "空间图层", "Spatial Overlay"));
         ImGui::SameLine(0.0f, 6.0f * scale);
 
         auto toggleCapsule = [&](const char* label, bool& flag) {
-            if (flag) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-            } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_obsidian);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.border_shadow);
-            }
-            if (ImGui::Button(label)) {
+            if (filterChip(label, label, flag, palette, scale)) {
                 flag = !flag;
             }
-            ImGui::PopStyleColor(2);
         };
 
-        toggleCapsule("储藏区", show_stockpiles_);
+        toggleCapsule(uiText(en, "储藏区", "Stockpiles"), show_stockpiles_);
         ImGui::SameLine(0.0f, 4.0f * scale);
-        toggleCapsule("区域/医院", show_zones_);
+        toggleCapsule(uiText(en, "区域/医院", "Zones / Hospital"), show_zones_);
         ImGui::SameLine(0.0f, 4.0f * scale);
-        toggleCapsule("物流连线", show_supply_links_);
+        toggleCapsule(uiText(en, "物流连线", "Supply Links"), show_supply_links_);
 
         if (snapshot.overlay != nullptr) {
             const auto& ov = *snapshot.overlay;
@@ -999,26 +1022,26 @@ void M5SpatialOverlay::renderFloatingToolbar(const ImVec2& display_size,
                 static_cast<int32_t>(isolated_list.size()));
             if (isolated_cnt > 0) {
                 ImGui::SameLine(0.0f, 6.0f * scale);
-                ImGui::PushStyleColor(ImGuiCol_Button,
-                                      ImVec4(palette.crisis.x * 0.42f + palette.bg_obsidian.x * 0.58f,
-                                             palette.crisis.y * 0.30f + palette.bg_obsidian.y * 0.70f,
-                                             palette.crisis.z * 0.30f + palette.bg_obsidian.z * 0.70f,
-                                             1.0f));
+                ImGui::PushStyleColor(ImGuiCol_Button, palette.crisis_container);
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                                      ImVec4(palette.crisis.x * 0.60f + palette.bg_obsidian.x * 0.40f,
-                                             palette.crisis.y * 0.38f + palette.bg_obsidian.y * 0.62f,
-                                             palette.crisis.z * 0.38f + palette.bg_obsidian.z * 0.62f,
+                                      ImVec4(palette.crisis.x * 0.28f + palette.crisis_container.x * 0.72f,
+                                             palette.crisis.y * 0.28f + palette.crisis_container.y * 0.72f,
+                                             palette.crisis.z * 0.28f + palette.crisis_container.z * 0.72f,
                                              1.0f));
                 ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
                 char iso_buf[48];
-                std::snprintf(iso_buf, sizeof(iso_buf), "断链储藏区 (%d)", isolated_cnt);
+                std::snprintf(iso_buf, sizeof(iso_buf),
+                              uiText(en, "断链储藏区 (%d)", "Isolated Piles (%d)"),
+                              isolated_cnt);
                 if (ImGui::Button(iso_buf) && !isolated_list.empty()) {
                     const StockpileOverlayItem* target = isolated_list[isolated_cycle_idx_ % isolated_list.size()];
                     isolated_cycle_idx_ = (isolated_cycle_idx_ + 1) % isolated_list.size();
                     emitFocusCoord(target->center, out_commands);
                 }
                 if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("点击依次定位开启「仅接受连线」但无任何上游输入源的储藏区");
+                    ImGui::SetTooltip("%s", uiText(en,
+                                                   "点击依次定位开启「仅接受连线」但无任何上游输入源的储藏区",
+                                                   "Cycle through stockpiles set to links-only with no incoming supply links"));
                 }
                 ImGui::PopStyleColor(3);
             }
@@ -1032,20 +1055,22 @@ void M5SpatialOverlay::renderFloatingToolbar(const ImVec2& display_size,
             if (ov.hospital_zone_count > 0 || !hospital_list.empty()) {
                 ImGui::SameLine(0.0f, 5.0f * scale);
                 ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-                if (ImGui::Button("定位医院") && !hospital_list.empty()) {
+                if (ImGui::Button(uiText(en, "定位医院", "Find Hospital")) && !hospital_list.empty()) {
                     const CivzoneOverlayItem* target = hospital_list[hospital_cycle_idx_ % hospital_list.size()];
                     hospital_cycle_idx_ = (hospital_cycle_idx_ + 1) % hospital_list.size();
                     emitFocusCoord(target->center, out_commands);
                 }
                 if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("点击定位要塞医院区域与物资完备度气泡");
+                    ImGui::SetTooltip("%s", uiText(en,
+                                                   "点击定位要塞医院区域与物资完备度气泡",
+                                                   "Focus hospital zones and supply readiness bubbles"));
                 }
                 ImGui::PopStyleColor();
             }
         }
 
         ImGui::SameLine(0.0f, 6.0f * scale);
-        if (ImGui::Button("关闭")) {
+        if (ImGui::Button(uiText(en, "关闭", "Close"))) {
             open_ = false;
         }
 
@@ -1057,6 +1082,7 @@ void M5SpatialOverlay::renderFloatingToolbar(const ImVec2& display_size,
                              false);
     }
     ImGui::End();
+    ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
 }
 
@@ -1156,16 +1182,16 @@ void M5SpatialOverlay::renderCrossZBadges(const ImVec2& canvas_min,
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(6.0f * scale, 2.5f * scale));
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 4.0f * scale);
     ImGui::PushStyleColor(ImGuiCol_Button,
-                          ImVec4(palette.bg_obsidian.x * 0.72f + palette.border_gold.x * 0.28f,
-                                 palette.bg_obsidian.y * 0.72f + palette.border_gold.y * 0.28f,
-                                 palette.bg_obsidian.z * 0.72f + palette.border_gold.z * 0.28f,
+                          ImVec4(palette.surface_dim.x * 0.72f + palette.accent_primary.x * 0.28f,
+                                 palette.surface_dim.y * 0.72f + palette.accent_primary.y * 0.28f,
+                                 palette.surface_dim.z * 0.72f + palette.accent_primary.z * 0.28f,
                                  0.94f));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                          ImVec4(palette.bg_active.x * 0.65f + palette.border_gold.x * 0.35f,
-                                 palette.bg_active.y * 0.65f + palette.border_gold.y * 0.35f,
-                                 palette.bg_active.z * 0.65f + palette.border_gold.z * 0.35f,
+                          ImVec4(palette.accent_container.x * 0.65f + palette.accent_primary.x * 0.35f,
+                                 palette.accent_container.y * 0.65f + palette.accent_primary.y * 0.35f,
+                                 palette.accent_container.z * 0.65f + palette.accent_primary.z * 0.35f,
                                  0.98f));
-    ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
+    ImGui::PushStyleColor(ImGuiCol_Border, palette.accent_primary);
 
     const float pad = 4.0f * scale;
     const float gap = 2.0f * scale;
@@ -1324,16 +1350,20 @@ void M5SpatialOverlay::renderCrossZBadges(const ImVec2& canvas_min,
                 emitFocusCoord(b.target_world, out_commands);
             }
             if (ImGui::IsItemHovered()) {
+                const bool en = t_m5_en;
                 ImGui::BeginTooltip();
-                ImGui::TextColored(palette.border_gold, "跨 Z 层物流跳转 (%s)", supplyLinkKindLabel(b.kind));
+                ImGui::TextColored(palette.accent_primary,
+                                   uiText(en, "跨 Z 层物流跳转 (%s)", "Cross-Z Supply Jump (%s)"),
+                                   supplyLinkKindLabel(b.kind, en));
                 if (!b.from_name.empty() || !b.to_name.empty()) {
                     ImGui::Text("%s → %s",
-                                b.from_name.empty() ? "起点" : b.from_name.c_str(),
-                                b.to_name.empty() ? "终点" : b.to_name.c_str());
+                                b.from_name.empty() ? uiText(en, "起点", "Source") : b.from_name.c_str(),
+                                b.to_name.empty() ? uiText(en, "终点", "Target") : b.to_name.c_str());
                 }
-                ImGui::TextColored(palette.info, "目标坐标: (%d, %d, Z:%d)",
+                ImGui::TextColored(palette.info,
+                                   uiText(en, "目标坐标: (%d, %d, Z:%d)", "Target: (%d, %d, Z:%d)"),
                                    b.target_world.x, b.target_world.y, b.target_world.z);
-                ImGui::TextDisabled("点击跳转到对端 Z 层");
+                ImGui::TextDisabled("%s", uiText(en, "点击跳转到对端 Z 层", "Click to jump to linked Z-level"));
                 ImGui::EndTooltip();
             }
             const ImVec2 bmin = ImGui::GetItemRectMin();
@@ -1413,38 +1443,54 @@ void M5SpatialOverlay::renderHoverCard(const ImVec2& display_size,
     std::vector<HoverLine> lines;
     lines.reserve(14);
 
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     if (hit_sp != nullptr) {
-        const std::string cat_zh = svToStr(
+        const std::string cat_tr = svToStr(
             i18n.translateTerm(hit_sp->primary_category_key.empty()
                                    ? std::string_view("mixed")
                                    : std::string_view(hit_sp->primary_category_key),
-                               config.glossary_mode));
+                               eff_mode));
         const int32_t denom = std::max<int32_t>(1, hit_sp->total_tiles);
         const int occ_pct = static_cast<int>(std::round(
             100.0f * std::clamp(static_cast<float>(hit_sp->occupied_tiles) / static_cast<float>(denom), 0.0f, 1.0f)));
 
-        char buf[192];
-        std::snprintf(buf, sizeof(buf), "储藏区: %s (#%d)",
-                      hit_sp->display_name.empty() ? "未命名储藏区" : hit_sp->display_name.c_str(),
+        char buf[256];
+        std::snprintf(buf, sizeof(buf), uiText(en, "储藏区: %s (#%d)", "Stockpile: %s (#%d)"),
+                      hit_sp->display_name.empty() ? uiText(en, "未命名储藏区", "Unnamed Stockpile") : hit_sp->display_name.c_str(),
                       hit_sp->stockpile_number);
-        lines.push_back({buf, palette.col_border_gold});
+        lines.push_back({buf, palette.col_accent_primary});
 
-        std::snprintf(buf, sizeof(buf), "主类别: %s  |  占用: %d/%d 格 (%d%%)",
-                      cat_zh.c_str(), hit_sp->occupied_tiles, hit_sp->total_tiles, occ_pct);
+        std::snprintf(buf, sizeof(buf),
+                      uiText(en, "主类别: %s  |  占用: %d/%d 格 (%d%%)", "Category: %s  |  Used: %d/%d tiles (%d%%)"),
+                      cat_tr.c_str(), hit_sp->occupied_tiles, hit_sp->total_tiles, occ_pct);
         lines.push_back({buf, palette.col_text_primary});
 
-        std::snprintf(buf, sizeof(buf), "容器配额: 木桶 %d/%d · 储物箱 %d/%d · 独轮车 %d/%d",
+        std::snprintf(buf, sizeof(buf),
+                      uiText(en,
+                             "容器配额: 木桶 %d/%d · 储物箱 %d/%d · 独轮车 %d/%d",
+                             "Containers: Barrels %d/%d · Bins %d/%d · Wheelbarrows %d/%d"),
                       hit_sp->barrel_count, hit_sp->max_barrels,
                       hit_sp->bin_count, hit_sp->max_bins,
                       hit_sp->wheelbarrow_count, hit_sp->max_wheelbarrows);
         lines.push_back({buf, palette.col_text_secondary});
 
         if (hit_sp->isolated_links_only_warning) {
-            lines.push_back({"输入模式: 仅接受连线 — 断链告警: 无上游输入源", palette.col_crisis});
+            lines.push_back({uiText(en,
+                                    "输入模式: 仅接受连线 — 断链告警: 无上游输入源",
+                                    "Input: Links Only — Warning: No incoming supply links"),
+                             palette.col_crisis});
         } else if (hit_sp->use_links_only) {
-            lines.push_back({"输入模式: 仅接受连线 (use_links_only)", palette.col_warning});
+            lines.push_back({uiText(en,
+                                    "输入模式: 仅接受连线 (use_links_only)",
+                                    "Input: Take from links only"),
+                             palette.col_warning});
         } else {
-            lines.push_back({"输入模式: 自由接收全要塞搬运", palette.col_healthy});
+            lines.push_back({uiText(en,
+                                    "输入模式: 自由接收全要塞搬运",
+                                    "Input: Take from anywhere"),
+                             palette.col_healthy});
         }
     }
 
@@ -1452,21 +1498,24 @@ void M5SpatialOverlay::renderHoverCard(const ImVec2& display_size,
         const std::string_view key = !hit_zone->location_type_key.empty()
             ? std::string_view(hit_zone->location_type_key)
             : std::string_view(hit_zone->zone_type_key);
-        const std::string type_zh = svToStr(i18n.translateTerm(key, config.glossary_mode));
+        const std::string type_tr = svToStr(i18n.translateTerm(key, eff_mode));
 
-        char buf[192];
-        std::snprintf(buf, sizeof(buf), "区域: %s (%s)%s",
-                      hit_zone->display_name.empty() ? type_zh.c_str() : hit_zone->display_name.c_str(),
-                      type_zh.c_str(),
-                      hit_zone->active ? "" : " [已停用]");
-        lines.push_back({buf, palette.col_border_gold});
+        char buf[256];
+        std::snprintf(buf, sizeof(buf), uiText(en, "区域: %s (%s)%s", "Zone: %s (%s)%s"),
+                      hit_zone->display_name.empty() ? type_tr.c_str() : hit_zone->display_name.c_str(),
+                      type_tr.c_str(),
+                      hit_zone->active ? "" : uiText(en, " [已停用]", " [Paused]"));
+        lines.push_back({buf, palette.col_accent_primary});
 
         if (!hit_zone->owner_name.empty()) {
-            std::snprintf(buf, sizeof(buf), "房间归属: %s", hit_zone->owner_name.c_str());
+            std::snprintf(buf, sizeof(buf), uiText(en, "房间归属: %s", "Owner: %s"), hit_zone->owner_name.c_str());
             lines.push_back({buf, palette.col_text_primary});
         }
         if (hit_zone->assigned_unit_count > 0 || hit_zone->room_furniture_count > 0) {
-            std::snprintf(buf, sizeof(buf), "指派单位: %d  |  已完工家具: %d  |  面积: %d 格",
+            std::snprintf(buf, sizeof(buf),
+                          uiText(en,
+                                 "指派单位: %d  |  已完工家具: %d  |  面积: %d 格",
+                                 "Assigned: %d  |  Furniture: %d  |  Area: %d tiles"),
                           hit_zone->assigned_unit_count,
                           hit_zone->room_furniture_count,
                           hit_zone->total_tiles);
@@ -1474,22 +1523,33 @@ void M5SpatialOverlay::renderHoverCard(const ImVec2& display_size,
         }
         if (hit_zone->is_hospital) {
             const auto& h = hit_zone->hospital;
-            std::snprintf(buf, sizeof(buf), "医疗设施: 床 %d · 手术台 %d · 牵引床 %d · 医疗箱 %d",
+            std::snprintf(buf, sizeof(buf),
+                          uiText(en,
+                                 "医疗设施: 床 %d · 手术台 %d · 牵引床 %d · 医疗箱 %d",
+                                 "Hospital Furniture: Beds %d · Tables %d · Traction %d · Chests %d"),
                           h.beds, h.tables, h.traction_benches, h.containers);
             lines.push_back({buf, palette.col_info});
 
-            const auto supplies = collectHospitalSupplies(h);
+            const auto supplies = collectHospitalSupplies(h, en);
             for (const auto& spec : supplies) {
                 const auto& s = *spec.item;
                 const bool met = isHospitalSupplyMet(s);
                 const std::string cur_s = formatScaledQty(s.current, s.unit_scale);
                 const std::string des_s = formatScaledQty(s.desired, s.unit_scale);
-                std::snprintf(buf, sizeof(buf), "  %s: %s / %s %s%s",
-                              spec.label,
-                              cur_s.c_str(),
-                              des_s.c_str(),
-                              spec.unit,
-                              met ? " [达标]" : " [缺口]");
+                if (spec.unit != nullptr && spec.unit[0] != '\0') {
+                    std::snprintf(buf, sizeof(buf), "  %s: %s / %s %s%s",
+                                  spec.label,
+                                  cur_s.c_str(),
+                                  des_s.c_str(),
+                                  spec.unit,
+                                  met ? uiText(en, " [达标]", " [OK]") : uiText(en, " [缺口]", " [Short]"));
+                } else {
+                    std::snprintf(buf, sizeof(buf), "  %s: %s / %s%s",
+                                  spec.label,
+                                  cur_s.c_str(),
+                                  des_s.c_str(),
+                                  met ? uiText(en, " [达标]", " [OK]") : uiText(en, " [缺口]", " [Short]"));
+                }
                 const ImU32 col = (s.desired <= 0 && s.current <= 0)
                     ? palette.col_text_secondary
                     : (met ? palette.col_healthy : (s.current <= 0 ? palette.col_crisis : palette.col_warning));
@@ -1527,7 +1587,7 @@ void M5SpatialOverlay::renderHoverCard(const ImVec2& display_size,
         dl->PushClipRect(canvas_min, canvas_max, true);
 
         const ImVec2 p1(origin.x + card_w, origin.y + card_h);
-        dl->AddRectFilled(origin, p1, withAlpha(palette.bg_obsidian, 0.94f), 5.0f * scale);
+        dl->AddRectFilled(origin, p1, withAlpha(palette.surface_container_low, 0.98f), palette.radius_island);
         drawCarvedPanelDecor(dl, origin, p1, palette, scale, false);
 
         float y = origin.y + pad_y;
@@ -1567,6 +1627,8 @@ void M5SpatialOverlay::renderControlsAndHover(const ImVec2& display_size,
     if (canvas_max.x <= canvas_min.x + 1.0f || canvas_max.y <= canvas_min.y + 1.0f) {
         return;
     }
+
+    const ScopedM5En en_guard(i18n.isEnglishUi());
 
     renderFloatingToolbar(display_size, top_bar_h, resolved_bottom, scale, snapshot, palette, out_interactive_rects, out_commands);
     if (!open_) {

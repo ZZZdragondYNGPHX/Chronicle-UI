@@ -2,6 +2,7 @@
 
 #include "font_manager.h"
 #include "i18n.h"
+#include "icon_atlas.h"
 #include "modern_ui/contracts.h"
 #include "theme.h"
 
@@ -29,6 +30,7 @@ public:
                 const I18nManager& i18n,
                 const FontManager& fonts,
                 const ThemePalette& palette,
+                const IconAtlas& icons,
                 std::vector<UiCommand>& out_commands,
                 bool* out_toggle_settings);
 
@@ -51,6 +53,7 @@ private:
                            const I18nManager& i18n,
                            const FontManager& fonts,
                            const ThemePalette& palette,
+                           const IconAtlas& icons,
                            std::vector<UiCommand>& out_commands,
                            bool* out_toggle_settings);
 

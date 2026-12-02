@@ -2,6 +2,7 @@
 
 #include "font_manager.h"
 #include "i18n.h"
+#include "icon_atlas.h"
 #include "modern_ui/contracts.h"
 #include "theme.h"
 
@@ -83,7 +84,8 @@ public:
                              float scale,
                              const FortressSnapshot& snapshot,
                              const WorldCoord& hovered_tile,
-                             const ThemePalette& palette) const;
+                             const ThemePalette& palette,
+                             bool english_ui = false) const;
 
     // 底部建造抽屉渲染（返回 true 表示绘制了可见窗口并输出其屏幕矩形）
     bool renderDrawer(const ImVec2& display_size,
@@ -96,6 +98,7 @@ public:
                       const I18nManager& i18n,
                       const FontManager& fonts,
                       const ThemePalette& palette,
+                      const IconAtlas& icons,
                       std::vector<UiCommand>& out_commands,
                       ImVec2* out_pos,
                       ImVec2* out_size);
@@ -148,21 +151,24 @@ private:
         MechanicalWeapon = 5,
     };
 
-    void renderDesignationTab(float scale, const ThemePalette& palette);
+    void renderDesignationTab(float scale, bool en, const ThemePalette& palette, const IconAtlas& icons);
     void renderBlueprintTab(float scale,
                             const FortressSnapshot& snapshot,
                             const WorldCoord& hovered_tile,
                             const ModConfig& config,
                             const I18nManager& i18n,
-                            const ThemePalette& palette);
+                            const ThemePalette& palette,
+                            const IconAtlas& icons);
     void renderMechanismsTab(float scale,
                              const FortressSnapshot& snapshot,
                              const WorldCoord& hovered_tile,
                              const ModConfig& config,
                              const I18nManager& i18n,
                              const ThemePalette& palette,
+                             const IconAtlas& icons,
                              std::vector<UiCommand>& out_commands);
     void renderHaulingSubTab(float scale,
+                             bool en,
                              const FortressSnapshot& snapshot,
                              const WorldCoord& hovered_tile,
                              const ThemePalette& palette,
@@ -173,7 +179,8 @@ private:
                                    const MaterialChoice& choice,
                                    std::vector<UiCommand>& out_commands);
 
-    std::string activeBlueprintDisplayName(const std::shared_ptr<const Phase7ConstructionSnapshot>& construction) const;
+    std::string activeBlueprintDisplayName(const std::shared_ptr<const Phase7ConstructionSnapshot>& construction,
+                                           bool en) const;
 
     bool drawer_open_ = false;
     M6Tab active_tab_ = M6Tab::Designation;

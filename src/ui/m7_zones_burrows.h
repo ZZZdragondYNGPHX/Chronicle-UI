@@ -71,7 +71,8 @@ public:
                              float scale,
                              const FortressSnapshot& snapshot,
                              const WorldCoord& hovered_tile,
-                             const ThemePalette& palette) const;
+                             const ThemePalette& palette,
+                             bool english_ui = false) const;
 
     // 底部储藏/区域/防区抽屉渲染（返回 true 表示绘制了可见窗口并输出其屏幕矩形）
     bool renderDrawer(const ImVec2& display_size,

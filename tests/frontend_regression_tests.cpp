@@ -1,5 +1,7 @@
 #include "modern_ui/contracts.h"
 #include "bridge/viewport_projector.h"
+#include "ui/font_manager.h"
+#include "ui/icon_atlas.h"
 #include "ui/m1_hud.h"
 #include <SDL.h>
 #include "imgui_impl_sdlrenderer2.h"
@@ -51,6 +53,10 @@ std::string testLatinFontPath() {
 #endif
 }
 std::string testCjkFontPath() {
+    if(const char* path=std::getenv("MODERN_UI_TEST_CJK_FONT")) {
+        require(std::filesystem::is_regular_file(path),"configured test CJK font exists");
+        return path;
+    }
 #if defined(_WIN32)
     static constexpr const char* kCandidates[] = {
         "C:/Windows/Fonts/msyh.ttc",
@@ -85,9 +91,11 @@ struct Fixture {
         snapshot.survival.citizens=7; snapshot.survival.food=60; snapshot.survival.drinks=60;
     }
     ~Fixture() { frontend.shutdown(); SDL_DestroyRenderer(renderer); SDL_DestroyWindow(window); }
-    void init(ModConfig config={}) {
+    void init(ModConfig config={}, bool preserve_ui_language=false,
+              const std::string& game_root="/nonexistent/phase1") {
+        if(!preserve_ui_language && config.ui_language==UiLanguage::Auto) config.ui_language=UiLanguage::ZhCn;
         if(config.custom_font_path.empty()) config.custom_font_path=testLatinFontPath();
-        require(frontend.init(window,renderer,"/nonexistent/phase1","/nonexistent/phase1/hack",config),"frontend init");
+        require(frontend.init(window,renderer,game_root,game_root+"/hack",config),"frontend init");
     }
     void frame(int count=1) {
         for(int i=0;i<count;++i) {
@@ -131,6 +139,9 @@ struct Fixture {
     bool has(CommandType type) { return std::any_of(commands.begin(),commands.end(),[=](auto& c){return c.type==type;}); }
 };
 void settingsAvoidance(Fixture& f);
+ImGuiWindow* phase3Window(const char* part);
+ImVec2 phase3Locate(Fixture& f,const char* window,const char* label,std::initializer_list<int> ids={});
+void phase3Click(Fixture& f,const char* window,const char* label,std::initializer_list<int> ids={});
 struct ShortFont {
     std::filesystem::path path;
     ShortFont() {
@@ -256,7 +267,16 @@ void hotkeyCycles() {
 void modifiedHotkeyOwnership() {
     // Exercise both real SDL scancodes and synthetic events that only fill sym.
     for(const bool explicit_scancode:{true,false}) for(const auto sym:{SDLK_F9,SDLK_F10}) {
-        Fixture f;f.init();f.frame(2);
+        Fixture f;
+        ImGuiMemFreeFunc free_fn;
+        ImGui::GetAllocatorFunctions(&phase3Allocator,&free_fn,&phase3AllocatorData);
+        ImGui::SetAllocatorFunctions(phase3Alloc,free_fn,phase3AllocatorData);
+        f.init();
+        ImGui::SetAllocatorFunctions(phase3Allocator,free_fn,phase3AllocatorData);
+        ImGui::SetCurrentContext(phase3Context);
+        f.frame(2);
+        const auto settings_pt=phase3Locate(f,"##ModernUiTopBar","设置[F10]");
+        const int sx=static_cast<int>(settings_pt.x),sy=static_cast<int>(settings_pt.y);
         const auto before=f.frontend.currentConfig();
         f.commands.clear();
         auto key=[&](SDL_Keycode code,bool down,Uint16 mod=KMOD_NONE,Uint8 repeat=0) {
@@ -270,9 +290,9 @@ void modifiedHotkeyOwnership() {
         require(!key(SDLK_LSHIFT,true,KMOD_LSHIFT),"Shift down passes through");
         require(!key(sym,true,KMOD_LSHIFT),"modified hotkey down passes through");
         require(!key(SDLK_LSHIFT,false),"Shift up passes through");
-        require(f.motion(460,15),"settings hover captured");
+        require(f.motion(sx,sy),"settings hover captured");
         f.frame();
-        require(f.button(460,15,true),"settings mouse down captured");
+        require(f.button(sx,sy,true),"settings mouse down captured");
         f.frame(2);
         require(f.frontend.wantCaptureKeyboard(),"held settings button activates keyboard capture");
         require(!key(sym,true,KMOD_NONE,1),"game-owned hotkey repeat passes through during keyboard capture");
@@ -280,15 +300,15 @@ void modifiedHotkeyOwnership() {
         const auto after=f.frontend.currentConfig();
         require(after.glossary_mode==before.glossary_mode&&after.hud_visible==before.hud_visible,
                 "modified hotkey never toggles after Shift is released");
-        require(f.button(460,15,false),"settings mouse up captured");
+        require(f.button(sx,sy,false),"settings mouse up captured");
         f.frame(2);
         require(!f.has(CommandType::SaveConfig),"modified hotkey must not enqueue a config save");
 
-        require(f.button(460,15,true),"settings second mouse down captured");
+        require(f.button(sx,sy,true),"settings second mouse down captured");
         f.frame(2);
         require(f.frontend.wantCaptureKeyboard(),"held settings button captures ordinary key down");
         require(key(SDLK_a,true),"ordinary key down captured by UI");
-        require(f.button(460,15,false),"settings second mouse up captured");
+        require(f.button(sx,sy,false),"settings second mouse up captured");
         f.frame(2);
         require(!f.frontend.wantCaptureKeyboard(),"releasing settings button releases keyboard focus");
         require(key(SDLK_a,true,KMOD_NONE,1),"UI-owned key repeat stays captured after focus leaves");
@@ -320,9 +340,15 @@ void phase2LaborMatrix() {
     auto& planters=detail("Planters",WorkDetailMode::Everybody,1);planters.no_modify=true;planters.allowed_labors[39]=true;
     auto& managed=detail("auto:Laborers",WorkDetailMode::Everybody,2);managed.is_autolabor_managed=true;managed.allowed_labors[1]=managed.allowed_labors[15]=true;
     auto& carpenter=detail("modern-ui:CARPENTER",WorkDetailMode::OnlySelected,3);carpenter.is_modern_ui_managed=true;carpenter.allowed_labors[11]=true;
-    f.snapshot.labor=labor;f.init();f.frame(3);
-    // Fixed logical canvas and font make these widget coordinates deterministic.
-    f.click(320,15);f.frame(3);
+    f.snapshot.labor=labor;
+    ImGuiMemFreeFunc free_fn;
+    ImGui::GetAllocatorFunctions(&phase3Allocator,&free_fn,&phase3AllocatorData);
+    ImGui::SetAllocatorFunctions(phase3Alloc,free_fn,phase3AllocatorData);
+    f.init();
+    ImGui::SetAllocatorFunctions(phase3Allocator,free_fn,phase3AllocatorData);
+    ImGui::SetCurrentContext(phase3Context);
+    f.frame(3);
+    phase3Click(f,"##ModernUiTopBar","职责");f.frame(3);
     require(f.motion(500,300)&&f.frontend.wantCaptureMouse(),"M2 captures its interior");
     require(!f.motion(500,740)&&!f.frontend.wantCaptureMouse(),"M2 leaves vanilla bottom toolbar usable");
     auto single=[&](CommandType type) -> const UiCommand& {
@@ -335,61 +361,77 @@ void phase2LaborMatrix() {
         require(f.commands.empty(),"brush batches changes until release");
         require(f.button(x,y+(count-1)*30,false),"brush release consumed");f.frame(2);
     };
-    f.commands.clear();f.click(445,172);
+    auto cellPt=[&](int unit_id,int col) {
+        const auto p=phase3Locate(f,"##LaborMatrixTbl_","##Cell",{unit_id,col});
+        return std::pair<int,int>{static_cast<int>(p.x),static_cast<int>(p.y)};
+    };
+    f.commands.clear();phase3Click(f,"##LaborMatrixTbl_","仅选",{10000});f.frame(2);
     require(single(CommandType::SetWorkDetailMode).work_detail_mode==WorkDetailMode::Nobody,
             "cannot_be_everybody cycles OnlySelected to Nobody");
-    f.commands.clear();f.click(445,172);
+    f.commands.clear();phase3Click(f,"##LaborMatrixTbl_","禁用",{10000});f.frame(2);
     require(single(CommandType::SetWorkDetailMode).work_detail_mode==WorkDetailMode::OnlySelected,
             "cannot_be_everybody cycles Nobody to OnlySelected");
-    brush(445,203,4);
+    const auto [m0x,m0y]=cellPt(1000,0);
+    brush(m0x,m0y,4);
     auto membership=single(CommandType::SetWorkDetailMembership);
     require(membership.work_detail_index==0&&membership.work_detail_raw_name=="Miners"&&membership.bool_arg&&
             membership.unit_ids==std::vector<int32_t>({1000,1001,1002,1003}),"four-row Miners brush is one exact batch");
-    f.frame(8);brush(445,203,1);
+    f.frame(8);brush(m0x,m0y,1);
     require(!single(CommandType::SetWorkDetailMembership).bool_arg,"membership optimistic state survives unchanged generation");
-    ++labor->labor_generation;f.frame(2);brush(445,203,1);
+    ++labor->labor_generation;f.frame(2);brush(m0x,m0y,1);
     require(single(CommandType::SetWorkDetailMembership).bool_arg,"fresh generation clears stale optimistic membership");
-    brush(625,203,4);require(f.commands.empty(),"auto managed group rejects manual brush");
-    f.click(160,97);f.frame(3); // 82项精细工种
-    f.click(175,125);f.frame(3); // Woodworking category
-    brush(435,215,4);
+    const auto [a0x,a0y]=cellPt(1000,2);
+    brush(a0x,a0y,4);require(f.commands.empty(),"auto managed group rejects manual brush");
+    phase3Click(f,"##ModernUiLaborMatrix","82项精细工种");f.frame(3);
+    phase3Click(f,"##ModernUiLaborMatrix","伐木木工");f.frame(3);
+    const auto [c0x,c0y]=cellPt(1000,0);
+    brush(c0x,c0y,4);
     const auto expert=single(CommandType::SetExpertLabor);
     require(expert.labor_id==11&&expert.unit_ids==std::vector<int32_t>({1000,1001,1002,1003})&&!expert.bool_arg,
             "four-row CARPENTER brush emits one exact disable batch");
     // A real wheel scroll must reach the far end of the virtualized 300-row table.
     f.motion(500,600);SDL_Event wheel{};wheel.type=SDL_MOUSEWHEEL;wheel.wheel.windowID=SDL_GetWindowID(f.window);
     wheel.wheel.y=-200;wheel.wheel.preciseY=-200;require(f.frontend.processSdlEvent(wheel),"matrix owns wheel");f.frame(4);
-    brush(435,660,1);
+    const int bottom_y=static_cast<int>(phase3Window("##LaborMatrixTbl_")->Rect().Max.y-24.0f);
+    brush(c0x,bottom_y,1);
     require(single(CommandType::SetExpertLabor).unit_ids.front()>=1280,"virtualization reaches final citizen rows");
     wheel.wheel.y=200;wheel.wheel.preciseY=200;f.frontend.processSdlEvent(wheel);f.frame(4);
     labor->citizens[0].medical_occupation_locks=0x2u;
     labor->citizens[0].active_labors[18]=labor->citizens[0].active_labors[19]=true;
     ++labor->labor_generation;f.frame(2);
-    f.click(310,125);f.frame(3); // 医疗照护
-    brush(495,215,1);require(f.commands.empty(),"SURGERY occupation lock blocks row zero");
-    brush(435,215,1);
+    phase3Click(f,"##ModernUiLaborMatrix","医疗照护");f.frame(3);
+    const auto [surg_x,surg_y]=cellPt(1000,1);
+    brush(surg_x,surg_y,1);require(f.commands.empty(),"SURGERY occupation lock blocks row zero");
+    const auto [diag_x,diag_y]=cellPt(1000,0);
+    brush(diag_x,diag_y,1);
     const auto diagnose=single(CommandType::SetExpertLabor);
     require(diagnose.labor_id==18&&!diagnose.bool_arg&&diagnose.unit_ids==std::vector<int32_t>({1000}),
             "SURGEON leaves DIAGNOSE editable on the same citizen");
-    f.click(110,125);f.frame(3); // 采掘石工
-    brush(435,215,1);require(f.commands.empty(),"auto managed MASON rejects expert click");
-    brush(435,215,3);require(f.commands.empty(),"auto managed MASON rejects expert brush");
-    f.click(175,125);f.frame(3); // Woodworking category
+    phase3Click(f,"##ModernUiLaborMatrix","采掘石工");f.frame(3);
+    const auto [mas_x,mas_y]=cellPt(1000,0);
+    brush(mas_x,mas_y,1);require(f.commands.empty(),"auto managed MASON rejects expert click");
+    brush(mas_x,mas_y,3);require(f.commands.empty(),"auto managed MASON rejects expert brush");
+    phase3Click(f,"##ModernUiLaborMatrix","伐木木工");f.frame(3);
     labor->automatic_professions_disabled=true;++labor->labor_generation;f.frame(3);
-    brush(435,265,4);require(f.commands.empty(),"legacy automatic professions disabled makes expert brush read only");
-    f.click(65,97);f.commands.clear();f.click(445,205);
-    require(f.commands.empty(),"read only mode blocks group mode buttons");brush(445,265,4);
+    const auto [ro_cx,ro_cy]=cellPt(1000,0);
+    brush(ro_cx,ro_cy,4);require(f.commands.empty(),"legacy automatic professions disabled makes expert brush read only");
+    phase3Click(f,"##ModernUiLaborMatrix","劳动组矩阵");f.frame(3);
+    f.commands.clear();phase3Click(f,"##LaborMatrixTbl_","仅选",{10000});f.frame(2);
+    require(f.commands.empty(),"read only mode blocks group mode buttons");
+    const auto [ro_mx,ro_my]=cellPt(1000,0);
+    brush(ro_mx,ro_my,4);
     require(f.commands.empty(),"read only mode blocks group modes and membership");
     labor->automatic_professions_disabled=false;++labor->labor_generation;f.frame(3);
-    f.commands.clear();f.motion(445,203);require(f.button(445,203,true),"unfinished Miners brush starts");f.frame();
+    const auto [u0x,u0y]=cellPt(1000,0);
+    f.commands.clear();f.motion(u0x,u0y);require(f.button(u0x,u0y,true),"unfinished Miners brush starts");f.frame();
     require(f.commands.empty(),"unfinished brush has not committed");
     f.snapshot.in_dwarfmode_default=false;f.frame(2);
     require(f.commands.empty(),"forced close cancels unfinished brush without committing");
-    f.button(445,203,false);f.frame(2);
-    f.commands.clear();require(!f.button(445,265,true),"native submenu owns matrix area");
-    require(!f.button(445,355,false),"native submenu owns brush release");f.frame(2);
+    f.button(u0x,u0y,false);f.frame(2);
+    f.commands.clear();require(!f.button(u0x,u0y+40,true),"native submenu owns matrix area");
+    require(!f.button(u0x,u0y+130,false),"native submenu owns brush release");f.frame(2);
     require(f.commands.empty(),"native submenu cannot issue labor commands");
-    f.snapshot.in_dwarfmode_default=true;f.frame(3);f.click(320,15);f.frame(3);
+    f.snapshot.in_dwarfmode_default=true;f.frame(3);phase3Click(f,"##ModernUiTopBar","职责");f.frame(3);
     auto escape=[&](bool down) {
         SDL_Event e{};e.type=down?SDL_KEYDOWN:SDL_KEYUP;e.key.windowID=SDL_GetWindowID(f.window);
         e.key.keysym.sym=SDLK_ESCAPE;e.key.keysym.scancode=SDL_SCANCODE_ESCAPE;
@@ -420,7 +462,7 @@ ImGuiWindow* phase3Window(const char* part) {
     throw std::runtime_error(std::string("missing active window: ")+part+"; display="+
         std::to_string(GImGui->IO.DisplaySize.x)+"x"+std::to_string(GImGui->IO.DisplaySize.y)+"; windows:"+detail);
 }
-ImVec2 phase3Locate(Fixture& f,const char* window,const char* label,std::initializer_list<int> ids={}) {
+ImVec2 phase3Locate(Fixture& f,const char* window,const char* label,std::initializer_list<int> ids) {
     auto w=phase3Window(window);ImGuiID seed=w->ChildId && (std::string(window).find("Table")!=std::string::npos || std::string(window).find("Grid")!=std::string::npos || std::string(window).find("Matrix")!=std::string::npos)?w->ChildId:w->ID;
     for(int id:ids) seed=ImHashData(&id,sizeof(id),seed);
     f.motion(0,0);
@@ -436,7 +478,7 @@ ImVec2 phase3Locate(Fixture& f,const char* window,const char* label,std::initial
     }
     return {(lo.x+hi.x)*0.5f,(lo.y+hi.y)*0.5f};
 }
-void phase3Click(Fixture& f,const char* window,const char* label,std::initializer_list<int> ids={}) {
+void phase3Click(Fixture& f,const char* window,const char* label,std::initializer_list<int> ids) {
     const auto p=phase3Locate(f,window,label,ids);
     const int px=static_cast<int>(p.x),py=static_cast<int>(p.y);
     f.motion(px,py);require(f.button(px,py,true),"Phase3 widget down consumed");f.frame();
@@ -663,6 +705,10 @@ void phase4SpatialOverlay() {
     {
         I18nManager i18n;
         i18n.loadAll(MODERN_UI_SOURCE_DIR, "", MODERN_UI_SOURCE_DIR "/data/i18n/zh_CN_glossary.json");
+        require(plainAnnouncementText("[C:7:0:1]A Dwarven Outpost[C:7:0:0][B]Strike the earth!") ==
+                "A Dwarven Outpost\n\nStrike the earth!", "announcement colors and paragraph breaks render as readable text");
+        require(plainAnnouncementText("[[B]] [literal] [C:broken] [unfinished") ==
+                "[B] [literal] [C:broken] [unfinished", "literal brackets and unknown tags are preserved");
         require(i18n.translateTerm("bars_blocks", GlossaryMode::GlossaryLookup) == "锭块砖石", "stockpile category translation");
         require(i18n.translateTerm("armor", GlossaryMode::GlossaryLookup) == "护甲", "stockpile armor category exact translation");
         require(i18n.translateTerm("ARMOR", GlossaryMode::GlossaryLookup) == "护甲穿戴", "skill ARMOR exact translation preserved");
@@ -1077,15 +1123,15 @@ void phase4SpatialOverlay() {
 
             auto ov_alert = std::make_shared<OverlaySnapshot>();
             ov_alert->overlay_generation = 4;
-            // (134, 203) -> logical (1104, 112)，位于右侧警报栈覆盖区域内
-            ov_alert->links.push_back({941, 541, {134, 203, 50}, {125, 210, 48}, "右上起点", "地下矿仓", SupplyLinkKind::TrackStopDump, -2});
+            // (101, 204) -> logical (48, 144)，位于左侧警报图标栏覆盖区域内
+            ov_alert->links.push_back({941, 541, {101, 204, 50}, {125, 210, 48}, "左上起点", "地下矿仓", SupplyLinkKind::TrackStopDump, -2});
             f.snapshot.overlay = ov_alert;
             f.frame(2);
 
-            const ImRect alert_hdr = phase3Window("##AlertHeader")->Rect();
+            const ImRect alert_stack = phase3Window("##ModernUiAlertStack")->Rect();
             const ImRect alert_scroll = phase3Window("##AlertScroll")->Rect();
             const ImRect badge_rect = phase3Window("##M5CrossZBadge_0")->Rect();
-            require(!rectsOverlapStrict(badge_rect, alert_hdr) && !rectsOverlapStrict(badge_rect, alert_scroll),
+            require(!rectsOverlapStrict(badge_rect, alert_stack) && !rectsOverlapStrict(badge_rect, alert_scroll),
                     "scenario B cross-Z badge must not overlap alert stack");
             checkBadgeGroup(
                 {"##M5CrossZBadge_0"},
@@ -1097,10 +1143,10 @@ void phase4SpatialOverlay() {
         SDL_DestroyTexture(target_texture);
     }
 
-    // 11. Astra High 复核反例专项回归：1280×800 / 1280×776 / 1280×775 @ 200% 缩放，
-    //     左下选中单位速查卡 + 右侧 5 条警报栈同时显示，双跨 Z 徽章必须精准落入悬浮工具栏与速查卡之间的合法空隙，
+    // 11. Astra High 复核反例专项回归：高缩放窄高屏 @ 200% 缩放（随顶栏双行浮岛高度 88*scale 同步平移 +40px），
+    //     左下选中单位速查卡 + 5 条警报同时显示，双跨 Z 徽章必须精准落入悬浮工具栏与速查卡之间的合法空隙，
     //     满足安全间距零重叠且均独立可点
-    for (const int height : {800, 776, 775}) {
+    for (const int height : {840, 816, 815}) {
         constexpr int width = 1280;
         Fixture f(width, height);
         auto target_texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 1, 1);
@@ -1180,10 +1226,10 @@ void phase4SpatialOverlay() {
         const ImRect top_bar_rect = phase3Window("##ModernUiTopBar")->Rect();
         const ImRect spatial_bar_rect = phase3Window("##ModernUiSpatialBar")->Rect();
         const ImRect selected_rect = phase3Window("##ModernUiSelectedCard")->Rect();
-        const ImRect alert_hdr_rect = phase3Window("##AlertHeader")->Rect();
+        const ImRect alert_stack_rect = phase3Window("##ModernUiAlertStack")->Rect();
         const ImRect alert_scroll_rect = phase3Window("##AlertScroll")->Rect();
         const std::array<ImRect, 5> hud_rects = {
-            top_bar_rect, spatial_bar_rect, selected_rect, alert_hdr_rect, alert_scroll_rect
+            top_bar_rect, spatial_bar_rect, selected_rect, alert_stack_rect, alert_scroll_rect
         };
 
         const std::array<const char*, 2> badge_names = {"##M5CrossZBadge_0", "##M5CrossZBadge_1"};
@@ -1628,8 +1674,9 @@ void phase5HotkeysAndMultiRes() {
                 }),
                 "SaveConfig payload carries toggle_hud=F11");
         {
+            const ImVec2 rebound_settings_pt = phase3Locate(f, "##ModernUiTopBar", "设置[F11]");
             const std::string txt = captureRenderedText(f);
-            require(txt.find("设置[F11]") != std::string::npos &&
+            require(rebound_settings_pt.x > 0.0f && rebound_settings_pt.y > 0.0f &&
                     txt.find("显示现代主界面 [F11]") != std::string::npos,
                     "dynamic HUD labels reflect F11 immediately");
         }
@@ -1768,9 +1815,7 @@ void phase5HotkeysAndMultiRes() {
             checkBounds("##ModernUiTopBar", false);
 
             // 打开并验证设置抽屉不越界且不侵入 62*scale 底部工具栏（高缩放窄屏下可纵向滚动）
-            const float eff_w = static_cast<float>(canvas_w) / scale;
-            const bool compact_single = (eff_w >= 920.0f && eff_w < 1260.0f);
-            const char* settings_btn = compact_single ? "设[F10]" : "设置[F10]";
+            const char* settings_btn = "设置[F10]";
             ImVec2 settings_pos = phase3Locate(f, "##ModernUiTopBar", settings_btn);
             if (has_logical) {
                 float lx = settings_pos.x, ly = settings_pos.y;
@@ -1823,6 +1868,7 @@ void phase5HotkeysAndMultiRes() {
             {3840, 2160},
         }};
 
+        config = f.frontend.currentConfig();
         for (float scale : {1.0f, 0.85f, 1.25f, 1.5f, 2.0f}) {
             config.ui_scale = scale;
             config.hud_visible = true;
@@ -1905,9 +1951,10 @@ void phase6TakeoverAndDock() {
                 "Phase 6 pinyin covers 露天空间 and 标题");
     }
 
-    // 2. 验证 bottomDockHeight 计算契约
-    require(std::fabs(M1Hud::bottomDockHeight(1.0f, true, true) - 42.0f) < 0.01f, "takeover dock height = 42*scale");
-    require(std::fabs(M1Hud::bottomDockHeight(1.5f, true, true) - 63.0f) < 0.01f, "takeover dock height scales by 1.5x");
+    // 2. 验证 bottomDockHeight 计算契约（全尺寸浮岛 68*scale / 紧凑纯图标 58*scale）
+    require(std::fabs(M1Hud::bottomDockHeight(1.0f, true, true, false) - 68.0f) < 0.01f, "takeover full dock height = 68*scale");
+    require(std::fabs(M1Hud::bottomDockHeight(1.5f, true, true, false) - 102.0f) < 0.01f, "takeover full dock height scales by 1.5x");
+    require(std::fabs(M1Hud::bottomDockHeight(1.0f, true, true, true) - 58.0f) < 0.01f, "takeover compact dock height = 58*scale");
     require(std::fabs(M1Hud::bottomDockHeight(1.0f, true, false) - 0.0f) < 0.01f, "takeover hidden HUD dock height = 0");
     require(std::fabs(M1Hud::bottomDockHeight(1.0f, false, true) - 62.0f) < 0.01f, "legacy passthrough keeps 62*scale");
 
@@ -2006,6 +2053,24 @@ void phase6TakeoverAndDock() {
     f.snapshot.in_dwarfmode_default = true;
     f.frame(2);
 
+    f.snapshot.native_popup_active = true;
+    f.snapshot.ui_takeover_active = false;
+    f.snapshot.takeover_scope = TakeoverScope::None;
+    f.frame(2);
+    require(!activeWin("##ModernUiTopBar") && !activeWin("##ModernUiBottomDock"),
+            "native popup remains unobscured by modern HUD");
+    require(!f.frontend.wantCaptureMouse() && !f.frontend.wantCaptureKeyboard() &&
+            !f.frontend.wantTextInput(), "native popup owns input");
+    require(!sendKey(SDLK_RETURN, true) && !sendKey(SDLK_RETURN, false) &&
+            !f.motion(500, 400) && !f.button(500, 400, true, SDL_BUTTON_LEFT) &&
+            !f.button(500, 400, false, SDL_BUTTON_LEFT), "popup confirmation reaches native engine");
+    f.snapshot.native_popup_active = false;
+    f.snapshot.ui_takeover_active = true;
+    f.snapshot.takeover_scope = TakeoverScope::Fortress;
+    f.frame(2);
+    require(activeWin("##ModernUiTopBar") && f.frontend.wantCaptureMouse(),
+            "modern UI resumes after native popup closes");
+
     // 4. DFCN 保留热键 Shift+F1 与 SDL_QUIT 仍放行
     require(!sendKey(SDLK_F1, true, KMOD_LSHIFT) && !sendKey(SDLK_F1, false, KMOD_LSHIFT),
             "DFCN Shift+F1 still passes through in takeover mode");
@@ -2083,25 +2148,26 @@ void phase6TakeoverAndDock() {
     require(sendKey(SDLK_0, true) && sendKey(SDLK_0, false), "0 key consumed");
     require(singleCmd(CommandType::ZoomViewport).zoom_delta == 0, "0 emits ZoomViewport(0)");
 
-    // 7. 底部功能坞几何布局（y = height - 42*scale，高 42*scale）与按钮命令
+    // 7. 底部三岛悬浮功能坞几何布局（距底 10*scale，岛高 58*scale）与小地图/顶栏控制胶囊命令
     f.snapshot.selected_map_coord = {110, 211, 50};
     f.snapshot.selected_tile_summary = "Rough-hewn Rock Wall";
     f.frame(2);
     {
         const ImRect dock_r = phase3Window("##ModernUiBottomDock")->Rect();
-        require(std::fabs(dock_r.Min.y - (static_cast<float>(height) - 42.0f)) < 1.0f &&
-                std::fabs(dock_r.Max.y - static_cast<float>(height)) < 1.0f,
-                "bottom dock renders at exact bottom 42*scale height");
+        require(std::fabs(dock_r.Max.y - (static_cast<float>(height) - 10.0f)) < 1.0f &&
+                std::fabs(dock_r.GetHeight() - 58.0f) < 1.0f,
+                "bottom floating dock renders 10*scale above bottom with 58*scale island height");
         require(activeWin("##ModernUiMapCursorCanvas"), "map cursor canvas renders for hovered/selected tile");
+        require(activeWin("##ModernUiMinimapIsland"), "right-top minimap island renders in takeover mode");
     }
-    phase3Click(f, "##ModernUiBottomDock", "Z+");
-    require(singleCmd(CommandType::StepZLevel).pan_dz == 1, "bottom dock Z+ emits StepZLevel(+1)");
-    phase3Click(f, "##ModernUiBottomDock", "2x");
-    require(singleCmd(CommandType::SetSimSpeed).sim_fps_target == 200, "bottom dock 2x emits SetSimSpeed(200)");
-    phase3Click(f, "##ModernUiBottomDock", "放大");
-    require(singleCmd(CommandType::ZoomViewport).zoom_delta == 16, "bottom dock zoom in emits ZoomViewport(+16)");
+    phase3Click(f, "##ModernUiMinimapIsland", "Z+");
+    require(singleCmd(CommandType::StepZLevel).pan_dz == 1, "minimap island Z+ emits StepZLevel(+1)");
+    phase3Click(f, "##ModernUiTopBar", "2x");
+    require(singleCmd(CommandType::SetSimSpeed).sim_fps_target == 200, "top control capsule 2x emits SetSimSpeed(200)");
+    phase3Click(f, "##ModernUiMinimapIsland", "放大");
+    require(singleCmd(CommandType::ZoomViewport).zoom_delta == 16, "minimap island zoom in emits ZoomViewport(+16)");
 
-    // 8. 消除 62*scale 原版死区：主面板 M2/M3/M4 与高缩放设置抽屉均延伸至 display_size.y - 42*scale
+    // 8. 面板底部避让对齐现代悬浮底坞保留高度 bottomDockHeight(scale, true, true)
     for (const auto& mc : std::array<std::pair<SDL_Keycode, const char*>, 3>{{
              {SDLK_1, "##ModernUiLaborMatrix"},
              {SDLK_2, "##ModernUiWorkOrders"},
@@ -2110,13 +2176,13 @@ void phase6TakeoverAndDock() {
         require(sendKey(mc.first, true, KMOD_LCTRL) && sendKey(mc.first, false, KMOD_LCTRL), "open panel via hotkey");
         f.frame(2);
         const ImRect r = phase3Window(mc.second)->Rect();
-        require(r.Max.y > static_cast<float>(height) - 62.0f + 5.0f &&
-                std::fabs(r.Max.y - (static_cast<float>(height) - 42.0f)) <= 1.5f,
-                "modal panel extends down to display_size.y - 42*scale with zero 62*scale dead zone");
+        const float expected_bot = M1Hud::bottomDockHeight(1.0f, true, true, false);
+        require(std::fabs(r.Max.y - (static_cast<float>(height) - expected_bot)) <= 1.5f,
+                "modal panel aligns cleanly above floating bottom dock reserve");
         require(sendKey(mc.first, true, KMOD_LCTRL) && sendKey(mc.first, false, KMOD_LCTRL), "close panel via hotkey");
         f.frame(1);
     }
-    // 1.5x 缩放下设置抽屉溢出滚屏，底部应延伸至 display_size.y - 42*1.5 (= 737)，严格低于 800 - 62*1.5 (= 707)
+    // 1.5x 缩放下设置抽屉溢出滚屏，底部应严格贴合 display_size.y - bottomDockHeight(1.5f, true, true)
     {
         ModConfig scaled_cfg = f.frontend.currentConfig();
         scaled_cfg.ui_scale = 1.5f;
@@ -2125,9 +2191,10 @@ void phase6TakeoverAndDock() {
         phase3Click(f, "##ModernUiTopBar", "设置[F10]");
         f.frame(2);
         const ImRect dr = phase3Window("##ModernUiSettingsDrawer")->Rect();
-        require(dr.Max.y > static_cast<float>(height) - 62.0f * 1.5f + 5.0f &&
-                dr.Max.y <= static_cast<float>(height) - 42.0f * 1.5f + 1.5f,
-                "settings drawer extends to display_size.y - 42*scale in takeover mode");
+        const float expected_bot = M1Hud::bottomDockHeight(1.5f, true, true, false);
+        require(dr.Max.y <= static_cast<float>(height) - expected_bot + 1.5f &&
+                dr.Max.y > static_cast<float>(height) - expected_bot - 10.0f,
+                "settings drawer extends down to floating bottom dock reserve in takeover mode");
         // 按 Esc 关闭设置抽屉
         require(sendKey(SDLK_ESCAPE, true) && sendKey(SDLK_ESCAPE, false), "Esc closes settings drawer");
         f.frame(2);
@@ -2216,7 +2283,7 @@ void phase6TakeoverAndDock() {
     f.snapshot.selected_map_coord = {48, 32, 12};
     f.snapshot.selected_tile_summary = "unexplored | Dig: Channel | Water 4/7 | Stockpile";
     f.frame(2);
-    phase3Click(f, "##ModernUiBottomDock", "(48,32,Z:12) 未探索岩层 · 挖沟渠 · 积水 4/7 · 储藏区");
+    phase3Click(f, "##ModernUiSelectedTileCapsule", "(48,32,Z:12) 未探索岩层 · 挖沟渠 · 积水 4/7 · 储藏区");
     {
         const UiCommand focus = singleCmd(CommandType::FocusCoord);
         require(focus.target_coord.x == 48 && focus.target_coord.y == 32 && focus.target_coord.z == 12,
@@ -2224,7 +2291,7 @@ void phase6TakeoverAndDock() {
     }
     f.snapshot.selected_tile_summary = "unexplored | Dig: UpStair";
     f.frame(2);
-    phase3Click(f, "##ModernUiBottomDock", "(48,32,Z:12) 未探索岩层 · 上行阶梯");
+    phase3Click(f, "##ModernUiSelectedTileCapsule", "(48,32,Z:12) 未探索岩层 · 上行阶梯");
     (void)singleCmd(CommandType::FocusCoord);
     f.snapshot.selected_map_coord = {};
     f.snapshot.selected_tile_summary.clear();
@@ -2481,18 +2548,18 @@ void phase7ConstructionDock() {
         return c;
     };
 
-    // 2. 常规未打开抽屉时按需门控为 kDemandNone
+    // 2. 常规未打开抽屉时非小地图门控位为 kDemandNone（小地图默认开启时置位 kDemandMinimap）
     {
         const FrontendDemandState d = f.frontend.demandState();
-        require(d.flags == kDemandNone && !d.blueprint_query.active && d.selected_trigger_building_id == -1,
-                "Phase 7 idle demandState must be kDemandNone with inactive blueprint_query");
+        require((d.flags & ~kDemandMinimap) == kDemandNone && !d.blueprint_query.active && d.selected_trigger_building_id == -1,
+                "Phase 7 idle demandState must have no panel demand flags with inactive blueprint_query");
     }
 
     // 3. 点击底坞「挖掘 [B]」+ 切换优先级 2 + auto_mine_veins + 地图拖拽 (4,4)->(8,6) 发出 ApplyDesignationBox
     phase3Click(f, "##ModernUiBottomDock", "挖掘 [B]");
     f.frame(2);
     require(activeWin("##ModernUiConstructionDock"), "clicking bottom dock 挖掘 [B] opens M6 drawer");
-    require(f.frontend.demandState().flags == kDemandNone, "Designation tab keeps demand flags kDemandNone");
+    require((f.frontend.demandState().flags & ~kDemandMinimap) == kDemandNone, "Designation tab keeps panel demand flags kDemandNone");
 
     // 验证快捷键 B 可关闭再重新打开
     require(sendKey(SDLK_b, true) && sendKey(SDLK_b, false), "B hotkey toggles M6 off");
@@ -2599,7 +2666,7 @@ void phase7ConstructionDock() {
     f.frame(2);
     require(!activeWin("##ModernUiMaterialPicker"), "material picker closes after choosing material");
 
-    // 4b. 验证 display_name 为空的 "granite blocks" (BLOCKS) 在 GlossaryLookup 模式下通过类别拼音 "zk" 检索并渲染为 "花岗岩 · 砖块"
+    // 4b. 验证 display_name 为空的 "granite blocks" (BLOCKS) 在 GlossaryLookup 模式下通过类别拼音 "zk" 检索并渲染为 "花岗岩砖块 · 砖块"
     require(f.frontend.currentConfig().glossary_mode == GlossaryMode::GlossaryLookup,
             "Phase 7 default glossary mode is GlossaryLookup");
     f.commands.clear();
@@ -2610,7 +2677,7 @@ void phase7ConstructionDock() {
     phase3Click(f, "##ModernUiMaterialPicker", "×##M6MatClear");
     phase3Click(f, "##ModernUiMaterialPicker", "##M6MaterialSearch");
     sendText("zk");
-    phase3Click(f, "##M6MaterialList", "花岗岩 · 砖块  [库存 24 · 距 9 格]##MatRow0");
+    phase3Click(f, "##M6MaterialList", "花岗岩砖块 · 砖块  [库存 24 · 距 9 格]##MatRow0");
     {
         const UiCommand cmd = singleCmd(CommandType::PlaceBlueprint);
         require(!cmd.phase7.material.auto_closest &&
@@ -2982,8 +3049,8 @@ void phase7ConstructionDock() {
     // Esc #3 -> 关闭建造抽屉
     require(sendKey(SDLK_ESCAPE, true) && sendKey(SDLK_ESCAPE, false), "Esc #3 closes construction drawer");
     f.frame(2);
-    require(!activeWin("##ModernUiConstructionDock") && f.frontend.demandState().flags == kDemandNone,
-            "Esc #3 closes construction drawer and restores kDemandNone");
+    require(!activeWin("##ModernUiConstructionDock") && (f.frontend.demandState().flags & ~kDemandMinimap) == kDemandNone,
+            "Esc #3 closes construction drawer and restores panel demand flags to kDemandNone");
 
     // 右键单击逐级取消链验证
     require(sendKey(SDLK_v, true) && sendKey(SDLK_v, false), "V hotkey opens Blueprint tab");
@@ -3008,7 +3075,7 @@ void phase7ConstructionDock() {
     require(!f.frontend.demandState().blueprint_query.active && activeWin("##ModernUiConstructionDock"),
             "right-click #2 exits active blueprint tool");
     rightClickMap(80, 120);
-    require(!activeWin("##ModernUiConstructionDock") && f.frontend.demandState().flags == kDemandNone,
+    require(!activeWin("##ModernUiConstructionDock") && (f.frontend.demandState().flags & ~kDemandMinimap) == kDemandNone,
             "right-click #3 closes construction drawer");
 
     require(ImGui::GetCurrentContext()->ColorStack.Size == 0, "ColorStack strictly balanced at end of Phase 7 test");
@@ -3333,11 +3400,11 @@ void phase8ZonesInspectorStocks() {
             return c;
         };
 
-        // 2. 空闲态 demandState 精确为 kDemandNone 且 inspected ID 均为 -1
+        // 2. 空闲态非小地图 demandState 精确为 kDemandNone 且 inspected ID 均为 -1
         {
             const FrontendDemandState d = f.frontend.demandState();
-            require(d.flags == kDemandNone && d.inspected_unit_id == -1 && d.inspected_building_id == -1,
-                    "Phase 8 idle demandState must be kDemandNone with -1 inspected IDs");
+            require((d.flags & ~kDemandMinimap) == kDemandNone && d.inspected_unit_id == -1 && d.inspected_building_id == -1,
+                    "Phase 8 idle demandState must have no panel demand flags with -1 inspected IDs");
         }
 
         // 3. M6 与 M7 互斥验证 + M7 储藏区/活动区域/防区拖拽命令发射
@@ -3425,6 +3492,29 @@ void phase8ZonesInspectorStocks() {
                     "M7 civzone drag emits exact PaintCivzoneBox for Bedroom");
         }
 
+        phase3Click(f,"##M7ZoneList","急救医院 [医院] (20格)##ZoneSel",{351});
+        f.frame(2);
+        auto hospitalText=[&]() {
+            ImGuiContextHook hook;
+            hook.Type=ImGuiContextHookType_NewFramePost;
+            hook.Callback=[](ImGuiContext*,ImGuiContextHook*) {
+                ImGui::LogToBuffer(); GImGui->LogWindow=nullptr;
+            };
+            const auto id=ImGui::AddContextHook(GImGui,&hook);
+            f.frame();
+            ImGui::RemoveContextHook(GImGui,id);
+            const std::string text=GImGui->LogBuffer.c_str();
+            ImGui::LogFinish();
+            return text;
+        };
+        require(hospitalText().find("诊断 缺员 · 手术 缺员 · 接骨 缺员")!=std::string::npos,
+                "furnished hospital without actual medical occupations reports missing staff");
+        zb->zones.front().hospital_medical_roles=0x7u;
+        ++zb->generation;
+        f.frame(2);
+        require(hospitalText().find("诊断 已任命 · 手术 已任命 · 接骨 已任命")!=std::string::npos,
+                "hospital staffing updates from the current location snapshot");
+
         // 切至 M7 防区 [U]，选中防区 #81，启用涂刷画笔并拖拽 -> PaintBurrowBox
         require(sendKey(SDLK_u, true) && sendKey(SDLK_u, false), "U switches to M7 Burrows");
         f.frame(2);
@@ -3455,7 +3545,8 @@ void phase8ZonesInspectorStocks() {
                 "opening M6 closes M7 drawer and clears kDemandPhase8ZonesBurrows");
         require(sendKey(SDLK_ESCAPE, true) && sendKey(SDLK_ESCAPE, false), "Esc closes M6");
         f.frame(2);
-        require(f.frontend.demandState().flags == kDemandNone, "demandState returns to kDemandNone after closing M6/M7");
+        require((f.frontend.demandState().flags & ~kDemandMinimap) == kDemandNone,
+                "demandState returns to no panel flags after closing M6/M7");
 
         // 4. M8 单位深度档案：从左下速查卡点击「深度档案」打开 -> 校验 demandState 与 bounds -> Esc 关闭归零
         phase3Click(f, "##ModernUiSelectedCard", "深度档案");
@@ -3554,6 +3645,56 @@ void phase8ZonesInspectorStocks() {
                     "Building inspector sets kDemandPhase8BldInspector and inspected_building_id=401");
         }
 
+        for(const auto* title:{"Make twenty-five wooden bolts", "Make five bone bolts"}) {
+            auto& job=bld_snap->jobs.emplace_back();
+            job.job_id=200+static_cast<int>(bld_snap->jobs.size());
+            job.queue_index=static_cast<int>(bld_snap->jobs.size())-1;
+            job.title=title; job.raw_job_key="MakeAmmo";
+        }
+        ++bld_snap->generation;
+        f.frame(2);
+        ImGuiContextHook job_log_hook;
+        job_log_hook.Type=ImGuiContextHookType_NewFramePost;
+        job_log_hook.Callback=[](ImGuiContext*,ImGuiContextHook*) {
+            ImGui::LogToBuffer(); GImGui->LogWindow=nullptr;
+        };
+        const auto job_hook_id=ImGui::AddContextHook(GImGui,&job_log_hook);
+        f.frame();
+        ImGui::RemoveContextHook(GImGui,job_hook_id);
+        const std::string job_text=GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        const bool has_wooden =
+            job_text.find("Make twenty-five wooden bolts") != std::string::npos ||
+            (job_text.find("木") != std::string::npos &&
+             (job_text.find("弩矢") != std::string::npos || job_text.find("箭") != std::string::npos));
+        const bool has_bone =
+            job_text.find("Make five bone bolts") != std::string::npos ||
+            (job_text.find("骨") != std::string::npos &&
+             (job_text.find("弩矢") != std::string::npos || job_text.find("箭") != std::string::npos));
+        require(job_text.find("制造弹药") == std::string::npos && has_wooden && has_bone,
+                "workshop queue retains material and product names instead of generic job translations");
+        bld_snap->jobs.clear();
+        ++bld_snap->generation;
+        f.frame(2);
+
+        const auto add_position = phase3Locate(f, "##M8RecipeList", "添加任务", {11});
+        for(int n=0;n<8;++n) {
+            f.commands.clear();
+            f.click(static_cast<int>(add_position.x),static_cast<int>(add_position.y));
+            const auto cmd=singleCmd(CommandType::AddWorkshopJob);
+            require(cmd.phase8.recipe_id==11, "repeated fixed-position clicks retain the same workshop recipe");
+            auto& job=bld_snap->jobs.emplace_back();
+            job.job_id=100+n; job.queue_index=n; job.title="Make Rock Blocks";
+            ++bld_snap->generation;
+            f.frame(2);
+            const auto next_position=phase3Locate(f, "##M8RecipeList", "添加任务", {11});
+            require(std::abs(next_position.x-add_position.x)<1 && std::abs(next_position.y-add_position.y)<1,
+                    "growing workshop queue does not displace recipe buttons");
+        }
+        bld_snap->jobs.clear();
+        ++bld_snap->generation;
+        f.frame(2);
+
         // 拼音搜索车间配方 "sz"（石砖）并添加任务
         phase3Click(f, "##M8BldBody", "##M8RecipeSearch");
         sendText("sz");
@@ -3601,7 +3742,7 @@ void phase8ZonesInspectorStocks() {
         require(activeWin("##ModernUiBuildingInspector") &&
                 f.frontend.demandState().inspected_building_id == 402,
                 "Farm Plot inspector opens with inspected_building_id=402");
-        phase3Click(f, "##M8BldBody", "春季作物", {0});
+        phase3Click(f, "##M8BldBody", "春季作物###FarmCrop", {0});
         phase3Click(f, "##Combo_00", "肥满菇 (种子 42)##Crop7");
         phase3Click(f, "##M8BldBody", "季节性施肥");
         phase3Click(f, "##M8BldBody", "应用农田轮作");
@@ -3664,8 +3805,8 @@ void phase8ZonesInspectorStocks() {
         require(!f.motion(width / 2, height / 2) && !f.frontend.wantCaptureMouse(),
                 "zero-frame Stocks close leaves no stale interactive_rects_");
         f.frame(2);
-        require(!activeWin("##ModernUiStocksKitchen") && f.frontend.demandState().flags == kDemandNone,
-                "Stocks window closed and demandState returns to kDemandNone");
+        require(!activeWin("##ModernUiStocksKitchen") && (f.frontend.demandState().flags & ~kDemandMinimap) == kDemandNone,
+                "Stocks window closed and panel demandState returns to kDemandNone");
         require(ImGui::GetCurrentContext()->ColorStack.Size == 0, "ColorStack balanced at end of Phase 8 test");
 
         SDL_SetRenderTarget(f.renderer, nullptr);
@@ -4794,7 +4935,7 @@ void phase9CivicTradeLedgers() {
         tapKey(SDLK_n);
         require(activeWin("##ModernUiM9CivicTrade") && !activeWin("##ModernUiAlertStack"),
                 "N opens M9 Nobles and hides AlertStack");
-        require(f.frontend.demandState().flags == kDemandPhase9Nobles,
+        require((f.frontend.demandState().flags & ~kDemandMinimap) == kDemandPhase9Nobles,
                 "Nobles tab sets only kDemandPhase9Nobles");
 
         // 2a. 账房精度写回
@@ -4841,8 +4982,15 @@ void phase9CivicTradeLedgers() {
         }
 
         // 3. 贸易商队 [T]：门控位 + 贸易站标志 + 搬运标记 + 易物禁忌拦截/盈利成交/赠礼/扣押
+        tapKey(SDLK_n);
+        f.snapshot.selected_building.present = true;
+        f.snapshot.selected_building.building_id = 401;
+        f.snapshot.selected_building.raw_name = "Carpenters";
+        f.frame(2);
+        require(activeWin("##ModernUiSelectedCard"), "selected workshop card is visible on the map");
         tapKey(SDLK_t);
-        require(f.frontend.demandState().flags == kDemandPhase9Trade &&
+        require(!activeWin("##ModernUiSelectedCard"), "selected workshop card yields to trade haul controls");
+        require((f.frontend.demandState().flags & ~kDemandMinimap) == kDemandPhase9Trade &&
                 f.frontend.demandState().selected_trade_depot_id == 701,
                 "Trade tab sets kDemandPhase9Trade and selected_trade_depot_id=701");
 
@@ -4881,6 +5029,8 @@ void phase9CivicTradeLedgers() {
             f.snapshot.trade = haul_trade;
             f.frame(2);
 
+            const auto first_position = phase3Locate(f, "##M9HaulTable", "##HaulChk", {8001});
+            const auto second_position = phase3Locate(f, "##M9HaulTable", "##HaulChk", {8002});
             f.commands.clear();
             phase3Click(f, "##M9HaulTable", "##HaulChk", {8002});
             {
@@ -4889,6 +5039,17 @@ void phase9CivicTradeLedgers() {
                         cmd.phase9.fortress_item_ids == std::vector<int32_t>{8002},
                         "Withdrawn in-depot item checkbox emits SetItemTradeMark(mark_for_trade=true)");
             }
+            haul_trade->depot_candidates.back().marked_for_depot = true;
+            std::swap(haul_trade->depot_candidates.front(), haul_trade->depot_candidates.back());
+            ++haul_trade->generation;
+            f.frame(2);
+            const auto marked_position = phase3Locate(f, "##M9HaulTable", "##HaulChk", {8002});
+            require(std::abs(marked_position.y - second_position.y) < 1,
+                    "marking trade goods does not move their checkbox when snapshot prioritizes selected items");
+            f.commands.clear();
+            f.click(static_cast<int>(first_position.x), static_cast<int>(first_position.y));
+            require(singleCmd(CommandType::SetItemTradeMark).phase9.fortress_item_ids == std::vector<int32_t>{8001},
+                    "consecutive trade selections at existing positions retain the intended goods");
             f.snapshot.trade = trade;
             f.frame(1);
         }
@@ -5189,7 +5350,7 @@ void phase9CivicTradeLedgers() {
 
         // 4. 外交请愿 [Y]：门控位 + 进口优先级 + 结束会谈 + 批复请愿
         tapKey(SDLK_y);
-        require(f.frontend.demandState().flags == kDemandPhase9Diplomacy,
+        require((f.frontend.demandState().flags & ~kDemandMinimap) == kDemandPhase9Diplomacy,
                 "Diplomacy tab sets only kDemandPhase9Diplomacy");
 
         f.commands.clear();
@@ -5218,7 +5379,7 @@ void phase9CivicTradeLedgers() {
 
         // 5. 世界远征 [G]：门控位 + 派遣劫掠 + 派遣寻回神器 + 出发前取消远征
         tapKey(SDLK_g);
-        require(f.frontend.demandState().flags == kDemandPhase9Missions,
+        require((f.frontend.demandState().flags & ~kDemandMinimap) == kDemandPhase9Missions,
                 "Missions tab sets only kDemandPhase9Missions");
 
         phase3Click(f, "##M9MissionTargets", "劫掠物资##MisKindPillage");
@@ -5254,7 +5415,7 @@ void phase9CivicTradeLedgers() {
 
         // 6. 司法地牢 [J]：门控位 + 传唤审讯 + 宣判定罪 + 刑罚定位
         tapKey(SDLK_j);
-        require(f.frontend.demandState().flags == kDemandPhase9Justice,
+        require((f.frontend.demandState().flags & ~kDemandMinimap) == kDemandPhase9Justice,
                 "Justice tab sets only kDemandPhase9Justice");
 
         f.commands.clear();
@@ -5370,7 +5531,7 @@ void phase9CivicTradeLedgers() {
 
         // 7. 传世神器 [H]：门控位 + 展示台陈列绑定
         tapKey(SDLK_h);
-        require(f.frontend.demandState().flags == kDemandPhase9LogsArtifacts,
+        require((f.frontend.demandState().flags & ~kDemandMinimap) == kDemandPhase9LogsArtifacts,
                 "Artifacts tab sets only kDemandPhase9LogsArtifacts");
 
         phase3Click(f, "##M9ArtifactsTable", "##ArtPedCombo", {951});
@@ -5385,7 +5546,7 @@ void phase9CivicTradeLedgers() {
 
         // 8. 战报日志 [L]：门控位 + 拼音检索 + 定位/对端跳转
         tapKey(SDLK_l);
-        require(f.frontend.demandState().flags == kDemandPhase9LogsArtifacts,
+        require((f.frontend.demandState().flags & ~kDemandMinimap) == kDemandPhase9LogsArtifacts,
                 "Logs tab sets only kDemandPhase9LogsArtifacts");
 
         phase3Click(f, "##ModernUiM9CivicTrade", "##M9LogSearch");
@@ -5428,10 +5589,42 @@ void phase9CivicTradeLedgers() {
                     "Log pos2 Focus emits FocusCoord(17,18,8)");
         }
 
+        phase3Click(f, "##ModernUiM9CivicTrade", "×##M9LogClear");
+        LogReportEntry death_report{};
+        death_report.report_id=1003;
+        death_report.type_key="CITIZEN_DEATH";
+        death_report.category_key="DeathMissing";
+        death_report.raw_text="Vucar has been found dead.";
+        la->reports.push_back(death_report);
+        ++la->generation;
+        f.frame(2);
+        phase3Click(f, "##ModernUiM9CivicTrade", "死亡失踪##LogCat2");
+        {
+            ImGuiContextHook hook;
+            hook.Type=ImGuiContextHookType_NewFramePost;
+            hook.Callback=[](ImGuiContext*,ImGuiContextHook*) {
+                ImGui::LogToBuffer(); GImGui->LogWindow=nullptr;
+            };
+            const auto id=ImGui::AddContextHook(GImGui,&hook);
+            f.frame();
+            ImGui::RemoveContextHook(GImGui,id);
+            const std::string text=GImGui->LogBuffer.c_str();
+            ImGui::LogFinish();
+            const bool has_death =
+                text.find("Vucar has been found dead.") != std::string::npos ||
+                text.find("沃卡尔的尸体被发现了") != std::string::npos;
+            require(text.find("日志条数: 1 / 3") != std::string::npos &&
+                    has_death &&
+                    text.find("矮人战斧劈砍哥布林先锋") == std::string::npos &&
+                    text.find("春季精灵商队抵达贸易站") == std::string::npos,
+                    "death/missing filter retains death notices and excludes combat and trade reports");
+        }
+
         // 9. Esc 关闭 M9 后门控位归零、AlertStack 恢复；再按 L 切换开/关及与 K 互斥
         tapKey(SDLK_ESCAPE);
         require(!activeWin("##ModernUiM9CivicTrade") && activeWin("##ModernUiAlertStack"),
                 "Esc closes M9 and restores AlertStack");
+        require(activeWin("##ModernUiSelectedCard"), "closing M9 restores the existing workshop selection");
         require((f.frontend.demandState().flags & kAllP9Flags) == 0u,
                 "Closing M9 clears all Phase 9 demand flags");
 
@@ -5440,6 +5633,7 @@ void phase9CivicTradeLedgers() {
         tapKey(SDLK_k);
         require(!activeWin("##ModernUiM9CivicTrade") && activeWin("##ModernUiStocksKitchen"),
                 "Opening M8 Stocks closes M9 mutually exclusively");
+        require(!activeWin("##ModernUiSelectedCard"), "selected workshop card yields to inventory controls");
         tapKey(SDLK_t);
         require(activeWin("##ModernUiM9CivicTrade") && !activeWin("##ModernUiStocksKitchen"),
                 "Opening M9 Trade closes M8 Stocks mutually exclusively");
@@ -5842,7 +6036,7 @@ void phase10LifecycleFlow() {
         }
 
         // 补给采购增减与边界禁用
-        phase3Click(f, "##ModernUiM10Lifecycle", "补给采购##M10EmbarkTab1");
+        phase3Click(f, "##M10EmbarkWorkbench", "补给采购##M10EmbarkTab1");
         f.frame(2);
         f.commands.clear();
         phase3Click(f, "##M10SuppliesTable", "-##SupDec", {10000});
@@ -5913,7 +6107,7 @@ void phase10LifecycleFlow() {
         f.frame(2);
 
         // 随行牲畜增减与边界禁用
-        phase3Click(f, "##ModernUiM10Lifecycle", "随行牲畜##M10EmbarkTab2");
+        phase3Click(f, "##M10EmbarkWorkbench", "随行牲畜##M10EmbarkTab2");
         f.frame(2);
         f.commands.clear();
         phase3Click(f, "##M10AnimalsTable", "-##AniDec", {5});
@@ -5938,7 +6132,7 @@ void phase10LifecycleFlow() {
                 "Animal with chosen_count==0 disables '-' and points_remaining<unit_cost disables '+'");
 
         // 保存要塞名
-        phase3Click(f, "##ModernUiM10Lifecycle", "##M10FortName");
+        phase3Click(f, "##M10EmbarkWorkbench", "##M10FortName");
         {
             SDL_Event text{};
             text.type = SDL_TEXTINPUT;
@@ -5948,7 +6142,7 @@ void phase10LifecycleFlow() {
             f.frame(2);
         }
         f.commands.clear();
-        phase3Click(f, "##ModernUiM10Lifecycle", "保存名称##M10SaveNames");
+        phase3Click(f, "##M10EmbarkWorkbench", "保存名称##M10SaveNames");
         {
             const UiCommand cmd = singleCmd(CommandType::LifecycleEmbarkSetNames);
             require(cmd.phase10.text_primary.find('2') != std::string::npos &&
@@ -6097,7 +6291,7 @@ void settingsAvoidance(Fixture& f) {
     ImGui::SetCurrentContext(phase3Context);
     // Arial, Noto and the Windows CJK fallback have different advances.
     // Locate the actual control instead of clicking a Linux-specific x offset.
-    phase3Click(f,"##ModernUiTopBar","设[F10]");
+    phase3Click(f,"##ModernUiTopBar","设置[F10]");
     f.frame(2);
     phase3Window("##ModernUiSettingsDrawer");
     require(f.motion(900,120)&&f.frontend.wantCaptureMouse(),"open settings drawer owns its interior");
@@ -6133,6 +6327,8 @@ void chineseGlyphs(Fixture& f) {
         ImFont* font=io.FontDefault;
         for(const ImWchar ch:{0x8bcd,0x8868,0x539f,0x6587})
             require((font->FindGlyphNoFallback(ch)!=nullptr)==cjk,"CJK glyph coverage matches the positive/negative control");
+        if(cjk) for(const ImWchar ch:{0x2190,0x2191,0x2192,0x2193,0x2264,0x2265,0x263c})
+            require(font->FindGlyphNoFallback(ch)!=nullptr,"UI arrows and comparison symbols are loaded into the font atlas");
         std::vector<Uint32> bitmaps[2];
         for(int i=0;i<2;++i) {
             SDL_SetRenderDrawColor(f.renderer,0,0,0,255);SDL_RenderClear(f.renderer);
@@ -6157,7 +6353,13 @@ void chineseGlyphs(Fixture& f) {
 
 }
 void logicalCanvas() {
-    Fixture f(1280,720);require(SDL_RenderSetLogicalSize(f.renderer,1024,768)==0,"logical canvas");f.init();
+    Fixture f(1280,720);require(SDL_RenderSetLogicalSize(f.renderer,1024,768)==0,"logical canvas");
+    ImGuiMemFreeFunc free_fn;
+    ImGui::GetAllocatorFunctions(&phase3Allocator,&free_fn,&phase3AllocatorData);
+    ImGui::SetAllocatorFunctions(phase3Alloc,free_fn,phase3AllocatorData);
+    f.init();
+    ImGui::SetAllocatorFunctions(phase3Allocator,free_fn,phase3AllocatorData);
+    ImGui::SetCurrentContext(phase3Context);
     for(int i=0;i<5;++i) {
         int ox,oy;SDL_RenderLogicalToWindow(f.renderer,0,0,&ox,&oy);require(ox==160&&oy==0,"initial logical origin");
         f.frame();SDL_RenderLogicalToWindow(f.renderer,0,0,&ox,&oy);require(ox==160&&oy==0,"five-frame logical origin stable");
@@ -6170,7 +6372,13 @@ void logicalCanvas() {
         require((pixels[0]&0xffffff)==0,"letterbox stays pure black");
         require((pixels[1]&0xffffff)!=0,"logical top bar is visible");
     }
-    f.commands.clear();f.click(990,20);require(f.has(CommandType::TogglePause),"logical pause click emits command");
+    f.commands.clear();
+    const ImVec2 pause_pt=phase3Locate(f,"##ModernUiTopBar","运行中###TopPause");
+    float lx=pause_pt.x,ly=pause_pt.y;
+    SDL_RenderWindowToLogical(f.renderer,static_cast<int>(pause_pt.x),static_cast<int>(pause_pt.y),&lx,&ly);
+    f.click(static_cast<int>(lx),static_cast<int>(ly));
+    require(f.has(CommandType::TogglePause),"logical pause click emits command");
+    ImGui::SetCurrentContext(nullptr);
 }
 void avoidance() {
     Fixture f;AlertItem alert;alert.report_id=1;alert.raw_text="Short alert";f.snapshot.alerts.push_back(alert);f.init();f.frame(2);
@@ -6180,12 +6388,1915 @@ void avoidance() {
     require(!f.motion(100,650)&&!f.frontend.wantCaptureMouse(),"submenu hides selected card");
 }
 void doubleRow() {
-    Fixture f;ModConfig config;config.ui_scale=2;config.custom_font_path=testCjkFontPath();f.init(config);f.frame(2);
+    Fixture f;ModConfig config;config.ui_scale=2;config.custom_font_path=testCjkFontPath();
+    ImGuiMemFreeFunc free_fn;
+    ImGui::GetAllocatorFunctions(&phase3Allocator,&free_fn,&phase3AllocatorData);
+    ImGui::SetAllocatorFunctions(phase3Alloc,free_fn,phase3AllocatorData);
+    f.init(config);
+    ImGui::SetAllocatorFunctions(phase3Allocator,free_fn,phase3AllocatorData);
+    f.frame(2);
+    ImGui::SetCurrentContext(nullptr);
     chineseGlyphs(f);
-    require(M1Hud::topBarHeight(ImVec2(1024,768),2)==136,"double-row height");
-    f.commands.clear();f.click(970,28);require(f.has(CommandType::TogglePause),"double-row pause on screen");
+    ImGui::SetCurrentContext(phase3Context);
+    require(M1Hud::topBarHeight(ImVec2(1024,768),2)==176,"double-row height");
+    f.commands.clear();
+    phase3Click(f,"##ModernUiTopBar","运行中###TopPause");
+    require(f.has(CommandType::TogglePause),"double-row pause on screen");
     const auto before=f.frontend.currentConfig().glossary_mode;
-    f.click(330,95);require(f.frontend.currentConfig().glossary_mode!=before,"double-row glossary on screen");
+    phase3Click(f,"##ModernUiTopBar","词表[F9]");
+    require(f.frontend.currentConfig().glossary_mode!=before,"double-row glossary on screen");
+    ImGui::SetCurrentContext(nullptr);
+}
+
+void modernHudFloatingIslandsAndMinimap() {
+    // 1. IconAtlas 从 MODERN_UI_SOURCE_DIR/data/assets 真实加载 56 枚图标与 title_hero.png
+    {
+        Fixture f(1280, 800);
+        ImGuiContext* prev_ctx = ImGui::GetCurrentContext();
+        ImGuiContext* ctx = ImGui::CreateContext();
+        ImGui::SetCurrentContext(ctx);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.DisplaySize = ImVec2(1280.0f, 800.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+        io.Fonts->AddFontDefault();
+        io.Fonts->Build();
+
+        // 校验唯一「做旧暖黄卷轴」主题：暖黄中明度纸面 (R > G > B 且亮度受控) + 深铁胆墨高对比度 (>= 9:1) + 硬朗古籍切角
+        {
+            const ThemePalette p = applyTheme(ThemeId::AgedParchment, 1.0f);
+            const ImVec4 surf = p.surface_container_low;
+            const ImVec4 ink = p.text_primary;
+            require(surf.x > surf.y && surf.y > surf.z,
+                    "AgedParchment primary surface must be warm parchment (R > G > B)");
+            const auto relLuma = [](const ImVec4& c) {
+                auto lin = [](float v) { return (v <= 0.03928f) ? (v / 12.92f) : std::pow((v + 0.055f) / 1.055f, 2.4f); };
+                return 0.2126f * lin(c.x) + 0.7152f * lin(c.y) + 0.0722f * lin(c.z);
+            };
+            const float l_bg = relLuma(surf);
+            const float l_fg = relLuma(ink);
+            require(l_bg >= 0.45f && l_bg <= 0.72f,
+                    "AgedParchment surface luminance stays controlled (warm mid-light, never glaring white)");
+            require(l_fg < 0.05f && l_bg > l_fg,
+                    "AgedParchment primary ink must be deep iron-gall dark on light parchment");
+            const float contrast = (l_bg + 0.05f) / (l_fg + 0.05f);
+            require(contrast >= 9.0f,
+                    "AgedParchment iron-gall ink on parchment surface must meet >= 9:1 contrast");
+            require(p.radius_island <= 4.0f && p.radius_control <= 3.0f &&
+                    p.col_seal_bg != 0 && p.col_on_seal != 0 && p.col_brass_rim != 0,
+                    "AgedParchment uses crisp ledger corner radii and wax-seal/brass semantic colors");
+        }
+
+        IconAtlas atlas;
+        require(static_cast<size_t>(IconId::Count) == 56u, "IconId::Count must be exactly 56");
+        require(atlas.init(f.renderer, "/nonexistent/game_root", "/nonexistent/hack_root"),
+                "IconAtlas loads real atlas assets from MODERN_UI_SOURCE_DIR/data/assets");
+        require(atlas.hasAtlas(), "IconAtlas has loaded ui_atlas.png texture");
+        require(atlas.hasIconMips(), "IconAtlas generates 32px and 16px per-cell mipmap textures");
+        require(atlas.hasParchmentTexture() && atlas.parchmentTexture() != 0,
+                "IconAtlas generates seamless procedural parchment micro-texture");
+        require(atlas.hasTitleHero() && atlas.titleHeroTexture() != 0 &&
+                atlas.titleHeroSize().x > 0.0f && atlas.titleHeroSize().y > 0.0f,
+                "IconAtlas has loaded title_hero.png with valid dimensions");
+
+        ImGui::NewFrame();
+        ImDrawList* dl = ImGui::GetBackgroundDrawList();
+        for (size_t i = 0; i < static_cast<size_t>(IconId::Count); ++i) {
+            const float x = static_cast<float>((i % 14u) * 28u);
+            const float y = static_cast<float>((i / 14u) * 28u);
+            atlas.drawIcon(dl, static_cast<IconId>(i), ImVec2(x, y), ImVec2(x + 24.0f, y + 24.0f));
+        }
+        unsigned int textured_indices = 0;
+        for (int i = 0; i < dl->CmdBuffer.Size; ++i) {
+            const ImDrawCmd& cmd = dl->CmdBuffer[i];
+            if (cmd.ElemCount > 0 && cmd.GetTexID() != 0) {
+                textured_indices += cmd.ElemCount;
+            }
+        }
+        require(textured_indices == 56u * 6u,
+                "drawing all 56 icons emits exactly 56 textured quads from ui_atlas.png");
+
+        // 校验 16/32/64 三级 Mip 按目标像素尺寸独立选用不同纹理
+        ImDrawList* fg_dl = ImGui::GetForegroundDrawList();
+        atlas.drawIcon(fg_dl, IconId::Dig, ImVec2(0.0f, 0.0f), ImVec2(16.0f, 16.0f));
+        atlas.drawIcon(fg_dl, IconId::Dig, ImVec2(24.0f, 0.0f), ImVec2(56.0f, 32.0f));
+        atlas.drawIcon(fg_dl, IconId::Dig, ImVec2(64.0f, 0.0f), ImVec2(120.0f, 56.0f));
+        std::vector<ImTextureID> mip_tids;
+        for (int i = 0; i < fg_dl->CmdBuffer.Size; ++i) {
+            const ImDrawCmd& cmd = fg_dl->CmdBuffer[i];
+            if (cmd.ElemCount > 0 && cmd.GetTexID() != 0) {
+                if (std::find(mip_tids.begin(), mip_tids.end(), cmd.GetTexID()) == mip_tids.end()) {
+                    mip_tids.push_back(cmd.GetTexID());
+                }
+            }
+        }
+        require(mip_tids.size() == 3u,
+                "IconAtlas selects distinct 16/32/64 mip textures based on icon draw size");
+        ImGui::EndFrame();
+
+        MinimapSnapshot mm{};
+        mm.generation = 7;
+        mm.z = 42;
+        mm.map_size_x = 128;
+        mm.map_size_y = 96;
+        mm.width = 64;
+        mm.height = 48;
+        mm.rgba.assign(static_cast<size_t>(mm.width) * static_cast<size_t>(mm.height) * 4u, 0xCCu);
+        atlas.updateMinimap(f.renderer, &mm);
+        require(atlas.minimapTexture() != 0 &&
+                std::fabs(atlas.minimapSize().x - 64.0f) < 0.01f &&
+                std::fabs(atlas.minimapSize().y - 48.0f) < 0.01f,
+                "IconAtlas uploads MinimapSnapshot RGBA texture with exact dimensions");
+
+        atlas.shutdown();
+        require(!atlas.hasAtlas() && !atlas.hasIconMips() &&
+                !atlas.hasParchmentTexture() && atlas.parchmentTexture() == 0 &&
+                !atlas.hasTitleHero() && atlas.minimapTexture() == 0,
+                "IconAtlas shutdown releases all SDL textures cleanly");
+        ImGui::DestroyContext(ctx);
+        ImGui::SetCurrentContext(prev_ctx);
+    }
+
+    auto makeRichTakeoverSnapshot = [](int w, int h) {
+        FortressSnapshot s{};
+        s.world_loaded = true;
+        s.map_loaded = true;
+        s.in_fortress_mode = true;
+        s.in_dwarfmode_default = true;
+        s.ui_takeover_active = true;
+        s.takeover_scope = TakeoverScope::Fortress;
+        s.fortress_name = "铜锤堡";
+        s.fortress_translated_name = "Copperhammer";
+        s.target_sim_fps = 100;
+        s.map_size_x = 128;
+        s.map_size_y = 96;
+        s.map_size_z = 80;
+        s.survival.citizens = 42;
+        s.survival.children = 6;
+        s.survival.visitors = 4;
+        s.survival.pets_livestock = 18;
+        s.survival.drinks = 140;
+        s.survival.food = 185;
+        s.survival.logs = 64;
+        s.survival.fuel_coal = 32;
+        s.survival.free_beds = 5;
+        s.survival.wounded_citizens = 1;
+        s.stress.happy_count = 16;
+        s.stress.neutral_count = 20;
+        s.stress.high_count = 5;
+        s.stress.crisis_count = 1;
+        s.calendar.year = 106;
+        s.calendar.month = 4;
+        s.calendar.day = 15;
+        s.calendar.season_key = "summer";
+        s.calendar.season_progress = 0.62f;
+        s.calendar.fps = 96;
+        s.calendar.gfps = 60;
+        s.viewport.window_x = 20;
+        s.viewport.window_y = 16;
+        s.viewport.window_z = 42;
+        s.viewport.origin_x = 0;
+        s.viewport.origin_y = 0;
+        s.viewport.map_dim_x = (w + 31) / 32;
+        s.viewport.map_dim_y = (h + 31) / 32;
+        s.viewport.viewport_zoom_factor = 128;
+        s.viewport.logical_w = w;
+        s.viewport.logical_h = h;
+        s.selected_map_coord = {40, 30, 42};
+        s.selected_tile_summary = "Stone Floor";
+
+        s.selected_unit.present = true;
+        s.selected_unit.unit_id = 4201;
+        s.selected_unit.display_name = "乌里斯特·铁砧";
+        s.selected_unit.raw_profession = "Miner";
+        s.selected_unit.current_job = "Mine";
+        s.selected_unit.stress = -1200;
+        s.selected_unit.stress_tier = 0;
+        s.selected_unit.pos = {40, 30, 42};
+        s.selected_unit.top_skills = {{"MINING", 11}, {"MASONRY", 8}};
+
+        for (int i = 0; i < 3; ++i) {
+            AlertItem al{};
+            al.report_id = 900 + i;
+            al.severity = (i == 0) ? AlertSeverity::Crisis : ((i == 1) ? AlertSeverity::Warning : AlertSeverity::Info);
+            al.repeat_count = (i == 0) ? 3 : 1;
+            al.year = 106;
+            al.raw_text = "Fortress alert #" + std::to_string(i);
+            al.pos = {30 + i * 5, 25 + i * 3, 42};
+            s.alerts.push_back(std::move(al));
+        }
+
+        auto mm = std::make_shared<MinimapSnapshot>();
+        mm->generation = 1;
+        mm->z = 42;
+        mm->map_size_x = 128;
+        mm->map_size_y = 96;
+        mm->width = 64;
+        mm->height = 48;
+        mm->rgba.resize(static_cast<size_t>(mm->width) * static_cast<size_t>(mm->height) * 4u, 0xFFu);
+        for (int y = 0; y < mm->height; ++y) {
+            for (int x = 0; x < mm->width; ++x) {
+                const size_t idx = (static_cast<size_t>(y) * static_cast<size_t>(mm->width) + static_cast<size_t>(x)) * 4u;
+                mm->rgba[idx + 0] = static_cast<uint8_t>(40 + (x * 2) % 120);
+                mm->rgba[idx + 1] = static_cast<uint8_t>(60 + (y * 2) % 120);
+                mm->rgba[idx + 2] = 90;
+                mm->rgba[idx + 3] = 255;
+            }
+        }
+        s.minimap = std::move(mm);
+        s.labor = std::make_shared<LaborMatrixSnapshot>();
+        s.orders = std::make_shared<WorkOrdersSnapshot>();
+        s.military = std::make_shared<MilitarySnapshot>();
+        s.overlay = std::make_shared<OverlaySnapshot>();
+        return s;
+    };
+
+    // 2. 右上小地图渲染 MinimapSnapshot、点击小地图发射正确 FocusCoord、折叠切换 minimap_visible + SaveConfig、
+    //    以及在设置抽屉切换 compact_icon_dock 发射 SaveConfig 并改变底栏尺寸
+    {
+        Fixture f(1280, 800);
+        auto target_texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 1, 1);
+        require(target_texture && SDL_SetRenderTarget(f.renderer, target_texture) == 0, "Step4 minimap target");
+        f.snapshot = makeRichTakeoverSnapshot(1280, 800);
+
+        ModConfig config{};
+        config.custom_font_path = testLatinFontPath();
+        ImGuiMemFreeFunc free_fn;
+        ImGui::GetAllocatorFunctions(&phase3Allocator, &free_fn, &phase3AllocatorData);
+        ImGui::SetAllocatorFunctions(phase3Alloc, free_fn, phase3AllocatorData);
+        f.init(config);
+        ImGui::SetAllocatorFunctions(phase3Allocator, free_fn, phase3AllocatorData);
+        ImGui::SetCurrentContext(phase3Context);
+        f.frame(3);
+
+        auto activeWin = [](const char* name) {
+            for (auto w : GImGui->Windows) {
+                if (w->Active && std::string(w->Name) == name) return true;
+            }
+            return false;
+        };
+
+        require((f.frontend.demandState().flags & kDemandMinimap) != 0,
+                "demandState sets kDemandMinimap when hud_visible && minimap_visible");
+        require(activeWin("##ModernUiMinimapIsland"), "Minimap island active in takeover mode");
+
+        // 点击小地图中心发射精确世界坐标 FocusCoord (~64, ~48, 42)
+        f.commands.clear();
+        const ImVec2 mm_center = phase3Locate(f, "##ModernUiMinimapIsland", "##MinimapCanvas");
+        f.click(static_cast<int>(mm_center.x), static_cast<int>(mm_center.y));
+        {
+            auto it = std::find_if(f.commands.begin(), f.commands.end(), [](const UiCommand& c) {
+                return c.type == CommandType::FocusCoord;
+            });
+            require(it != f.commands.end(), "clicking minimap canvas emits FocusCoord");
+            require(std::abs(it->target_coord.x - 64) <= 2 &&
+                    std::abs(it->target_coord.y - 48) <= 2 &&
+                    it->target_coord.z == 42,
+                    "clicking minimap center maps to world center (64, 48, 42)");
+        }
+
+        // 点击小地图左上角四分之一处 (u ≈ 0.25, v ≈ 0.25) -> (~32, ~24, 42)
+        {
+            const ImRect mm_win = phase3Window("##ModernUiMinimapIsland")->Rect();
+            const float canvas_w = mm_win.GetWidth() - 16.0f;
+            const float canvas_h = canvas_w * (96.0f / 128.0f);
+            const int qx = static_cast<int>(mm_center.x - canvas_w * 0.25f);
+            const int qy = static_cast<int>(mm_center.y - canvas_h * 0.25f);
+            f.commands.clear();
+            f.click(qx, qy);
+            auto it = std::find_if(f.commands.begin(), f.commands.end(), [](const UiCommand& c) {
+                return c.type == CommandType::FocusCoord;
+            });
+            require(it != f.commands.end() &&
+                    std::abs(it->target_coord.x - 32) <= 3 &&
+                    std::abs(it->target_coord.y - 24) <= 3 &&
+                    it->target_coord.z == 42,
+                    "clicking minimap top-left quadrant maps proportionally to (32, 24, 42)");
+        }
+
+        // 点击折叠按钮切换 config.minimap_visible = false 并发射 SaveConfig，高度显著缩小且清除 kDemandMinimap
+        const float expanded_h = phase3Window("##ModernUiMinimapIsland")->Rect().GetHeight();
+        f.commands.clear();
+        phase3Click(f, "##ModernUiMinimapIsland", "###MinimapToggle");
+        f.frame(2);
+        require(!f.frontend.currentConfig().minimap_visible, "minimap toggle collapses minimap_visible");
+        require((f.frontend.demandState().flags & kDemandMinimap) == 0,
+                "collapsed minimap clears kDemandMinimap demand flag");
+        require(std::any_of(f.commands.begin(), f.commands.end(), [](const UiCommand& c) {
+                    return c.type == CommandType::SaveConfig && !c.config_payload.minimap_visible;
+                }),
+                "collapsing minimap emits SaveConfig with minimap_visible=false");
+        const float collapsed_h = phase3Window("##ModernUiMinimapIsland")->Rect().GetHeight();
+        require(collapsed_h < expanded_h - 60.0f && collapsed_h < 48.0f,
+                "collapsed minimap renders as compact single-row capsule");
+
+        // 再次点击展开按钮恢复展开态
+        f.commands.clear();
+        phase3Click(f, "##ModernUiMinimapIsland", "###MinimapToggle");
+        f.frame(2);
+        require(f.frontend.currentConfig().minimap_visible &&
+                (f.frontend.demandState().flags & kDemandMinimap) != 0,
+                "clicking toggle again expands minimap and restores kDemandMinimap");
+        require(std::any_of(f.commands.begin(), f.commands.end(), [](const UiCommand& c) {
+                    return c.type == CommandType::SaveConfig && c.config_payload.minimap_visible;
+                }),
+                "expanding minimap emits SaveConfig with minimap_visible=true");
+
+        // 记录全尺寸底栏几何，打开设置抽屉切换 compact_icon_dock 并校验 SaveConfig 与底栏尺寸缩小
+        const ImRect dock_full = phase3Window("##ModernUiBottomDock")->Rect();
+        phase3Click(f, "##ModernUiTopBar", "设置[F10]");
+        f.frame(2);
+        require(activeWin("##ModernUiSettingsDrawer") && !activeWin("##ModernUiMinimapIsland"),
+                "opening settings drawer hides minimap island to avoid right-edge overlap");
+
+        f.commands.clear();
+        phase3Click(f, "##ModernUiSettingsDrawer", "##CompactIconDockToggle");
+        f.frame(2);
+        require(f.frontend.currentConfig().compact_icon_dock,
+                "settings drawer toggle sets compact_icon_dock=true");
+        require(std::any_of(f.commands.begin(), f.commands.end(), [](const UiCommand& c) {
+                    return c.type == CommandType::SaveConfig && c.config_payload.compact_icon_dock;
+                }),
+                "toggling compact_icon_dock emits SaveConfig");
+
+        const ImRect dock_compact = phase3Window("##ModernUiBottomDock")->Rect();
+        require(dock_compact.GetWidth() < dock_full.GetWidth() - 120.0f &&
+                dock_compact.GetHeight() < dock_full.GetHeight() - 8.0f,
+                "compact_icon_dock reduces bottom dock width and height");
+        require(std::fabs(dock_compact.Max.y - (800.0f - 10.0f)) < 1.0f,
+                "compact bottom dock remains floating 10px above bottom");
+
+        // 关闭设置抽屉后验证左侧紧凑告警栏「一键清空」按钮生效
+        phase3Click(f, "##ModernUiTopBar", "设置[F10]");
+        f.frame(2);
+        require(activeWin("##ModernUiAlertStack"), "left compact alert rail visible after closing settings");
+        phase3Click(f, "##ModernUiAlertStack", "##AlertClearAll");
+        f.frame(2);
+        require(!activeWin("##ModernUiAlertStack"), "clicking AlertClearAll clears all visible alerts");
+
+        SDL_SetRenderTarget(f.renderer, nullptr);
+        SDL_DestroyTexture(target_texture);
+        ImGui::SetCurrentContext(nullptr);
+    }
+
+    // 3. 多分辨率（1280×800 / 1920×1080 / 2560×1440）浮岛越界、无横向滚动、缝隙穿透与互不重叠检查
+    for (const auto& [w, h] : std::array<std::pair<int, int>, 3>{{
+             {1280, 800},
+             {1920, 1080},
+             {2560, 1440},
+         }}) {
+        Fixture f(w, h);
+        auto target_texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 1, 1);
+        require(target_texture && SDL_SetRenderTarget(f.renderer, target_texture) == 0, "Step4 multi-res target");
+        f.snapshot = makeRichTakeoverSnapshot(w, h);
+
+        ModConfig config{};
+        config.custom_font_path = testLatinFontPath();
+        ImGuiMemFreeFunc free_fn;
+        ImGui::GetAllocatorFunctions(&phase3Allocator, &free_fn, &phase3AllocatorData);
+        ImGui::SetAllocatorFunctions(phase3Alloc, free_fn, phase3AllocatorData);
+        f.init(config);
+        ImGui::SetAllocatorFunctions(phase3Allocator, free_fn, phase3AllocatorData);
+        ImGui::SetCurrentContext(phase3Context);
+        f.frame(3);
+
+        const float top_h = M1Hud::topBarHeight(ImVec2(static_cast<float>(w), static_cast<float>(h)), 1.0f);
+        const ImRect top_r = phase3Window("##ModernUiTopBar")->Rect();
+        const ImRect mm_r = phase3Window("##ModernUiMinimapIsland")->Rect();
+        const ImRect alert_r = phase3Window("##ModernUiAlertStack")->Rect();
+        const ImRect card_r = phase3Window("##ModernUiSelectedCard")->Rect();
+        const ImGuiWindow* dock_w = phase3Window("##ModernUiBottomDock");
+        const ImRect dock_r = dock_w->Rect();
+        const ImRect tile_r = phase3Window("##ModernUiSelectedTileCapsule")->Rect();
+
+        auto inCanvas = [&](const ImRect& r, const char* msg) {
+            require(r.GetWidth() > 0.0f && r.GetHeight() > 0.0f &&
+                    r.Min.x >= -0.5f && r.Max.x <= static_cast<float>(w) + 0.5f &&
+                    r.Min.y >= -0.5f && r.Max.y <= static_cast<float>(h) + 0.5f,
+                    msg);
+        };
+        auto overlap = [](const ImRect& a, const ImRect& b) {
+            return a.Min.x < b.Max.x - 0.5f && a.Max.x > b.Min.x + 0.5f &&
+                   a.Min.y < b.Max.y - 0.5f && a.Max.y > b.Min.y + 0.5f;
+        };
+
+        inCanvas(top_r, "top floating bar stays within canvas");
+        inCanvas(mm_r, "minimap island stays within canvas");
+        inCanvas(alert_r, "left alert rail stays within canvas");
+        inCanvas(card_r, "selected entity card stays within canvas");
+        inCanvas(dock_r, "bottom 3-island dock stays within canvas");
+        inCanvas(tile_r, "selected tile capsule stays within canvas");
+
+        require(dock_w->ScrollMax.x <= 1.0f,
+                "bottom 3-island dock fits centered with zero horizontal scrollbar at 1280/1920/2560");
+        require(alert_r.Min.x >= 10.0f && alert_r.Max.x <= 80.0f,
+                "compact icon alert rail resides on left edge without blocking center canvas");
+        require(mm_r.Min.y >= top_h - 0.5f && alert_r.Min.y >= top_h - 0.5f,
+                "minimap island and alert rail start cleanly below top floating islands");
+
+        const std::array<ImRect, 5> islands = {mm_r, alert_r, card_r, dock_r, tile_r};
+        for (size_t i = 0; i < islands.size(); ++i) {
+            for (size_t j = i + 1; j < islands.size(); ++j) {
+                require(!overlap(islands[i], islands[j]),
+                        "all floating HUD islands must have zero pairwise overlap");
+            }
+        }
+
+        // 验证顶部两浮岛之间缝隙与底部三岛之间缝隙均穿透点击到地图（发射 SelectMapTile）
+        {
+            const int top_gap_x = static_cast<int>(static_cast<float>(w) * 0.58f);
+            const int top_gap_y = 24;
+            f.commands.clear();
+            f.click(top_gap_x, top_gap_y);
+            require(f.has(CommandType::SelectMapTile),
+                    "gap between top floating islands passes clicks through to world map");
+
+            const int dock_gap_x = static_cast<int>(dock_r.Min.x + 332.0f);
+            const int dock_gap_y = static_cast<int>((dock_r.Min.y + dock_r.Max.y) * 0.5f);
+            f.commands.clear();
+            f.click(dock_gap_x, dock_gap_y);
+            require(f.has(CommandType::SelectMapTile),
+                    "gap between bottom dock islands passes clicks through to world map");
+        }
+
+        SDL_SetRenderTarget(f.renderer, nullptr);
+        SDL_DestroyTexture(target_texture);
+        ImGui::SetCurrentContext(nullptr);
+    }
+}
+
+void m10HeroAndM6CategoryIconsVisualCheck() {
+    // 1. M10 标题页加载 title_hero.png，绘制全屏等比 aspect-cover 纹理图元且窗口/浮岛无越界
+    {
+        constexpr int kW = 1280;
+        constexpr int kH = 800;
+        Fixture f(kW, kH);
+        auto target_texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 1, 1);
+        require(target_texture && SDL_SetRenderTarget(f.renderer, target_texture) == 0,
+                "M10 hero visual check raster target");
+
+        auto lc = std::make_shared<Phase10LifecycleSnapshot>();
+        lc->generation = 1;
+        lc->screen = LifecycleScreenKind::Title;
+        lc->title.version_text = "v53.17";
+        lc->title.can_continue = true;
+        lc->title.can_start_world = true;
+        lc->title.can_new_world = true;
+        lc->title.can_mods = true;
+        lc->title.can_settings = true;
+        lc->title.saves.push_back(SaveSlotEntry{0, 1, "地下柱厅要塞", "黑曜世界", "region1-001", 108, 0});
+
+        f.snapshot.world_loaded = false;
+        f.snapshot.in_dwarfmode_default = false;
+        f.snapshot.in_fortress_mode = false;
+        f.snapshot.ui_takeover_active = true;
+        f.snapshot.takeover_scope = TakeoverScope::SystemLifecycle;
+        f.snapshot.lifecycle = lc;
+
+        ModConfig config{};
+        config.custom_font_path = testLatinFontPath();
+        ImGuiMemFreeFunc free_fn;
+        ImGui::GetAllocatorFunctions(&phase3Allocator, &free_fn, &phase3AllocatorData);
+        ImGui::SetAllocatorFunctions(phase3Alloc, free_fn, phase3AllocatorData);
+        f.init(config);
+        ImGui::SetAllocatorFunctions(phase3Allocator, free_fn, phase3AllocatorData);
+        ImGui::SetCurrentContext(phase3Context);
+        f.frame(2);
+
+        const ImTextureID font_tex = ImGui::GetIO().Fonts->TexID;
+        bool found_fullscreen_hero_quad = false;
+        const ImDrawData* dd = ImGui::GetDrawData();
+        require(dd != nullptr && dd->CmdListsCount > 0, "M10 title produces valid ImDrawData");
+        for (int i = 0; i < dd->CmdListsCount; ++i) {
+            const ImDrawList* dl = dd->CmdLists[i];
+            for (int c = 0; c < dl->CmdBuffer.Size; ++c) {
+                const ImDrawCmd& cmd = dl->CmdBuffer[c];
+                const ImTextureID tid = cmd.GetTexID();
+                if (tid == 0 || tid == font_tex || cmd.ElemCount < 6) {
+                    continue;
+                }
+                float min_x = 1e9f, min_y = 1e9f, max_x = -1e9f, max_y = -1e9f;
+                bool uvs_valid = true;
+                for (unsigned int e = 0; e < cmd.ElemCount; ++e) {
+                    const ImDrawIdx idx = dl->IdxBuffer[static_cast<int>(cmd.IdxOffset + e)];
+                    const ImDrawVert& v = dl->VtxBuffer[static_cast<int>(cmd.VtxOffset + idx)];
+                    min_x = std::min(min_x, v.pos.x);
+                    min_y = std::min(min_y, v.pos.y);
+                    max_x = std::max(max_x, v.pos.x);
+                    max_y = std::max(max_y, v.pos.y);
+                    if (v.uv.x < -1e-4f || v.uv.x > 1.0001f || v.uv.y < -1e-4f || v.uv.y > 1.0001f) {
+                        uvs_valid = false;
+                    }
+                }
+                if (uvs_valid &&
+                    std::fabs(min_x) < 1.0f && std::fabs(min_y) < 1.0f &&
+                    std::fabs(max_x - static_cast<float>(kW)) < 1.0f &&
+                    std::fabs(max_y - static_cast<float>(kH)) < 1.0f) {
+                    found_fullscreen_hero_quad = true;
+                }
+            }
+        }
+        require(found_fullscreen_hero_quad,
+                "M10 title screen must render full-screen aspect-cover title_hero.png texture quad");
+
+        for (const char* wname : {"##ModernUiM10Lifecycle", "##M10TitleNav", "##M10TitleContent"}) {
+            const ImRect r = phase3Window(wname)->Rect();
+            require(r.Min.x >= -0.5f && r.Max.x <= static_cast<float>(kW) + 0.5f &&
+                    r.Min.y >= -0.5f && r.Max.y <= static_cast<float>(kH) + 0.5f,
+                    "M10 title floating islands stay strictly within viewport");
+        }
+        {
+            const ImRect content_r = phase3Window("##M10TitleContent")->Rect();
+            require(content_r.Max.x <= static_cast<float>(kW) * 0.75f,
+                    "M10 title widescreen content island leaves right hero art clearly visible");
+        }
+        require(ImGui::GetCurrentContext()->ColorStack.Size == 0,
+                "M10 title ColorStack balanced");
+
+        SDL_SetRenderTarget(f.renderer, nullptr);
+        SDL_DestroyTexture(target_texture);
+        ImGui::SetCurrentContext(nullptr);
+    }
+
+    // 2. M6 建造抽屉渲染 3 主页签与 8 大建筑分类图标，且纹理图元与 ColorStack 正常
+    {
+        constexpr int kW = 1280;
+        constexpr int kH = 800;
+        Fixture f(kW, kH);
+        auto target_texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 1, 1);
+        require(target_texture && SDL_SetRenderTarget(f.renderer, target_texture) == 0,
+                "M6 category icons visual check raster target");
+
+        f.snapshot.in_fortress_mode = true;
+        f.snapshot.ui_takeover_active = true;
+        f.snapshot.takeover_scope = TakeoverScope::Fortress;
+        f.snapshot.in_dwarfmode_default = true;
+        f.snapshot.viewport.logical_w = kW;
+        f.snapshot.viewport.logical_h = kH;
+        f.snapshot.viewport.map_dim_x = 40;
+        f.snapshot.viewport.map_dim_y = 25;
+        f.snapshot.viewport.viewport_zoom_factor = 128;
+        f.snapshot.construction = std::make_shared<Phase7ConstructionSnapshot>();
+
+        ModConfig config{};
+        config.custom_font_path = testLatinFontPath();
+        ImGuiMemFreeFunc free_fn;
+        ImGui::GetAllocatorFunctions(&phase3Allocator, &free_fn, &phase3AllocatorData);
+        ImGui::SetAllocatorFunctions(phase3Alloc, free_fn, phase3AllocatorData);
+        f.init(config);
+        ImGui::SetAllocatorFunctions(phase3Allocator, free_fn, phase3AllocatorData);
+        ImGui::SetCurrentContext(phase3Context);
+        f.frame(2);
+
+        phase3Click(f, "##ModernUiBottomDock", "建造 [V]");
+        f.frame(2);
+
+        const ImGuiWindow* dock = phase3Window("##ModernUiConstructionDock");
+        const ImRect dock_r = dock->Rect();
+        require(dock_r.Min.x >= -0.5f && dock_r.Max.x <= static_cast<float>(kW) + 0.5f &&
+                dock_r.Min.y >= -0.5f && dock_r.Max.y <= static_cast<float>(kH) + 0.5f,
+                "M6 floating construction drawer stays within viewport");
+
+        static constexpr const char* kAllEightCategories[] = {
+            "地形墙地", "生产车间", "冶炼熔炉", "生活家具",
+            "门窗格栅", "农田道路桥梁", "陷阱攻城", "机械动力",
+        };
+        for (const char* cat : kAllEightCategories) {
+            const ImVec2 pt = phase3Locate(f, "##ModernUiConstructionDock", cat);
+            require(dock_r.Contains(pt), "M6 blueprint category chip lies inside construction drawer");
+        }
+
+        const ImTextureID font_tex = ImGui::GetIO().Fonts->TexID;
+        int icon_quads_in_drawer = 0;
+        const ImDrawData* dd = ImGui::GetDrawData();
+        for (int i = 0; i < dd->CmdListsCount; ++i) {
+            const ImDrawList* dl = dd->CmdLists[i];
+            for (int c = 0; c < dl->CmdBuffer.Size; ++c) {
+                const ImDrawCmd& cmd = dl->CmdBuffer[c];
+                const ImTextureID tid = cmd.GetTexID();
+                if (tid == 0 || tid == font_tex || cmd.ElemCount < 6) {
+                    continue;
+                }
+                const ImDrawIdx idx = dl->IdxBuffer[static_cast<int>(cmd.IdxOffset)];
+                const ImVec2 pos = dl->VtxBuffer[static_cast<int>(cmd.VtxOffset + idx)].pos;
+                if (dock_r.Contains(pos)) {
+                    icon_quads_in_drawer += static_cast<int>(cmd.ElemCount / 6);
+                }
+            }
+        }
+        require(icon_quads_in_drawer >= 11,
+                "M6 blueprint tab must render >= 11 atlas icon quads (3 main tabs + 8 blueprint categories)");
+        require(ImGui::GetCurrentContext()->ColorStack.Size == 0,
+                "M6 blueprint tab ColorStack balanced");
+
+        SDL_SetRenderTarget(f.renderer, nullptr);
+        SDL_DestroyTexture(target_texture);
+        ImGui::SetCurrentContext(nullptr);
+    }
+}
+
+void astraHighFixesAndDeviceResetRegression() {
+    // (a) 1280x800 @ 200% 缩放下，##ModernUiBottomDock 存在横向滚动条时，
+    //     点击/拖动滚动条（含浮岛缝隙正下方轨道）被 UI 消费且绝不发射 SelectMapTile / ApplyDesignationBox
+    {
+        constexpr int kW = 1280;
+        constexpr int kH = 800;
+        Fixture f(kW, kH);
+        auto target_texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 1, 1);
+        require(target_texture && SDL_SetRenderTarget(f.renderer, target_texture) == 0,
+                "bottom dock hscroll regression target");
+
+        f.snapshot.in_fortress_mode = true;
+        f.snapshot.ui_takeover_active = true;
+        f.snapshot.takeover_scope = TakeoverScope::Fortress;
+        f.snapshot.in_dwarfmode_default = true;
+        f.snapshot.viewport.window_x = 10;
+        f.snapshot.viewport.window_y = 10;
+        f.snapshot.viewport.window_z = 42;
+        f.snapshot.viewport.origin_x = 0;
+        f.snapshot.viewport.origin_y = 0;
+        f.snapshot.viewport.map_dim_x = 40;
+        f.snapshot.viewport.map_dim_y = 25;
+        f.snapshot.viewport.viewport_zoom_factor = 128;
+        f.snapshot.viewport.logical_w = kW;
+        f.snapshot.viewport.logical_h = kH;
+        f.snapshot.construction = std::make_shared<Phase7ConstructionSnapshot>();
+
+        ModConfig config{};
+        config.ui_scale = 2.0f;
+        config.custom_font_path = testLatinFontPath();
+        ImGuiMemFreeFunc free_fn;
+        ImGui::GetAllocatorFunctions(&phase3Allocator, &free_fn, &phase3AllocatorData);
+        ImGui::SetAllocatorFunctions(phase3Alloc, free_fn, phase3AllocatorData);
+        f.init(config);
+        ImGui::SetAllocatorFunctions(phase3Allocator, free_fn, phase3AllocatorData);
+        ImGui::SetCurrentContext(phase3Context);
+        f.frame(3);
+
+        ImGuiWindow* dock_w = phase3Window("##ModernUiBottomDock");
+        const ImRect dock_r = dock_w->Rect();
+        require(dock_w->ScrollMax.x > 0.5f,
+                "1280x800 @ 200% bottom dock must have horizontal scrollbar");
+
+        const float sb_h = ImGui::GetStyle().ScrollbarSize;
+        const int sb_y = static_cast<int>(dock_r.Max.y - sb_h * 0.5f);
+        const int sb_x0 = static_cast<int>(dock_r.Min.x + 80.0f);
+        const int sb_x1 = static_cast<int>(dock_r.Min.x + 320.0f);
+
+        // 普通态：拖动横向滚动条滑块必须滚动底栏且不触发 SelectMapTile
+        f.commands.clear();
+        require(f.motion(sb_x0, sb_y) && f.frontend.wantCaptureMouse(),
+                "hovering bottom dock horizontal scrollbar captured by UI");
+        require(f.button(sb_x0, sb_y, true), "scrollbar press captured by UI");
+        f.frame(1);
+        require(f.motion(sb_x1, sb_y), "scrollbar drag captured by UI");
+        f.frame(1);
+        require(f.button(sb_x1, sb_y, false), "scrollbar release captured by UI");
+        f.frame(2);
+        require(dock_w->Scroll.x > 1.0f, "dragging bottom dock scrollbar updates Scroll.x");
+        require(!f.has(CommandType::SelectMapTile) && !f.has(CommandType::ApplyDesignationBox),
+                "dragging bottom dock scrollbar must not emit map selection or designation commands");
+
+        // 激活 M6 挖掘框选工具后，在岛1/岛2缝隙正下方的滚动条轨道处点击与拖动仍不得触发地图施工
+        require(phase3Key(f, SDLK_b, true) && phase3Key(f, SDLK_b, false), "open M6 designation tab via B");
+        f.frame(2);
+        phase3Click(f, "##M6DesigPane", "挖矿");
+        f.frame(2);
+
+        const int gap_sb_x0 = static_cast<int>(std::clamp(dock_r.Min.x + 528.0f - dock_w->Scroll.x,
+                                                          dock_r.Min.x + 16.0f,
+                                                          dock_r.Max.x - 120.0f));
+        const int gap_sb_x1 = gap_sb_x0 + 80;
+        f.commands.clear();
+        require(f.motion(gap_sb_x0, sb_y), "scrollbar track motion captured while M6 tool active");
+        require(f.button(gap_sb_x0, sb_y, true), "scrollbar track down captured while M6 tool active");
+        f.frame(1);
+        require(f.motion(gap_sb_x1, sb_y), "scrollbar track drag captured while M6 tool active");
+        f.frame(1);
+        require(f.button(gap_sb_x1, sb_y, false), "scrollbar track up captured while M6 tool active");
+        f.frame(2);
+        require(!f.has(CommandType::SelectMapTile) && !f.has(CommandType::ApplyDesignationBox),
+                "dragging bottom dock scrollbar while M6 tool active must not emit map selection or construction commands");
+
+        SDL_SetRenderTarget(f.renderer, nullptr);
+        SDL_DestroyTexture(target_texture);
+        ImGui::SetCurrentContext(nullptr);
+    }
+
+    // (b) 先 SDL_DestroyRenderer(renderer) 再调用 frontend.shutdownDetached() 不崩溃
+    {
+        SDL_Window* win = SDL_CreateWindow("Detached shutdown regression", 0, 0, 1024, 768, SDL_WINDOW_HIDDEN);
+        require(win != nullptr, "create detached shutdown window");
+        SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+        require(ren != nullptr, "create detached shutdown renderer");
+
+        UiFrontend frontend;
+        ModConfig config{};
+        config.custom_font_path = testLatinFontPath();
+        require(frontend.init(win, ren, "/nonexistent/detached", "/nonexistent/detached/hack", config),
+                "detached shutdown frontend init");
+
+        FortressSnapshot snap{};
+        snap.world_loaded = true;
+        snap.map_loaded = true;
+        snap.in_fortress_mode = true;
+        snap.in_dwarfmode_default = true;
+        snap.ui_takeover_active = true;
+        snap.takeover_scope = TakeoverScope::Fortress;
+        snap.map_size_x = 64;
+        snap.map_size_y = 64;
+        snap.viewport.logical_w = 1024;
+        snap.viewport.logical_h = 768;
+        auto mm = std::make_shared<MinimapSnapshot>();
+        mm->generation = 1;
+        mm->z = 40;
+        mm->map_size_x = 64;
+        mm->map_size_y = 64;
+        mm->width = 32;
+        mm->height = 32;
+        mm->rgba.assign(32u * 32u * 4u, 0xAAu);
+        snap.minimap = mm;
+
+        std::vector<UiCommand> cmds;
+        SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
+        SDL_RenderClear(ren);
+        frontend.renderFrame(win, ren, snap, {}, cmds);
+        frontend.renderFrame(win, ren, snap, {}, cmds);
+
+        // 模拟宿主先行销毁 SDL_Renderer，释放其管理的全部纹理后再通知前端做分离清理
+        SDL_DestroyRenderer(ren);
+        ren = nullptr;
+
+        frontend.shutdownDetached();
+        // 二次调用与析构阶段均应安全无副作用
+        frontend.shutdownDetached();
+        frontend.shutdown();
+
+        SDL_DestroyWindow(win);
+    }
+
+    // (c) 发送 SDL_RENDER_DEVICE_RESET 事件返回 false，且下一帧自动重建 IconAtlas 纹理并正常渲染 56 枚图标与标题图
+    {
+        constexpr int kW = 1280;
+        constexpr int kH = 800;
+        Fixture f(kW, kH);
+        auto target_texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 1, 1);
+        require(target_texture && SDL_SetRenderTarget(f.renderer, target_texture) == 0,
+                "device reset regression target");
+
+        auto lc = std::make_shared<Phase10LifecycleSnapshot>();
+        lc->generation = 1;
+        lc->screen = LifecycleScreenKind::Title;
+        lc->title.version_text = "v53.17";
+        lc->title.can_continue = true;
+        lc->title.can_start_world = true;
+        lc->title.saves.push_back(SaveSlotEntry{0, 1, "铁砧要塞", "山脉世界", "region1-001", 105, 0});
+
+        f.snapshot.world_loaded = false;
+        f.snapshot.in_dwarfmode_default = false;
+        f.snapshot.in_fortress_mode = false;
+        f.snapshot.ui_takeover_active = true;
+        f.snapshot.takeover_scope = TakeoverScope::SystemLifecycle;
+        f.snapshot.lifecycle = lc;
+
+        ModConfig config{};
+        config.custom_font_path = testLatinFontPath();
+        ImGuiMemFreeFunc free_fn;
+        ImGui::GetAllocatorFunctions(&phase3Allocator, &free_fn, &phase3AllocatorData);
+        ImGui::SetAllocatorFunctions(phase3Alloc, free_fn, phase3AllocatorData);
+        f.init(config);
+        ImGui::SetAllocatorFunctions(phase3Allocator, free_fn, phase3AllocatorData);
+        ImGui::SetCurrentContext(phase3Context);
+        f.frame(2);
+
+        auto findFullscreenHeroTex = [&](int w, int h) -> ImTextureID {
+            const ImTextureID font_tex = ImGui::GetIO().Fonts->TexID;
+            const ImDrawData* dd = ImGui::GetDrawData();
+            if (dd == nullptr) return 0;
+            for (int i = 0; i < dd->CmdListsCount; ++i) {
+                const ImDrawList* dl = dd->CmdLists[i];
+                for (int c = 0; c < dl->CmdBuffer.Size; ++c) {
+                    const ImDrawCmd& cmd = dl->CmdBuffer[c];
+                    const ImTextureID tid = cmd.GetTexID();
+                    if (tid == 0 || tid == font_tex || cmd.ElemCount < 6) continue;
+                    float min_x = 1e9f, min_y = 1e9f, max_x = -1e9f, max_y = -1e9f;
+                    for (unsigned int e = 0; e < cmd.ElemCount; ++e) {
+                        const ImDrawIdx idx = dl->IdxBuffer[static_cast<int>(cmd.IdxOffset + e)];
+                        const ImDrawVert& v = dl->VtxBuffer[static_cast<int>(cmd.VtxOffset + idx)];
+                        min_x = std::min(min_x, v.pos.x);
+                        min_y = std::min(min_y, v.pos.y);
+                        max_x = std::max(max_x, v.pos.x);
+                        max_y = std::max(max_y, v.pos.y);
+                    }
+                    if (std::fabs(min_x) < 1.0f && std::fabs(min_y) < 1.0f &&
+                        std::fabs(max_x - static_cast<float>(w)) < 1.0f &&
+                        std::fabs(max_y - static_cast<float>(h)) < 1.0f) {
+                        return tid;
+                    }
+                }
+            }
+            return 0;
+        };
+
+        require(findFullscreenHeroTex(kW, kH) != 0,
+                "title hero texture rendered before SDL_RENDER_DEVICE_RESET");
+
+        // 发送 SDL_RENDER_DEVICE_RESET：必须返回 false 透传给游戏引擎
+        SDL_Event reset_ev{};
+        reset_ev.type = SDL_RENDER_DEVICE_RESET;
+        require(!f.frontend.processSdlEvent(reset_ev),
+                "SDL_RENDER_DEVICE_RESET must return false to pass through to host engine");
+
+        // 下一帧自动重建字体纹理与 IconAtlas（含 title_hero.png 与全部图标）
+        f.frame(2);
+        require(ImGui::GetIO().Fonts->TexID != 0,
+                "font texture rebuilt after SDL_RENDER_DEVICE_RESET");
+        require(findFullscreenHeroTex(kW, kH) != 0,
+                "title hero texture rebuilt and rendered after SDL_RENDER_DEVICE_RESET");
+
+        // 切至要塞接管态并附带固定 generation=1 的小地图快照，校验小地图与图标图集均可正常重建绘制
+        f.snapshot.world_loaded = true;
+        f.snapshot.map_loaded = true;
+        f.snapshot.in_fortress_mode = true;
+        f.snapshot.in_dwarfmode_default = true;
+        f.snapshot.ui_takeover_active = true;
+        f.snapshot.takeover_scope = TakeoverScope::Fortress;
+        f.snapshot.map_size_x = 128;
+        f.snapshot.map_size_y = 96;
+        f.snapshot.viewport = {20, 16, 42, 128, 0, 0, 40, 25, kW, kH};
+        auto mm = std::make_shared<MinimapSnapshot>();
+        mm->generation = 1;
+        mm->z = 42;
+        mm->map_size_x = 128;
+        mm->map_size_y = 96;
+        mm->width = 64;
+        mm->height = 48;
+        mm->rgba.assign(64u * 48u * 4u, 0xCCu);
+        f.snapshot.minimap = mm;
+        f.frame(2);
+
+        // 再发一次 SDL_RENDER_DEVICE_RESET（同一小地图 generation=1 不变），验证小地图缓存被清空并立即重传
+        require(!f.frontend.processSdlEvent(reset_ev),
+                "second SDL_RENDER_DEVICE_RESET returns false");
+        f.frame(2);
+
+        const ImTextureID font_tex = ImGui::GetIO().Fonts->TexID;
+        const ImRect dock_r = phase3Window("##ModernUiBottomDock")->Rect();
+        const ImRect mm_r = phase3Window("##ModernUiMinimapIsland")->Rect();
+        int dock_icon_quads = 0;
+        int minimap_tex_quads = 0;
+        const ImDrawData* dd = ImGui::GetDrawData();
+        require(dd != nullptr && dd->CmdListsCount > 0, "valid ImDrawData after device reset");
+        for (int i = 0; i < dd->CmdListsCount; ++i) {
+            const ImDrawList* dl = dd->CmdLists[i];
+            for (int c = 0; c < dl->CmdBuffer.Size; ++c) {
+                const ImDrawCmd& cmd = dl->CmdBuffer[c];
+                const ImTextureID tid = cmd.GetTexID();
+                if (tid == 0 || tid == font_tex || cmd.ElemCount < 6) continue;
+                const ImDrawIdx idx = dl->IdxBuffer[static_cast<int>(cmd.IdxOffset)];
+                const ImVec2 pos = dl->VtxBuffer[static_cast<int>(cmd.VtxOffset + idx)].pos;
+                if (dock_r.Contains(pos)) {
+                    dock_icon_quads += static_cast<int>(cmd.ElemCount / 6);
+                }
+                if (mm_r.Contains(pos)) {
+                    minimap_tex_quads += static_cast<int>(cmd.ElemCount / 6);
+                }
+            }
+        }
+        require(dock_icon_quads >= 19,
+                "bottom dock renders rebuilt atlas icon quads after SDL_RENDER_DEVICE_RESET");
+        require(minimap_tex_quads >= 1,
+                "minimap texture is re-uploaded and rendered after SDL_RENDER_DEVICE_RESET");
+
+        // 同步校验 IconAtlas 经历 shutdown(true) -> init() 重建后全部 56 枚图标与标题图完整可用
+        IconAtlas atlas;
+        require(atlas.init(f.renderer, "/nonexistent/reset", "/nonexistent/reset/hack"),
+                "IconAtlas initial load succeeds");
+        atlas.shutdown(true);
+        require(!atlas.hasAtlas() && !atlas.hasIconMips() && !atlas.hasParchmentTexture() && !atlas.hasTitleHero(),
+                "IconAtlas cleared before rebuild");
+        require(atlas.init(f.renderer, "/nonexistent/reset", "/nonexistent/reset/hack"),
+                "IconAtlas rebuild after shutdown(true) succeeds");
+        require(atlas.hasAtlas() && atlas.hasIconMips() &&
+                atlas.hasParchmentTexture() && atlas.parchmentTexture() != 0 &&
+                atlas.hasTitleHero() && atlas.titleHeroTexture() != 0,
+                "rebuilt IconAtlas restores atlas, mips, parchment and title hero textures");
+        {
+            ImGuiContext* prev_ctx = ImGui::GetCurrentContext();
+            ImGuiContext* scratch_ctx = ImGui::CreateContext();
+            ImGui::SetCurrentContext(scratch_ctx);
+            ImGui::GetIO().DisplaySize = ImVec2(512.0f, 512.0f);
+            unsigned char* px = nullptr;
+            int pw = 0, ph = 0;
+            ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&px, &pw, &ph);
+            ImGui::NewFrame();
+            ImDrawList* dl = ImGui::GetBackgroundDrawList();
+            for (size_t i = 0; i < static_cast<size_t>(IconId::Count); ++i) {
+                const float x = static_cast<float>((i % 14u) * 28u);
+                const float y = static_cast<float>((i / 14u) * 28u);
+                atlas.drawIcon(dl, static_cast<IconId>(i), ImVec2(x, y), ImVec2(x + 24.0f, y + 24.0f));
+            }
+            unsigned int rebuilt_indices = 0;
+            for (int i = 0; i < dl->CmdBuffer.Size; ++i) {
+                const ImDrawCmd& cmd = dl->CmdBuffer[i];
+                if (cmd.ElemCount > 0 && cmd.GetTexID() != 0) {
+                    rebuilt_indices += cmd.ElemCount;
+                }
+            }
+            require(rebuilt_indices == 56u * 6u,
+                    "rebuilt IconAtlas renders all 56 icons as textured atlas quads");
+            ImGui::EndFrame();
+            ImGui::DestroyContext(scratch_ctx);
+            ImGui::SetCurrentContext(prev_ctx);
+        }
+
+        SDL_SetRenderTarget(f.renderer, nullptr);
+        SDL_DestroyTexture(target_texture);
+        ImGui::SetCurrentContext(nullptr);
+    }
+}
+
+void fontAtlas200ScaleAndCompactGlyphs() {
+    SDL_Window* win = SDL_CreateWindow("FontAtlas200", 0, 0, 1280, 800, SDL_WINDOW_HIDDEN);
+    require(win != nullptr, "create window for 200% font atlas regression");
+    SDL_Renderer* ren = SDL_CreateRenderer(win, -1, SDL_RENDERER_SOFTWARE);
+    require(ren != nullptr, "create renderer for 200% font atlas regression");
+
+    ImGuiContext* ctx = ImGui::CreateContext();
+    ImGui::SetCurrentContext(ctx);
+    require(ImGui_ImplSDLRenderer2_Init(ren), "init SDLRenderer2 backend for font atlas regression");
+
+    FontManager fm;
+    for (const float sc : {1.0f, 1.5f, 2.0f}) {
+        require(fm.rebuild(sc, "", "", true), "FontManager::rebuild succeeds across 100%/150%/200%");
+        ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+        require(atlas != nullptr && atlas->TexWidth > 0 && atlas->TexWidth <= 4096 &&
+                atlas->TexHeight > 0 && atlas->TexHeight <= 4096,
+                "font atlas dimensions stay within 4096x4096 across 100%/150%/200%");
+        require(atlas->TexID != 0, "font atlas texture uploaded successfully (TexID != 0)");
+        std::cout << "  FontAtlas@" << static_cast<int>(sc * 100.0f) << "%: "
+                  << atlas->TexWidth << "x" << atlas->TexHeight << std::endl;
+    }
+
+    ImFont* caption = fm.captionFont();
+    require(caption != nullptr && caption->IsLoaded(), "caption font is loaded at 200% scale");
+    if (fm.activeFontPath() != "(ImGui Default)") {
+        require(caption->FindGlyphNoFallback(static_cast<ImWchar>(0x62DF)) != nullptr,
+                "compact_ui_ranges caption font contains glyph '拟' (U+62DF)");
+        require(caption->FindGlyphNoFallback(static_cast<ImWchar>(0x5E27)) != nullptr,
+                "compact_ui_ranges caption font contains glyph '帧' (U+5E27)");
+        require(caption->FindGlyphNoFallback(static_cast<ImWchar>(0x6E32)) != nullptr,
+                "compact_ui_ranges caption font contains glyph '渲' (U+6E32)");
+    }
+
+    ImGui_ImplSDLRenderer2_Shutdown();
+    ImGui::DestroyContext(ctx);
+    SDL_DestroyRenderer(ren);
+    SDL_DestroyWindow(win);
+}
+
+bool containsCjkUnified(std::string_view text, std::string* out_sample = nullptr) noexcept {
+    for (size_t i = 0; i + 2 < text.size(); ++i) {
+        const unsigned char a = static_cast<unsigned char>(text[i]);
+        const unsigned char b = static_cast<unsigned char>(text[i + 1]);
+        const unsigned char c = static_cast<unsigned char>(text[i + 2]);
+        if ((a & 0xF0u) != 0xE0u || (b & 0xC0u) != 0x80u || (c & 0xC0u) != 0x80u) {
+            continue;
+        }
+        const uint32_t cp = (static_cast<uint32_t>(a & 0x0Fu) << 12) |
+                            (static_cast<uint32_t>(b & 0x3Fu) << 6) |
+                            static_cast<uint32_t>(c & 0x3Fu);
+        if (cp >= 0x4E00u && cp <= 0x9FFFu) {
+            if (out_sample != nullptr) {
+                const size_t lo = (i > 16) ? (i - 16) : 0;
+                const size_t hi = std::min(text.size(), i + 32);
+                out_sample->assign(text.data() + lo, hi - lo);
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
+void phaseBilingualAndDfcnParsing() {
+    // =========================================================================
+    // 1. 语言解析规则与 effectiveGlossaryMode 全组合校验
+    // =========================================================================
+    require(I18nManager::resolveUiLanguage(UiLanguage::Auto, true, false) == UiLanguage::ZhCn,
+            "Auto + DFCN resolves to ZhCn");
+    require(I18nManager::resolveUiLanguage(UiLanguage::Auto, true, true) == UiLanguage::ZhCn,
+            "Auto + DFCN + zh resolves to ZhCn");
+    require(I18nManager::resolveUiLanguage(UiLanguage::Auto, false, true) == UiLanguage::ZhCn,
+            "Auto + zh (no DFCN) resolves to ZhCn");
+    require(I18nManager::resolveUiLanguage(UiLanguage::Auto, false, false) == UiLanguage::EnUs,
+            "Auto + en (no DFCN) resolves to EnUs");
+    for (const bool dfcn : {false, true}) {
+        for (const bool sys_zh : {false, true}) {
+            require(I18nManager::resolveUiLanguage(UiLanguage::ZhCn, dfcn, sys_zh) == UiLanguage::ZhCn,
+                    "Forced ZhCn always resolves to ZhCn");
+            require(I18nManager::resolveUiLanguage(UiLanguage::EnUs, dfcn, sys_zh) == UiLanguage::EnUs,
+                    "Forced EnUs always resolves to EnUs");
+        }
+    }
+
+    {
+        I18nManager lang_mgr;
+        lang_mgr.setUiLanguage(UiLanguage::EnUs);
+        require(lang_mgr.isEnglishUi() && lang_mgr.resolvedUiLanguage() == UiLanguage::EnUs,
+                "setUiLanguage(EnUs) marks English UI active");
+        require(lang_mgr.effectiveGlossaryMode(GlossaryMode::GlossaryLookup) == GlossaryMode::Original,
+                "English UI forces GlossaryLookup to Original");
+        require(lang_mgr.effectiveGlossaryMode(GlossaryMode::Original) == GlossaryMode::Original,
+                "English UI keeps Original as Original");
+
+        lang_mgr.setUiLanguage(UiLanguage::ZhCn);
+        require(!lang_mgr.isEnglishUi() && lang_mgr.resolvedUiLanguage() == UiLanguage::ZhCn,
+                "setUiLanguage(ZhCn) marks Chinese UI active");
+        require(lang_mgr.effectiveGlossaryMode(GlossaryMode::GlossaryLookup) == GlossaryMode::GlossaryLookup,
+                "Chinese UI preserves GlossaryLookup");
+        require(lang_mgr.effectiveGlossaryMode(GlossaryMode::Original) == GlossaryMode::Original,
+                "Chinese UI preserves Original");
+    }
+
+#if !defined(_WIN32)
+    {
+        struct LocaleGuard {
+            struct Variable { const char* name; bool present; std::string value; };
+            std::vector<Variable> variables;
+            LocaleGuard() {
+                for (const auto name : {"LC_ALL", "LC_MESSAGES", "LANG"}) {
+                    const char* value = std::getenv(name);
+                    variables.push_back({name, value != nullptr, value ? value : ""});
+                }
+            }
+            ~LocaleGuard() {
+                for (const auto& variable : variables) {
+                    if (variable.present) setenv(variable.name, variable.value.c_str(), 1);
+                    else unsetenv(variable.name);
+                }
+            }
+        } locale_guard;
+        require(setenv("LC_ALL", "C", 1) == 0 && setenv("LC_MESSAGES", "zh_CN.UTF-8", 1) == 0 &&
+                setenv("LANG", "zh_CN.UTF-8", 1) == 0, "set locale priority test environment");
+        require(!I18nManager::detectSystemPrefersChinese(), "LC_ALL=C overrides Chinese lower-priority locales");
+        require(setenv("LC_ALL", "", 1) == 0, "clear LC_ALL for locale priority test");
+        require(I18nManager::detectSystemPrefersChinese(), "empty LC_ALL falls through to LC_MESSAGES");
+        require(setenv("LC_MESSAGES", "C", 1) == 0, "set non-Chinese LC_MESSAGES");
+        require(!I18nManager::detectSystemPrefersChinese(), "LC_MESSAGES=C overrides Chinese LANG");
+        require(unsetenv("LC_MESSAGES") == 0, "unset LC_MESSAGES for locale priority test");
+        require(I18nManager::detectSystemPrefersChinese(), "missing LC_MESSAGES falls through to LANG");
+    }
+#endif
+
+    // =========================================================================
+    // 2. DFCN 外部 TSV / 模板 / 复合词沙箱测试（全量隔离临时目录，RAII 清理）
+    // =========================================================================
+    {
+        struct SandboxGuard {
+            std::filesystem::path root;
+            explicit SandboxGuard(std::filesystem::path p) : root(std::move(p)) {}
+            ~SandboxGuard() {
+                std::error_code ec;
+                std::filesystem::remove_all(root, ec);
+            }
+        };
+
+        static unsigned long sandbox_seq = 0;
+#if defined(_WIN32)
+        const unsigned long pid = static_cast<unsigned long>(GetCurrentProcessId());
+#else
+        const unsigned long pid = static_cast<unsigned long>(getpid());
+#endif
+        const std::filesystem::path sandbox_root =
+            std::filesystem::temp_directory_path() /
+            ("modern-ui-dfcn-sandbox-" + std::to_string(pid) + "-" + std::to_string(++sandbox_seq));
+        SandboxGuard sandbox_guard(sandbox_root);
+
+        const std::filesystem::path runtime_dir = sandbox_root / "dfcn" / "data" / "runtime";
+        std::filesystem::create_directories(runtime_dir);
+
+        {
+            std::ofstream ofs(runtime_dir / "translations.tsv", std::ios::binary | std::ios::trunc);
+            require(ofs.is_open(), "create sandbox translations.tsv");
+            ofs << "# sandbox DFCN translations\n"
+                << "Sandbox Forge\t沙盒锻炉\thP\n"
+                << "Sandbox Hall\t沙盒大厅\thP\n"
+                << "Fortress\t要塞\thP\n"
+                << "{s} has struck {e} in the {s} ({d}/{d})\t{s1}在{s2}击中了{e1}（{d2}/{d1}）\thPt\n"
+                << "Crafted {d} {s} at {e}\t在{e}制作了{d}件{s}\twtl\n"
+                << "Press {k} to confirm\t按{k1}确认\thPt\n"
+                << "Release {k} to cancel\t松开{k}取消\thPt\n"
+                << "FlagQTerm\t禁用Q\tq\n"
+                << "FlagATerm\t禁用A\tPa\n"
+                << "FlagBTerm\t禁用B\thPb\n"
+                << "FlagUTerm\t禁用U\tu\n"
+                << "FlagVTerm\t禁用V\thPv\n"
+                << "FlagDTerm\t禁用D\tD\n"
+                << "FlagPureHTerm\t禁用纯H\th\n"
+                << "Blocked {s} template here\t不应加载{s}\tht\n"
+                << "BlockedQ {s} template here\t不应加载Q{s}\thPtq\n";
+        }
+        {
+            std::ofstream ofs(runtime_dir / "procedural-terms.tsv", std::ios::binary | std::ios::trunc);
+            require(ofs.is_open(), "create sandbox procedural-terms.tsv");
+            ofs << "# sandbox procedural terms\n"
+                << "Sandbox Forge\t不应覆盖翻译表\n"
+                << "gabbroic\t辉长质\n"
+                << "sunstone\tHEAD\t日光石\n"
+                << "obsidianite\tADJ\t黑曜质\n";
+        }
+        {
+            std::ofstream ofs(runtime_dir / "instrument-translations.tsv", std::ios::binary | std::ios::trunc);
+            require(ofs.is_open(), "create sandbox instrument-translations.tsv");
+            ofs << "# sandbox instrument translations\n"
+                << "INST_LUTE\tdwarven lute\t矮人鲁特琴\n";
+        }
+
+        {
+            std::ofstream civilization(runtime_dir / "civilization-name-terms.tsv");
+            civilization << "ARMOR\t护甲盟\n";
+            std::ofstream government(runtime_dir / "site-government-name-terms.tsv");
+            government << "ANVIL\t砧议会\n";
+        }
+
+        I18nManager i18n;
+        i18n.loadAll(sandbox_root.string(), (sandbox_root / "hack").string(), "");
+        i18n.setUiLanguage(UiLanguage::ZhCn);
+
+        require(i18n.status().dfcn_detected, "sandbox DFCN runtime detected");
+        require(i18n.status().dfcn_templates == 4,
+                "valid hPt, wtl and key templates loaded (ht/hPtq excluded)");
+        require(i18n.status().dfcn_entries >= 6, "sandbox DFCN entries loaded");
+
+        auto tr = [&](std::string_view raw) -> std::string {
+            const std::string_view res = i18n.translateTerm(raw, GlossaryMode::GlossaryLookup);
+            return std::string(res.data(), res.size());
+        };
+
+        // hP 精确匹配 + procedural/instrument 加载 + 不覆盖 translations.tsv
+        require(tr("Sandbox Forge") == "沙盒锻炉", "hP exact match works and is not overwritten by procedural-terms.tsv");
+        require(tr("Sandbox Hall") == "沙盒大厅", "hP exact match second entry");
+        require(tr("gabbroic") == "辉长质", "procedural-terms 2-col entry loaded");
+        require(tr("sunstone") == "日光石", "procedural-terms HEAD 3-col entry loaded");
+        require(tr("obsidianite") == "黑曜质", "procedural-terms ADJ 3-col entry loaded");
+        require(tr("dwarven lute") == "矮人鲁特琴", "instrument-translations 3-col entry loaded");
+
+        require(tr("Press Fortress to confirm") == "按Fortress确认",
+                "numbered {k1} preserves key text even when it has a glossary translation");
+        require(tr("Release Ctrl+Shift+Enter to cancel") == "松开Ctrl+Shift+Enter取消",
+                "sequential {k} preserves key sequence verbatim");
+
+        require(tr("ARMOR") != "护甲盟" && tr("ANVIL") != "砧议会",
+                "name-specific dictionaries do not override ordinary item terms");
+
+        // 受限标志位 q/a/b/u/v/D/纯h 及非法模板不被误加载
+        for (const char* blocked : {"FlagQTerm", "FlagATerm", "FlagBTerm", "FlagUTerm",
+                                    "FlagVTerm", "FlagDTerm", "FlagPureHTerm",
+                                    "Blocked Miner template here", "BlockedQ Miner template here"}) {
+            require(tr(blocked) == blocked, "restricted DFCN flags must not be loaded");
+        }
+
+        // hPt 编号占位符模板 ({s1}/{s2}/{e1}/{d2}/{d1}) 与 wtl 顺序模板
+        require(tr("Miner has struck Goblin in the Fortress (3/10)") == "矿工在要塞击中了哥布林（10/3）",
+                "hPt numbered template translates and reorders {s1}/{s2}/{e1}/{d2}/{d1}");
+        require(tr("Crafted 4 granite bed at Sandbox Forge") == "在沙盒锻炉制作了4件花岗岩床铺",
+                "wtl sequential template translates nested compound {s}, integer {d}, exact {e}");
+        require(tr("Crafted many granite bed at Sandbox Forge") == "Crafted many granite bed at Sandbox Forge",
+                "template {d} placeholder rejects non-integer capture");
+
+        // 品质符号与数量剥离还原
+        require(tr("-granite bed-") == "-花岗岩床铺-", "well-crafted dashes stripped and restored");
+        require(tr("«steel battle axe»") == "«精钢战斧»", "decorated guillemets stripped and restored");
+        require(tr("5 granite boulders") == "5 花岗岩原石", "leading count and plural boulder translated");
+        require(tr("iron bars [10]") == "铁锭 [10]", "bracketed quantity suffix preserved");
+
+        // 工单动词前缀与复合名词
+        require(tr("Make granite bed") == "制作花岗岩床铺", "work order verb prefix + compound noun translated");
+        require(tr("hematite battle axe") == "赤铁矿战斧", "compound material + weapon noun translated");
+
+        // 人名/专名守卫（原样保留，绝不半译）
+        require(tr("Urist McMiner") == "Urist McMiner", "proper name Urist McMiner preserved verbatim");
+        require(tr("Urist bed") == "Urist bed", "mixed unknown name + known noun never partially translated");
+
+        // Original 模式始终原样返回
+        require(i18n.translateTerm("Sandbox Forge", GlossaryMode::Original) == "Sandbox Forge",
+                "Original mode bypasses DFCN glossary");
+
+        // 动态缓存上限与 trimDynamicCacheIfNeeded() 校验
+        for (int i = 1; i <= 8192; ++i) {
+            const std::string key = std::to_string(i) + " granite boulders";
+            const std::string_view out = i18n.translateTerm(key, GlossaryMode::GlossaryLookup);
+            if (i == 1) {
+                require(out == "1 花岗岩原石", "dynamic cache stores first synthetic item");
+            }
+        }
+        require(tr("9000 granite boulders") == "9000 granite boulders",
+                "dynamic cache cap prevents unbounded growth before trim");
+        i18n.trimDynamicCacheIfNeeded();
+        require(tr("9000 granite boulders") == "9000 花岗岩原石",
+                "trimDynamicCacheIfNeeded clears dynamic cache and restores dynamic translation");
+
+#if defined(__linux__)
+        // Restore permissions before SandboxGuard removes the temporary files, including on failure.
+        struct PermissionsGuard {
+            std::filesystem::path path;
+            std::filesystem::perms original;
+            ~PermissionsGuard() {
+                std::error_code ec;
+                std::filesystem::permissions(path, original, ec);
+            }
+        } permissions_guard{runtime_dir / "translations.tsv",
+                            std::filesystem::status(runtime_dir / "translations.tsv").permissions()};
+        std::filesystem::permissions(permissions_guard.path, std::filesystem::perms::none);
+        require(!std::ifstream(permissions_guard.path).is_open(), "sandbox translations.tsv is unreadable");
+        i18n.loadAll(sandbox_root.string(), (sandbox_root / "hack").string(), "");
+        require(tr("Sandbox Hall") == "Sandbox Hall", "unreadable translations.tsv is skipped");
+        require(tr("gabbroic") == "辉长质" && tr("dwarven lute") == "矮人鲁特琴",
+                "other readable DFCN dictionaries survive unreadable translations.tsv");
+        require(tr("granite bed") == "花岗岩床铺", "builtin glossary survives unreadable DFCN file");
+        for (const auto language : {UiLanguage::ZhCn, UiLanguage::EnUs}) {
+            Fixture fixture;
+            ModConfig config;
+            config.ui_language = language;
+            fixture.init(config, false, sandbox_root.string());
+            fixture.frame();
+            require(fixture.frontend.localizationStatus().resolved_ui_language == language,
+                    "frontend initializes and renders with unreadable optional DFCN file");
+        }
+#endif
+    }
+
+    // =========================================================================
+    // 3. 英文 UI (UiLanguage::EnUs) 实渲染回归 + 语言热切换 + M6/M7 闭屉预览画布刷新
+    // =========================================================================
+    auto captureRenderedText = [](Fixture& f) -> std::string {
+        ImGuiContextHook hook;
+        hook.Type = ImGuiContextHookType_NewFramePost;
+        hook.Callback = [](ImGuiContext*, ImGuiContextHook*) {
+            ImGui::LogToBuffer();
+            GImGui->LogWindow = nullptr;
+        };
+        const auto id = ImGui::AddContextHook(GImGui, &hook);
+        f.frame();
+        ImGui::RemoveContextHook(GImGui, id);
+        std::string text = GImGui->LogBuffer.c_str();
+        ImGui::LogFinish();
+        return text;
+    };
+
+    auto assertNoChinese = [&](const std::string& text, const char* context) {
+        std::string sample;
+        if (containsCjkUnified(text, &sample)) {
+            throw std::runtime_error(std::string("Residual CJK in English UI [") + context + "]: " + sample);
+        }
+    };
+
+    auto sendKey = [](Fixture& f, SDL_Keycode sym, bool down, Uint16 mod = KMOD_NONE) {
+        SDL_Event e{};
+        e.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+        e.key.windowID = SDL_GetWindowID(f.window);
+        e.key.keysym.sym = sym;
+        e.key.keysym.scancode = SDL_GetScancodeFromKey(sym);
+        e.key.keysym.mod = mod;
+        e.key.state = down ? SDL_PRESSED : SDL_RELEASED;
+        return f.frontend.processSdlEvent(e);
+    };
+
+    // 3a. 要塞 HUD（含设置抽屉、M2–M9 核心面板）与 M6/M7 预览画布语言热切换
+    {
+        constexpr int kW = 1280;
+        constexpr int kH = 800;
+        Fixture f(kW, kH);
+        auto target_texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 1, 1);
+        require(target_texture && SDL_SetRenderTarget(f.renderer, target_texture) == 0,
+                "bilingual fortress regression target");
+
+        f.snapshot.in_fortress_mode = true;
+        f.snapshot.ui_takeover_active = true;
+        f.snapshot.takeover_scope = TakeoverScope::Fortress;
+        f.snapshot.in_dwarfmode_default = true;
+        f.snapshot.world_loaded = true;
+        f.snapshot.map_loaded = true;
+        f.snapshot.map_size_x = 128;
+        f.snapshot.map_size_y = 128;
+        f.snapshot.map_size_z = 64;
+        f.snapshot.viewport = {0, 0, 50, 128, 0, 0, 40, 25, kW, kH};
+        f.snapshot.calendar.year = 105;
+        f.snapshot.calendar.season_key = "spring";
+        f.snapshot.calendar.paused = true;
+        f.snapshot.survival.citizens = 18;
+        f.snapshot.survival.food = 120;
+        f.snapshot.survival.drinks = 95;
+
+        AlertItem alert{};
+        alert.report_id = 7001;
+        alert.severity = AlertSeverity::Warning;
+        alert.raw_text = "Caravan arrived";
+        f.snapshot.alerts.push_back(alert);
+
+        // M2 Labor
+        auto labor = std::make_shared<LaborMatrixSnapshot>();
+        labor->labor_generation = 1;
+        labor->assignable_adult_count = 1;
+        labor->valid_labors.push_back({11, "CARPENTER", "Carpentry", "Woodworking", -1, "", false});
+        {
+            auto& wd = labor->work_details.emplace_back();
+            wd.index = 0;
+            wd.raw_name = "Miners";
+            wd.display_name = "Miners";
+            wd.mode = WorkDetailMode::OnlySelected;
+            wd.allowed_labors[0] = true;
+            auto& row = labor->citizens.emplace_back();
+            row.unit_id = 101;
+            row.display_name = "Urist McMiner";
+            row.raw_profession = "Miner";
+            row.current_job = "Idle";
+            row.active_labors.fill(false);
+            row.labor_skill_ratings.fill(-1);
+        }
+        f.snapshot.labor = labor;
+
+        // M3 Work Orders
+        auto orders = std::make_shared<WorkOrdersSnapshot>();
+        orders->orders_generation = 1;
+        orders->has_appointed_manager = true;
+        orders->manager_has_office = true;
+        orders->manager_name = "Urist McManager";
+        orders->total_orders = 1;
+        orders->queued_count = 1;
+        {
+            auto& o = orders->orders.emplace_back();
+            o.order_id = 10;
+            o.queue_index = 0;
+            o.title = "Make granite bed";
+            o.amount_total = 5;
+            o.amount_left = 5;
+            o.board_state = OrderBoardState::Queued;
+            o.compatible_workshop_ids = {40};
+            WorkshopOptionInfo ws{};
+            ws.building_id = 40;
+            ws.display_name = "Carpenter's Workshop";
+            ws.raw_type_key = "Carpenters";
+            orders->workshops.push_back(ws);
+        }
+        f.snapshot.orders = orders;
+
+        // M4 Military
+        auto military = std::make_shared<MilitarySnapshot>();
+        military->military_generation = 1;
+        military->routine_names = {"Off duty", "Staggered training"};
+        {
+            auto& sq = military->squads.emplace_back();
+            sq.squad_id = 50;
+            sq.display_name = "Iron Guard";
+            sq.cur_routine_idx = 1;
+            sq.filled_positions = 1;
+            sq.total_positions = 10;
+            SoldierEquipRow eq{};
+            eq.unit_id = 101;
+            eq.display_name = "Urist McMiner";
+            eq.position_index = 0;
+            sq.soldiers.push_back(eq);
+        }
+        f.snapshot.military = military;
+
+        // M5 Spatial Overlay
+        auto overlay = std::make_shared<OverlaySnapshot>();
+        overlay->overlay_generation = 1;
+        overlay->isolated_stockpile_count = 1;
+        {
+            StockpileOverlayItem sp{};
+            sp.building_id = 301;
+            sp.display_name = "Stone Pile";
+            sp.primary_category_key = "stone";
+            sp.x1 = 4; sp.y1 = 4; sp.x2 = 6; sp.y2 = 6; sp.z = 50;
+            sp.total_tiles = 9;
+            overlay->stockpiles.push_back(sp);
+        }
+        f.snapshot.overlay = overlay;
+
+        // M6 Construction
+        auto construction = std::make_shared<Phase7ConstructionSnapshot>();
+        construction->generation = 1;
+        construction->free_mechanism_count = 4;
+        construction->free_minecart_count = 2;
+        {
+            MaterialCandidateGroup g{};
+            g.item_type = 5;
+            g.item_type_key = "BOULDER";
+            g.mat_type = 0;
+            g.mat_index = 42;
+            g.raw_name = "granite boulder";
+            g.available_count = 18;
+            g.nearest_distance = 7;
+            construction->material_groups.push_back(g);
+
+            MechanismTriggerItem trig{};
+            trig.building_id = 401;
+            trig.display_name = "Main Lever";
+            trig.constructed = true;
+            trig.x = 8; trig.y = 8; trig.z = 50;
+            construction->triggers.push_back(trig);
+
+            MechanismLinkableTarget tgt{};
+            tgt.building_id = 402;
+            tgt.display_name = "Drawbridge";
+            tgt.building_type_key = "Bridge";
+            tgt.distance_to_trigger = 5;
+            construction->linkable_targets.push_back(tgt);
+
+            HaulingRouteSummary route{};
+            route.route_id = 1;
+            route.name = "Ore Line";
+            route.assigned_minecarts = 1;
+            construction->hauling_routes.push_back(route);
+        }
+        f.snapshot.construction = construction;
+
+        // M7 Zones & Burrows
+        auto zb = std::make_shared<Phase8ZonesBurrowsSnapshot>();
+        zb->generation = 1;
+        {
+            StockpileDetailEntry sp{};
+            sp.building_id = 301;
+            sp.display_name = "Stone Pile";
+            sp.total_tiles = 9;
+            sp.category_mask = kStockpileCatStone;
+            zb->stockpiles.push_back(sp);
+
+            CivzoneDetailEntry zone{};
+            zone.building_id = 351;
+            zone.display_name = "Great Hall";
+            zone.zone_type_key = "MeetingHall";
+            zone.total_tiles = 25;
+            zone.active = true;
+            zb->zones.push_back(zone);
+
+            BurrowDetailEntry bur{};
+            bur.burrow_id = 81;
+            bur.raw_name = "Inner Keep";
+            bur.display_name = "Inner Keep";
+            bur.total_tiles = 16;
+            zb->burrows.push_back(bur);
+        }
+        f.snapshot.zones_burrows = zb;
+
+        // M8 Stocks / Unit Inspector / Building Inspector
+        auto stocks = std::make_shared<Phase8StocksKitchenSnapshot>();
+        stocks->generation = 1;
+        stocks->total_stock_items = 42;
+        {
+            StockGroupEntry sg{};
+            sg.item_type = 5;
+            sg.category_key = "BOULDER";
+            sg.item_type_key = "BOULDER";
+            sg.raw_name = "granite boulder";
+            sg.stack_total = 42;
+            sg.item_count = 42;
+            stocks->stock_groups.push_back(sg);
+        }
+        f.snapshot.stocks_kitchen = stocks;
+
+        // M9 Civic & Trade
+        auto nobles = std::make_shared<Phase9NoblesSnapshot>();
+        nobles->generation = 1;
+        nobles->citizen_count = 18;
+        f.snapshot.nobles = nobles;
+        f.snapshot.trade = std::make_shared<Phase9TradeSnapshot>();
+        f.snapshot.diplomacy = std::make_shared<Phase9DiplomacySnapshot>();
+        f.snapshot.missions = std::make_shared<Phase9MissionsSnapshot>();
+        f.snapshot.justice = std::make_shared<Phase9JusticeSnapshot>();
+        f.snapshot.logs_artifacts = std::make_shared<Phase9LogsArtifactsSnapshot>();
+
+        ModConfig config{};
+        config.ui_language = UiLanguage::EnUs;
+        config.glossary_mode = GlossaryMode::GlossaryLookup;
+        config.custom_font_path = testLatinFontPath();
+
+        ImGuiMemFreeFunc free_fn;
+        ImGui::GetAllocatorFunctions(&phase3Allocator, &free_fn, &phase3AllocatorData);
+        ImGui::SetAllocatorFunctions(phase3Alloc, free_fn, phase3AllocatorData);
+        f.init(config, true); // preserve_ui_language = true
+        ImGui::SetAllocatorFunctions(phase3Allocator, free_fn, phase3AllocatorData);
+        ImGui::SetCurrentContext(phase3Context);
+        f.frame(3);
+
+        require(f.frontend.localizationStatus().resolved_ui_language == UiLanguage::EnUs,
+                "EnUs fixture resolves to English UI");
+
+        // 基础要塞 HUD：验证英文控件存在且零残留中文
+        {
+            const std::string hud_txt = captureRenderedText(f);
+            assertNoChinese(hud_txt, "Fortress HUD base");
+            (void)phase3Locate(f, "##ModernUiTopBar", "Settings[F10]");
+        }
+
+        // 设置抽屉：打开并断言关键英文标题/语言控件存在且零残留中文
+        phase3Click(f, "##ModernUiTopBar", "Settings[F10]");
+        f.frame(2);
+        {
+            const std::string settings_txt = captureRenderedText(f);
+            require(settings_txt.find("Modern UI Settings & Telemetry") != std::string::npos &&
+                    settings_txt.find("UI Language") != std::string::npos &&
+                    settings_txt.find("Appearance & Layout") != std::string::npos,
+                    "English settings drawer renders English headings");
+            assertNoChinese(settings_txt, "Settings Drawer");
+        }
+        // 关闭设置抽屉（Esc）
+        require(sendKey(f, SDLK_ESCAPE, true) && sendKey(f, SDLK_ESCAPE, false), "Esc closes settings");
+        f.frame(2);
+
+        // M2 Labor Matrix (Ctrl+1)
+        require(sendKey(f, SDLK_1, true, KMOD_LCTRL) && sendKey(f, SDLK_1, false, KMOD_LCTRL), "Ctrl+1 opens M2");
+        f.frame(2);
+        {
+            const std::string m2_txt = captureRenderedText(f);
+            require(m2_txt.find("Work Details") != std::string::npos ||
+                    m2_txt.find("Labor") != std::string::npos,
+                    "M2 renders English controls");
+            assertNoChinese(m2_txt, "M2 Labor Matrix");
+        }
+        require(sendKey(f, SDLK_ESCAPE, true) && sendKey(f, SDLK_ESCAPE, false), "Esc closes M2");
+        f.frame(2);
+
+        // M3 Work Orders (Ctrl+2)
+        require(sendKey(f, SDLK_2, true, KMOD_LCTRL) && sendKey(f, SDLK_2, false, KMOD_LCTRL), "Ctrl+2 opens M3");
+        f.frame(2);
+        {
+            const std::string m3_txt = captureRenderedText(f);
+            require(m3_txt.find("Make granite bed") != std::string::npos,
+                    "M3 keeps English order titles in EnUs");
+            assertNoChinese(m3_txt, "M3 Work Orders");
+        }
+        require(sendKey(f, SDLK_ESCAPE, true) && sendKey(f, SDLK_ESCAPE, false), "Esc closes M3");
+        f.frame(2);
+
+        // M4 Military (Ctrl+3)
+        require(sendKey(f, SDLK_3, true, KMOD_LCTRL) && sendKey(f, SDLK_3, false, KMOD_LCTRL), "Ctrl+3 opens M4");
+        f.frame(2);
+        {
+            const std::string m4_txt = captureRenderedText(f);
+            require(m4_txt.find("Iron Guard") != std::string::npos,
+                    "M4 renders English military panel");
+            assertNoChinese(m4_txt, "M4 Military");
+        }
+        require(sendKey(f, SDLK_ESCAPE, true) && sendKey(f, SDLK_ESCAPE, false), "Esc closes M4");
+        f.frame(2);
+
+        // M5 Spatial Overlay (Ctrl+4)
+        require(sendKey(f, SDLK_4, true, KMOD_LCTRL) && sendKey(f, SDLK_4, false, KMOD_LCTRL), "Ctrl+4 opens M5");
+        f.frame(2);
+        {
+            const std::string m5_txt = captureRenderedText(f);
+            assertNoChinese(m5_txt, "M5 Spatial Overlay");
+        }
+        require(sendKey(f, SDLK_4, true, KMOD_LCTRL) && sendKey(f, SDLK_4, false, KMOD_LCTRL), "Ctrl+4 closes M5");
+        f.frame(2);
+
+        // M6 Construction Dock (Designations / Build / Mechanisms / Hauling)
+        require(sendKey(f, SDLK_b, true) && sendKey(f, SDLK_b, false), "B opens M6 Designations");
+        f.frame(2);
+        {
+            const std::string m6d_txt = captureRenderedText(f);
+            require(m6d_txt.find("Build & Designate") != std::string::npos &&
+                    m6d_txt.find("Mine") != std::string::npos,
+                    "M6 Designations renders English labels");
+            assertNoChinese(m6d_txt, "M6 Designations");
+        }
+        require(sendKey(f, SDLK_v, true) && sendKey(f, SDLK_v, false), "V opens M6 Build");
+        f.frame(2);
+        {
+            const std::string m6b_txt = captureRenderedText(f);
+            require(m6b_txt.find("Auto Closest Material") != std::string::npos &&
+                    m6b_txt.find("Wall") != std::string::npos,
+                    "M6 Build renders English labels");
+            assertNoChinese(m6b_txt, "M6 Build");
+        }
+        require(sendKey(f, SDLK_m, true) && sendKey(f, SDLK_m, false), "M opens M6 Mechanisms");
+        f.frame(2);
+        {
+            const std::string m6m_txt = captureRenderedText(f);
+            require(m6m_txt.find("Triggers (Levers / Pressure Plates)") != std::string::npos,
+                    "M6 Mechanisms renders English labels");
+            assertNoChinese(m6m_txt, "M6 Mechanisms");
+        }
+        phase3Click(f, "##ModernUiConstructionDock", "Hauling Routes");
+        f.frame(2);
+        {
+            const std::string m6h_txt = captureRenderedText(f);
+            require(m6h_txt.find("Free Minecarts") != std::string::npos,
+                    "M6 Hauling renders English labels");
+            assertNoChinese(m6h_txt, "M6 Hauling");
+        }
+        require(sendKey(f, SDLK_ESCAPE, true) && sendKey(f, SDLK_ESCAPE, false), "Esc closes M6");
+        f.frame(2);
+
+        // M7 Zones & Burrows (Stockpiles / Zones / Burrows)
+        for (const SDL_Keycode k : {SDLK_p, SDLK_z, SDLK_u}) {
+            require(sendKey(f, k, true) && sendKey(f, k, false), "open M7 tab");
+            f.frame(2);
+            const std::string m7_txt = captureRenderedText(f);
+            require(m7_txt.find("Zones, Stockpiles & Burrows") != std::string::npos,
+                    "M7 drawer renders English title");
+            assertNoChinese(m7_txt, "M7 Zones & Burrows");
+        }
+        require(sendKey(f, SDLK_ESCAPE, true) && sendKey(f, SDLK_ESCAPE, false), "Esc closes M7");
+        f.frame(2);
+
+        // M8 Stocks (K)
+        require(sendKey(f, SDLK_k, true) && sendKey(f, SDLK_k, false), "K opens M8 Stocks");
+        f.frame(2);
+        {
+            const std::string m8_txt = captureRenderedText(f);
+            require(m8_txt.find("granite boulder") != std::string::npos,
+                    "M8 Stocks keeps English item names in EnUs");
+            assertNoChinese(m8_txt, "M8 Stocks");
+        }
+        require(sendKey(f, SDLK_ESCAPE, true) && sendKey(f, SDLK_ESCAPE, false), "Esc closes M8");
+        f.frame(2);
+
+        // M9 Civic & Trade Ledgers (all 7 tabs: N/T/Y/G/J/H/L)
+        for (const SDL_Keycode k : {SDLK_n, SDLK_t, SDLK_y, SDLK_g, SDLK_j, SDLK_h, SDLK_l}) {
+            require(sendKey(f, k, true) && sendKey(f, k, false), "open M9 tab");
+            f.frame(2);
+            const std::string m9_txt = captureRenderedText(f);
+            assertNoChinese(m9_txt, "M9 Civic & Trade Ledgers");
+        }
+        require(sendKey(f, SDLK_ESCAPE, true) && sendKey(f, SDLK_ESCAPE, false), "Esc closes M9");
+        f.frame(2);
+
+        // 3b. 验证在抽屉关闭时激活 M6 挖掘预览画布，并在 M1 设置抽屉切换语言（English <-> 简体中文 <-> Auto）
+        //     立即发出 SaveConfig 并在下一帧同步刷新界面与 M6 预览画布语言
+        require(sendKey(f, SDLK_b, true) && sendKey(f, SDLK_b, false), "B opens M6 Designations");
+        f.frame(2);
+        phase3Click(f, "##M6DesigPane", "Mine");
+        f.frame(1);
+        // 再次按 B 仅关闭 M6 抽屉而保留激活的 Mine 工具
+        require(sendKey(f, SDLK_b, true) && sendKey(f, SDLK_b, false), "B closes M6 drawer keeping Mine active");
+        f.frame(2);
+
+        auto measureCanvasFontQuads = [&](const char* canvas_name) -> int {
+            ImGuiWindow* w = phase3Window(canvas_name);
+            const ImTextureID font_tex = ImGui::GetIO().Fonts->TexID;
+            int quads = 0;
+            for (int c = 0; c < w->DrawList->CmdBuffer.Size; ++c) {
+                const ImDrawCmd& cmd = w->DrawList->CmdBuffer[c];
+                if (cmd.GetTexID() == font_tex && cmd.ElemCount >= 6) {
+                    quads += static_cast<int>(cmd.ElemCount / 6);
+                }
+            }
+            return quads;
+        };
+
+        // 悬停地图格 (5, 5) -> (176, 176)，确认 M6 预览画布在抽屉关闭时以英文渲染徽章
+        require(f.motion(176, 176), "hover map tile for M6 preview canvas");
+        f.frame(2);
+        const int en_m6_quads = measureCanvasFontQuads("##ModernUiBlueprintPreviewCanvas");
+        // "Mine 1×1 · Priority 4" 有 18 个非空格字符，远多于中文 "挖矿 1×1 · 优先级 4" (12 字符)
+        require(en_m6_quads >= 16, "M6 closed-drawer preview canvas renders English badge text");
+
+        auto clickLangSegment = [&](const char* seg_label) {
+            ImGuiWindow* sw = phase3Window("##ModernUiSettingsDrawer");
+            const ImGuiID seed = ImHashStr("UiLangSeg", 0, sw->ID);
+            f.motion(0, 0);
+            GImGui->DebugLocateId = ImHashStr(seg_label, 0, seed);
+            GImGui->DebugLocateFrames = 2;
+            f.frame();
+            if (GImGui->DebugLocateId != 0) {
+                throw std::runtime_error(std::string("missing UiLangSeg widget: ") + seg_label);
+            }
+            ImDrawList* dl = ImGui::GetForegroundDrawList();
+            require(dl->VtxBuffer.Size >= 8, "UiLangSeg locator draws rect");
+            ImVec2 lo = dl->VtxBuffer[0].pos, hi = lo;
+            for (int i = 1; i < 8; ++i) {
+                const ImVec2 p = dl->VtxBuffer[i].pos;
+                lo.x = std::min(lo.x, p.x); lo.y = std::min(lo.y, p.y);
+                hi.x = std::max(hi.x, p.x); hi.y = std::max(hi.y, p.y);
+            }
+            const int px = static_cast<int>((lo.x + hi.x) * 0.5f);
+            const int py = static_cast<int>((lo.y + hi.y) * 0.5f);
+            f.motion(px, py);
+            require(f.button(px, py, true), "UiLangSeg down consumed");
+            f.frame();
+            require(f.button(px, py, false), "UiLangSeg up consumed");
+            f.frame();
+        };
+
+        auto findLastSaveConfig = [&]() -> UiCommand {
+            for (auto it = f.commands.rbegin(); it != f.commands.rend(); ++it) {
+                if (it->type == CommandType::SaveConfig) {
+                    return *it;
+                }
+            }
+            throw std::runtime_error("expected CommandType::SaveConfig after switching UI language");
+        };
+
+        // 打开 M1 设置抽屉（M6 抽屉全程保持关闭）
+        phase3Click(f, "##ModernUiTopBar", "Settings[F10]");
+        f.frame(2);
+
+        // English -> 简体中文
+        f.commands.clear();
+        clickLangSegment("简体中文##seg_1");
+        {
+            const UiCommand save = findLastSaveConfig();
+            require(save.config_payload.ui_language == UiLanguage::ZhCn,
+                    "clicking 简体中文 emits SaveConfig with UiLanguage::ZhCn");
+            require(f.frontend.localizationStatus().resolved_ui_language == UiLanguage::ZhCn,
+                    "resolved UI language switches to ZhCn immediately");
+            const std::string zh_txt = captureRenderedText(f);
+            require(zh_txt.find("现代界面设置与遥测") != std::string::npos,
+                    "settings drawer renders Chinese on the very next frame");
+        }
+
+        // 悬停地图格验证闭屉 M6 预览画布已实时切为中文（不再依赖 g_m6_english_ui）
+        require(f.motion(176, 176), "hover map tile after switching to ZhCn");
+        f.frame(2);
+        const int zh_m6_quads = measureCanvasFontQuads("##ModernUiBlueprintPreviewCanvas");
+        require(zh_m6_quads != en_m6_quads && zh_m6_quads < en_m6_quads,
+                "M6 closed-drawer preview canvas switches to Chinese immediately without reopening drawer");
+
+        // 简体中文 -> English
+        f.commands.clear();
+        clickLangSegment("English##seg_2");
+        {
+            const UiCommand save = findLastSaveConfig();
+            require(save.config_payload.ui_language == UiLanguage::EnUs,
+                    "clicking English emits SaveConfig with UiLanguage::EnUs");
+            require(f.frontend.localizationStatus().resolved_ui_language == UiLanguage::EnUs,
+                    "resolved UI language switches back to EnUs immediately");
+            const std::string en_txt = captureRenderedText(f);
+            require(en_txt.find("Modern UI Settings & Telemetry") != std::string::npos,
+                    "settings drawer renders English on the very next frame");
+            assertNoChinese(en_txt, "Settings Drawer after switching back to EnUs");
+        }
+
+        require(f.motion(176, 176), "hover map tile after switching back to EnUs");
+        f.frame(2);
+        require(measureCanvasFontQuads("##ModernUiBlueprintPreviewCanvas") == en_m6_quads,
+                "M6 closed-drawer preview canvas switches back to English immediately");
+
+        // English -> Auto
+        f.commands.clear();
+        clickLangSegment("Auto##seg_0");
+        {
+            const UiCommand save = findLastSaveConfig();
+            require(save.config_payload.ui_language == UiLanguage::Auto,
+                    "clicking Auto emits SaveConfig with UiLanguage::Auto");
+            const LocalizationStatus st = f.frontend.localizationStatus();
+            require(f.frontend.currentConfig().ui_language == UiLanguage::Auto,
+                    "currentConfig persists UiLanguage::Auto");
+            require(st.resolved_ui_language ==
+                    I18nManager::resolveUiLanguage(UiLanguage::Auto, st.dfcn_detected,
+                                                   I18nManager::detectSystemPrefersChinese()),
+                    "Auto resolves according to DFCN detection and system locale");
+        }
+
+        // Auto -> English -> 退出 M6 工具并验证 M7 闭屉预览画布同步语言切换
+        f.commands.clear();
+        clickLangSegment("English##seg_2");
+        require(findLastSaveConfig().config_payload.ui_language == UiLanguage::EnUs,
+                "switching Auto -> English emits SaveConfig(EnUs)");
+        require(sendKey(f, SDLK_ESCAPE, true) && sendKey(f, SDLK_ESCAPE, false), "Esc closes settings");
+        require(sendKey(f, SDLK_ESCAPE, true) && sendKey(f, SDLK_ESCAPE, false), "Esc clears M6 Mine tool");
+        f.frame(2);
+
+        require(sendKey(f, SDLK_p, true) && sendKey(f, SDLK_p, false), "P opens M7 Stockpiles");
+        f.frame(2);
+        phase3Click(f, "##ModernUiZonesBurrowsDrawer", "New Stockpile Brush");
+        f.frame(1);
+        require(sendKey(f, SDLK_p, true) && sendKey(f, SDLK_p, false), "P closes M7 drawer keeping brush active");
+        f.frame(2);
+
+        require(f.motion(176, 176), "hover map tile for M7 preview canvas in EnUs");
+        f.frame(2);
+        const int en_m7_quads = measureCanvasFontQuads("##ModernUiZonesBurrowsPreviewCanvas");
+        // "New Stockpile 1×1 (1 tiles)" (23 non-space chars) vs "新建储藏区 1×1 (1格)" (12 non-space chars)
+        require(en_m7_quads >= 20, "M7 closed-drawer preview canvas renders English badge text");
+
+        ModConfig zh_cfg = f.frontend.currentConfig();
+        zh_cfg.ui_language = UiLanguage::ZhCn;
+        f.frontend.applyConfig(zh_cfg);
+        f.frame(2);
+        const int zh_m7_quads = measureCanvasFontQuads("##ModernUiZonesBurrowsPreviewCanvas");
+        require(zh_m7_quads != en_m7_quads && zh_m7_quads < en_m7_quads,
+                "M7 closed-drawer preview canvas switches to Chinese immediately without reopening drawer");
+
+        SDL_SetRenderTarget(f.renderer, nullptr);
+        SDL_DestroyTexture(target_texture);
+        ImGui::SetCurrentContext(nullptr);
+    }
+
+    // 3c. M10 标题页与出发整备页英文 UI 实渲染回归
+    {
+        constexpr int kW = 1280;
+        constexpr int kH = 800;
+        Fixture f(kW, kH);
+        auto target_texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 1, 1);
+        require(target_texture && SDL_SetRenderTarget(f.renderer, target_texture) == 0,
+                "bilingual M10 regression target");
+
+        auto lc = std::make_shared<Phase10LifecycleSnapshot>();
+        lc->generation = 1;
+        lc->screen = LifecycleScreenKind::Title;
+        lc->title.version_text = "v53.17";
+        lc->title.can_continue = true;
+        lc->title.can_start_world = true;
+        lc->title.can_new_world = true;
+        lc->title.can_mods = true;
+        lc->title.can_settings = true;
+        lc->title.saves.push_back(SaveSlotEntry{0, 1, "Anvilhold", "Mountain Realm", "region1-001", 105, 0});
+
+        f.snapshot.world_loaded = false;
+        f.snapshot.map_loaded = false;
+        f.snapshot.in_dwarfmode_default = false;
+        f.snapshot.in_fortress_mode = false;
+        f.snapshot.ui_takeover_active = true;
+        f.snapshot.takeover_scope = TakeoverScope::SystemLifecycle;
+        f.snapshot.lifecycle = lc;
+
+        ModConfig config{};
+        config.ui_language = UiLanguage::EnUs;
+        config.custom_font_path = testLatinFontPath();
+
+        ImGuiMemFreeFunc free_fn;
+        ImGui::GetAllocatorFunctions(&phase3Allocator, &free_fn, &phase3AllocatorData);
+        ImGui::SetAllocatorFunctions(phase3Alloc, free_fn, phase3AllocatorData);
+        f.init(config, true); // preserve_ui_language = true
+        ImGui::SetAllocatorFunctions(phase3Allocator, free_fn, phase3AllocatorData);
+        ImGui::SetCurrentContext(phase3Context);
+        f.frame(2);
+
+        {
+            const std::string title_txt = captureRenderedText(f);
+            require(title_txt.find("Continue Playing") != std::string::npos ||
+                    title_txt.find("Anvilhold") != std::string::npos,
+                    "M10 Title renders English controls and save entry");
+            assertNoChinese(title_txt, "M10 Title Screen");
+        }
+
+        // 切至 M10 出发整备页（SetupDwarfGame）
+        lc->generation = 2;
+        lc->screen = LifecycleScreenKind::SetupDwarfGame;
+        lc->embark_setup.initial_selection = false;
+        lc->embark_setup.preparing_embark = true;
+        lc->embark_setup.points_remaining = 850;
+        lc->embark_setup.total_skill_picks_left = 10;
+        lc->embark_setup.fort_name = "Anvilhold";
+        lc->embark_setup.group_name = "The Pickaxes of Dawn";
+        lc->embark_setup.available_skills.push_back({0, "MINING", "Mining", 0});
+        {
+            EmbarkDwarfEntry d{};
+            d.index = 0;
+            d.first_name = "Urist";
+            d.display_name = "Urist McMiner";
+            d.skill_picks_left = 5;
+            d.skills.push_back({0, 5});
+            lc->embark_setup.dwarves.push_back(d);
+
+            EmbarkSupplyEntry sup{};
+            sup.category_id = 0;
+            sup.item_index = 0;
+            sup.item_id = 1;
+            sup.category_key = "DiggingImplements";
+            sup.raw_name = "copper pick";
+            sup.display_name = "copper pick";
+            sup.stack_size = 2;
+            sup.unit_cost = 24;
+            lc->embark_setup.supplies.push_back(sup);
+
+            EmbarkAnimalEntry anim{};
+            anim.etl_index = 0;
+            anim.race_id = 1;
+            anim.caste_id = 0;
+            anim.raw_name = "dog";
+            anim.display_name = "dog";
+            anim.sex_label = "F";
+            anim.unit_cost = 15;
+            anim.chosen_count = 2;
+            lc->embark_setup.animals.push_back(anim);
+        }
+        f.frame(2);
+
+        {
+            const std::string embark_txt = captureRenderedText(f);
+            require(embark_txt.find("Embark Preparation") != std::string::npos &&
+                    embark_txt.find("Points Left: 850") != std::string::npos,
+                    "M10 Embark Preparation renders English controls");
+            assertNoChinese(embark_txt, "M10 Embark Preparation (Dwarves)");
+            (void)phase3Locate(f, "##M10EmbarkWorkbench", "Dwarves & Skills##M10EmbarkTab0");
+            phase3Click(f, "##M10EmbarkWorkbench", "Supplies##M10EmbarkTab1");
+            f.frame(2);
+            assertNoChinese(captureRenderedText(f), "M10 Embark Preparation (Supplies)");
+            phase3Click(f, "##M10EmbarkWorkbench", "Animals##M10EmbarkTab2");
+            f.frame(2);
+            assertNoChinese(captureRenderedText(f), "M10 Embark Preparation (Animals)");
+        }
+
+        SDL_SetRenderTarget(f.renderer, nullptr);
+        SDL_DestroyTexture(target_texture);
+        ImGui::SetCurrentContext(nullptr);
+    }
 }
 }
 int main(int argc,char** argv) {
@@ -6214,6 +8325,11 @@ int main(int argc,char** argv) {
             std::cout << "Running logicalCanvas()" << std::endl; logicalCanvas();
             std::cout << "Running avoidance()" << std::endl; avoidance();
             std::cout << "Running doubleRow()" << std::endl; doubleRow();
+            std::cout << "Running modernHudFloatingIslandsAndMinimap()" << std::endl; modernHudFloatingIslandsAndMinimap();
+            std::cout << "Running m10HeroAndM6CategoryIconsVisualCheck()" << std::endl; m10HeroAndM6CategoryIconsVisualCheck();
+            std::cout << "Running astraHighFixesAndDeviceResetRegression()" << std::endl; astraHighFixesAndDeviceResetRegression();
+            std::cout << "Running fontAtlas200ScaleAndCompactGlyphs()" << std::endl; fontAtlas200ScaleAndCompactGlyphs();
+            std::cout << "Running phaseBilingualAndDfcnParsing()" << std::endl; phaseBilingualAndDfcnParsing();
 #if defined(_WIN32)
             const intptr_t child_rc=_spawnl(_P_WAIT,argv[0],argv[0],"--default-font",nullptr);
             require(child_rc==0,"default font fallback subprocess");

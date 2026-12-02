@@ -2,6 +2,7 @@
 
 #include "font_manager.h"
 #include "i18n.h"
+#include "icon_atlas.h"
 #include "m10_lifecycle.h"
 #include "m2_labor_matrix.h"
 #include "m3_work_orders.h"
@@ -13,6 +14,7 @@
 #include "m9_civic_trade_ledgers.h"
 #include "modern_ui/contracts.h"
 #include "theme.h"
+#include "ui_locale.h"
 
 #include <cstddef>
 #include <string>
@@ -54,7 +56,7 @@ public:
     bool isCapturingHotkey() const noexcept { return capturing_hotkey_; }
     void cancelHotkeyCapture() noexcept;
     void notifyRejectedHotkeyCapture(std::string reason);
-    bool applyCapturedHotkeyChord(std::string_view raw_chord, ModConfig& config);
+    bool applyCapturedHotkeyChord(std::string_view raw_chord, ModConfig& config, bool en = false);
     bool isLaborMatrixOpen() const noexcept { return m2_labor_matrix_.isOpen(); }
     void setLaborMatrixOpen(bool open);
     bool isWorkOrdersOpen() const noexcept { return m3_work_orders_.isOpen(); }
@@ -148,10 +150,14 @@ public:
     void clearInteractiveRects() noexcept;
     void resetInteractiveRectsToWakeCapsule(const ImVec2& display_size,
                                             float scale,
-                                            std::string_view toggle_hud_chord = "F10");
+                                            std::string_view toggle_hud_chord = "F10",
+                                            bool en = false);
 
     static float topBarHeight(const ImVec2& display_size, float scale) noexcept;
-    static float bottomDockHeight(float scale, bool ui_takeover_active, bool hud_visible) noexcept;
+    static float bottomDockHeight(float scale,
+                                  bool ui_takeover_active,
+                                  bool hud_visible,
+                                  bool compact_icon_dock = false) noexcept;
 
     HudUpdateResult render(const ImVec2& display_size,
                            const FortressSnapshot& snapshot,
@@ -161,6 +167,7 @@ public:
                            const I18nManager& i18n,
                            const FontManager& fonts,
                            const ThemePalette& palette,
+                           const IconAtlas& icons,
                            const LocalizationStatus& loc_status,
                            std::vector<UiCommand>& out_commands);
 
@@ -186,15 +193,42 @@ private:
     void renderSavingBanner(const ImVec2& display_size,
                             float top_bar_h,
                             float scale,
-                            const ThemePalette& palette) const;
+                            const ThemePalette& palette,
+                            bool en) const;
+
+    void renderSelectedTileCapsule(const ImVec2& display_size,
+                                   float bottom_reserve,
+                                   float scale,
+                                   const FortressSnapshot& snapshot,
+                                   const I18nManager& i18n,
+                                   const FontManager& fonts,
+                                   const ThemePalette& palette,
+                                   const IconAtlas& icons,
+                                   const ModConfig& config,
+                                   std::vector<UiCommand>& out_commands);
 
     void renderBottomDock(const ImVec2& display_size,
                           float scale,
                           const FortressSnapshot& snapshot,
                           const I18nManager& i18n,
+                          const FontManager& fonts,
                           const ThemePalette& palette,
+                          const IconAtlas& icons,
                           const ModConfig& config,
                           std::vector<UiCommand>& out_commands);
+
+    void renderMinimapIsland(const ImVec2& display_size,
+                             float top_bar_h,
+                             float bottom_reserve,
+                             float scale,
+                             const FortressSnapshot& snapshot,
+                             const FontManager& fonts,
+                             const ThemePalette& palette,
+                             const IconAtlas& icons,
+                             bool en,
+                             ModConfig& config,
+                             HudUpdateResult& res,
+                             std::vector<UiCommand>& out_commands);
 
     void renderSystemMenu(const ImVec2& display_size,
                           float top_bar_h,
@@ -204,12 +238,14 @@ private:
                           const I18nManager& i18n,
                           const FontManager& fonts,
                           const ThemePalette& palette,
+                          const IconAtlas& icons,
                           const ModConfig& config,
                           std::vector<UiCommand>& out_commands);
 
     void renderWakeCapsule(const ImVec2& display_size,
                            float scale,
                            const ThemePalette& palette,
+                           bool en,
                            ModConfig& config,
                            HudUpdateResult& res,
                            std::vector<UiCommand>& out_commands);
@@ -217,6 +253,7 @@ private:
     void renderMainMenuBadge(const ImVec2& display_size,
                              float scale,
                              const ThemePalette& palette,
+                             bool en,
                              const LocalizationStatus& loc_status,
                              ModConfig& config,
                              HudUpdateResult& res,
@@ -226,7 +263,9 @@ private:
                               float scale,
                               const FortressSnapshot& snapshot,
                               const I18nManager& i18n,
+                              const FontManager& fonts,
                               const ThemePalette& palette,
+                              const IconAtlas& icons,
                               ModConfig& config,
                               HudUpdateResult& res,
                               std::vector<UiCommand>& out_commands);
@@ -235,31 +274,37 @@ private:
                                        float scale,
                                        const FortressSnapshot& snapshot,
                                        const ThemePalette& palette,
+                                       bool en,
                                        std::vector<UiCommand>& out_commands);
 
     void renderDockPreviewPopover(const ImVec2& display_size,
                                   float scale,
                                   const FontManager& fonts,
-                                  const ThemePalette& palette);
+                                  const ThemePalette& palette,
+                                  bool en);
 
     void renderAlertStack(const ImVec2& display_size,
                           float bottom_reserve,
+                          float selected_card_min_y,
                           float scale,
                           const FortressSnapshot& snapshot,
                           const I18nManager& i18n,
+                          const FontManager& fonts,
                           const ThemePalette& palette,
+                          const IconAtlas& icons,
                           GlossaryMode mode,
                           std::vector<UiCommand>& out_commands);
 
-    void renderSelectedEntityCard(const ImVec2& display_size,
-                                  float bottom_reserve,
-                                  float scale,
-                                  const FortressSnapshot& snapshot,
-                                  const I18nManager& i18n,
-                                  const FontManager& fonts,
-                                  const ThemePalette& palette,
-                                  GlossaryMode mode,
-                                  std::vector<UiCommand>& out_commands);
+    float renderSelectedEntityCard(const ImVec2& display_size,
+                                   float bottom_reserve,
+                                   float scale,
+                                   const FortressSnapshot& snapshot,
+                                   const I18nManager& i18n,
+                                   const FontManager& fonts,
+                                   const ThemePalette& palette,
+                                   const IconAtlas& icons,
+                                   GlossaryMode mode,
+                                   std::vector<UiCommand>& out_commands);
 
     void renderSettingsDrawer(const ImVec2& display_size,
                               float scale,
@@ -270,6 +315,8 @@ private:
                               double local_render_us,
                               const FontManager& fonts,
                               const ThemePalette& palette,
+                              const IconAtlas& icons,
+                              bool en,
                               const LocalizationStatus& loc_status,
                               ModConfig& config,
                               HudUpdateResult& res,
@@ -286,6 +333,7 @@ private:
     bool settings_open_ = false;
     bool system_menu_open_ = false;
     WorldCoord hovered_map_tile_{};
+    WorldCoord last_minimap_drag_coord_{};
     bool capturing_hotkey_ = false;
     HotkeyAction capturing_action_ = HotkeyAction::ToggleHud;
     std::string hotkey_feedback_msg_;

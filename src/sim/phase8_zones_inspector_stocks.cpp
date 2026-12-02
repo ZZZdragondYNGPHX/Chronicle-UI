@@ -55,6 +55,7 @@
 #include "df/item_cagest.h"
 #include "df/job.h"
 #include "df/job_item.h"
+#include "df/occupation.h"
 #include "df/map_block.h"
 #include "df/material.h"
 #include "df/personality_moodst.h"
@@ -97,6 +98,7 @@
 #include "df/furniture_type.h"
 #include "df/game_mode.h"
 #include "df/itemdef_armorst.h"
+#include "df/itemdef_ammost.h"
 #include "df/itemdef_weaponst.h"
 #include "df/itemdef_toolst.h"
 #include "df/item_seedsst.h"
@@ -798,9 +800,35 @@ std::vector<Recipe> recipes(df::building* b) {
     if(b->getType()==BT::Workshop) {
         using W=df::workshop_type;
         switch(static_cast<W>(b->getSubtype())) {
-        case W::Carpenters:
+        case W::Carpenters: {
             for(auto [job,label]:{std::pair{JT::ConstructBed,"Make wooden bed"},{JT::ConstructChest,"Make wooden chest"},{JT::ConstructBin,"Make wooden bin"},{JT::MakeBarrel,"Make wooden barrel"},{JT::ConstructTable,"Make wooden table"},{JT::ConstructThrone,"Make wooden chair"},{JT::ConstructDoor,"Make wooden door"},{JT::ConstructCabinet,"Make wooden cabinet"}}) {
                 auto& r=simple(job,label,IT::WOOD); r.value.material_category_whole=df::job_material_category::mask_wood;
+            }
+            auto wood=input(IT::WOOD);
+            wood.vector_id=df::job_item_vector_id::WOOD;
+            wood.flags1.bits.unrotten=false;
+            auto& blocks=add(JT::ConstructBlocks,"Make four wooden blocks",wood);
+            blocks.value.material_category_whole=df::job_material_category::mask_wood;
+            auto& casket=add(JT::ConstructCoffin,"Make wooden casket",wood);
+            casket.value.material_category_whole=df::job_material_category::mask_wood;
+            auto& bucket=add(JT::MakeBucket,"Make wooden bucket",wood);
+            bucket.value.material_category_whole=df::job_material_category::mask_wood;
+            break;
+        }
+        case W::Bowyers:
+            if(civ) for(int16_t st:civ->resources.weapon_type) {
+                auto def=df::itemdef_weaponst::find(st);
+                if(!def || def->skill_ranged==df::job_skill::NONE) continue;
+                auto bone=input(IT::NONE);
+                bone.vector_id=df::job_item_vector_id::ANY_REFUSE;
+                bone.flags2.bits.bone=true; bone.flags2.bits.body_part=true;
+                auto& bone_recipe=add(JT::MakeWeapon,"Make bone "+def->name,bone,-1,-1,st);
+                bone_recipe.value.material_category_whole=df::job_material_category::mask_bone;
+                auto wood=input(IT::WOOD);
+                wood.vector_id=df::job_item_vector_id::WOOD;
+                wood.flags1.bits.unrotten=false;
+                auto& wood_recipe=add(JT::MakeWeapon,"Make wooden "+def->name,wood,-1,-1,st);
+                wood_recipe.value.material_category_whole=df::job_material_category::mask_wood;
             }
             break;
         case W::Masons:
@@ -813,6 +841,20 @@ std::vector<Recipe> recipes(df::building* b) {
             auto& wood=simple(JT::MakeCrafts,"Make wooden crafts",IT::WOOD); wood.value.material_category_whole=df::job_material_category::mask_wood;
             auto f=input(IT::NONE); f.flags2.bits.bone=true;
             auto& bone=add(JT::MakeCrafts,"Make bone crafts",f); bone.value.material_category_whole=df::job_material_category::mask_bone;
+            if(civ) for(int16_t st:civ->resources.ammo_type) {
+                auto def=df::itemdef_ammost::find(st);
+                if(!def) continue;
+                auto wood_input=input(IT::WOOD);
+                wood_input.vector_id=df::job_item_vector_id::WOOD;
+                wood_input.flags1.bits.unrotten=false;
+                auto& wood_ammo=add(JT::MakeAmmo,"Make wooden "+def->name_plural,wood_input,-1,-1,st);
+                wood_ammo.value.material_category_whole=df::job_material_category::mask_wood;
+                auto bone_input=input(IT::NONE);
+                bone_input.vector_id=df::job_item_vector_id::ANY_REFUSE;
+                bone_input.flags2.bits.bone=true; bone_input.flags2.bits.body_part=true;
+                auto& bone_ammo=add(JT::MakeAmmo,"Make bone "+def->name_plural,bone_input,-1,-1,st);
+                bone_ammo.value.material_category_whole=df::job_material_category::mask_bone;
+            }
             break;
         }
         case W::Kitchen:
@@ -940,10 +982,18 @@ bool addWorkshopJob(df::building* b,int recipe_id,color_ostream& out) {
     auto holder=df::allocate<df::general_ref_building_holderst>(); holder->building_id=b->id; job->general_refs.push_back(holder);
     if(r.reaction) {
         job->reaction_name=r.reaction->code;
+        // Contained reagents are matched through their container, not as a
+        // second standalone input (e.g. lye inside a bucket when making soap).
+        std::unordered_set<int32_t> contained_reagents;
+        for(auto reagent:r.reaction->reagents)
+            if(auto item=virtual_cast<df::reaction_reagent_itemst>(reagent))
+                for(auto index:item->contains) contained_reagents.insert(index);
         for(size_t i=0;i<r.reaction->reagents.size();++i) {
+            if(contained_reagents.contains(static_cast<int32_t>(i))) continue;
             auto reagent=r.reaction->reagents[i];
             if(auto ri=virtual_cast<df::reaction_reagent_itemst>(reagent)) {
                 auto f=new df::job_item(); f->item_type=ri->item_type; f->item_subtype=ri->item_subtype;
+                f->vector_id=df::job_item_vector_id::ANY;
                 f->mat_type=ri->mat_type; f->mat_index=ri->mat_index; f->quantity=ri->quantity; f->reagent_index=i; f->reaction_id=r.reaction->index;
                 f->flags1=ri->flags1; f->flags2=ri->flags2; f->flags3=ri->flags3; f->flags4=ri->flags4; f->flags5=ri->flags5;
                 f->metal_ore=ri->metal_ore; f->min_dimension=ri->min_dimension; f->contains=ri->contains;
@@ -1306,6 +1356,16 @@ std::shared_ptr<Phase8ZonesBurrowsSnapshot> collectZones() {
                 r.location_detail=locationDetail(loc);
                 if(auto h=virtual_cast<df::abstract_building_hospitalst>(loc)) {
                     auto& c=h->contents;
+                    for(auto occupation:h->occupations) {
+                        if(!occupation || !live(df::unit::find(occupation->unit_id))) continue;
+                        switch(occupation->type) {
+                        case df::occupation_type::DOCTOR: r.hospital_medical_roles|=0x7u; break;
+                        case df::occupation_type::DIAGNOSTICIAN: r.hospital_medical_roles|=0x1u; break;
+                        case df::occupation_type::SURGEON: r.hospital_medical_roles|=0x2u; break;
+                        case df::occupation_type::BONE_DOCTOR: r.hospital_medical_roles|=0x4u; break;
+                        default: break;
+                        }
+                    }
                     r.hospital_beds=r.hospital_tables=r.hospital_traction_benches=r.hospital_containers=0;
                     std::unordered_set<int32_t> counted;
                     for(int zone_id:c.building_ids) {
@@ -1555,6 +1615,13 @@ std::shared_ptr<Phase8StocksKitchenSnapshot> collectStocks() {
             std::tie(r.item_type,r.item_subtype,r.mat_type,r.mat_index)=key;
             r.category_key=stockCategory(item->getType()); r.item_type_key=ENUM_KEY_STR(item_type,item->getType());
             r.raw_name=DF2UTF(Items::getDescription(item,0,false)); r.display_name=r.raw_name;
+            if(item->getType()==IT::GLOVES) {
+                // This group contains both hands; a sample item's handed name is misleading.
+                ItemTypeInfo type(item);
+                MaterialInfo material(item);
+                r.raw_name=DF2UTF(material.toString()+" "+type.toString());
+                r.display_name=r.raw_name+"（左右手合计）";
+            }
             r.sample_x=pos.x; r.sample_y=pos.y; r.sample_z=pos.z;
         }
         r.stack_total+=amount; ++r.item_count; r.forbidden_count+=item->flags.bits.forbid; r.dump_count+=item->flags.bits.dump; r.melt_count+=item->flags.bits.melt;

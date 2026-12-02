@@ -2,8 +2,10 @@
 
 #include "font_manager.h"
 #include "i18n.h"
+#include "icon_atlas.h"
 #include "m1_hud.h"
 #include "theme.h"
+#include "ui_locale.h"
 
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
@@ -266,10 +268,12 @@ struct UiFrontend::Impl {
     I18nManager i18n;
     FontManager fonts;
     ThemePalette palette;
+    IconAtlas icons;
     M1Hud hud;
 
     bool theme_dirty = false;
     bool font_rebuild_pending = false;
+    bool assets_rebuild_pending = false;
     double last_local_render_us = 0.0;
     std::vector<UiCommand> pending_commands;
 
@@ -293,6 +297,7 @@ struct UiFrontend::Impl {
     bool last_world_loaded = false;
     bool last_in_dwarfmode_default = false;
     bool last_ui_takeover_active = false;
+    bool last_native_popup_active = false;
     bool last_in_fortress_mode = false;
     TakeoverScope last_takeover_scope = TakeoverScope::None;
     ViewportState last_viewport{};
@@ -589,6 +594,73 @@ struct UiFrontend::Impl {
         cmd.config_payload = config;
         pending_commands.push_back(std::move(cmd));
     }
+
+    void shutdownInternal(bool destroy_renderer_resources) {
+        if (!initialized) {
+            return;
+        }
+
+        ImGuiContext* prev_ctx = ImGui::GetCurrentContext();
+        ImGui::SetCurrentContext(imgui_ctx);
+
+        icons.shutdown(destroy_renderer_resources);
+        if (destroy_renderer_resources) {
+            ImGui_ImplSDLRenderer2_Shutdown();
+        } else {
+            // 宿主已先行销毁旧 SDL_Renderer 时，所有归属于该 renderer 的 SDL_Texture（含 FontTexture）
+            // 均已被 SDL 释放；此处按 imgui_impl_sdlrenderer2.cpp:87-99 的精确生命周期只解绑状态并释放
+            // BackendRendererUserData，跳过 ImGui_ImplSDLRenderer2_DestroyDeviceObjects() 防止二次释放。
+            ImGuiIO& io = ImGui::GetIO();
+            if (io.BackendRendererUserData != nullptr) {
+                if (io.Fonts != nullptr) {
+                    io.Fonts->SetTexID(0);
+                }
+                ImGui::MemFree(io.BackendRendererUserData);
+                io.BackendRendererName = nullptr;
+                io.BackendRendererUserData = nullptr;
+                io.BackendFlags &= ~ImGuiBackendFlags_RendererHasVtxOffset;
+            }
+        }
+        ImGui_ImplSDL2_Shutdown();
+        ImGui::DestroyContext(imgui_ctx);
+
+        ImGui::SetCurrentContext(prev_ctx == imgui_ctx ? nullptr : prev_ctx);
+
+        imgui_ctx = nullptr;
+        window = nullptr;
+        renderer = nullptr;
+        theme_dirty = false;
+        font_rebuild_pending = false;
+        assets_rebuild_pending = false;
+        pending_commands.clear();
+        last_mouse_pos = ImVec2(kOffscreenMouse, kOffscreenMouse);
+        mouse_pos_updated_by_event = false;
+        has_last_global_mouse = false;
+        ui_owned_buttons = 0;
+        takeover_owned_buttons = 0;
+        game_owned_buttons = 0;
+        held_keys.clear();
+        last_world_loaded = false;
+        last_in_dwarfmode_default = false;
+        last_ui_takeover_active = false;
+        last_native_popup_active = false;
+        last_in_fortress_mode = false;
+        last_takeover_scope = TakeoverScope::None;
+        last_viewport = ViewportState{};
+        last_has_map_selection = false;
+        last_construction_snapshot.reset();
+        last_zones_burrows_snapshot.reset();
+        resetMapDragState();
+        hud.setHoveredMapTile({});
+        hud.setSystemMenuOpen(false);
+        hud.closeM6All();
+        hud.closeM7All();
+        hud.closeM8All();
+        hud.closeM9();
+        hud.resetLifecycleState();
+        hud.cancelHotkeyCapture();
+        initialized = false;
+    }
 };
 
 UiFrontend::UiFrontend()
@@ -623,6 +695,7 @@ bool UiFrontend::init(SDL_Window* window,
 
     // 1. 加载三层词库（仅在 init 阶段执行一次，绝不在渲染帧循环阻塞）
     impl_->i18n.loadAll(game_root_path, hack_root_path, impl_->config.custom_glossary_path);
+    impl_->i18n.setUiLanguage(impl_->config.ui_language);
 
     // 2. 创建独立 ImGui 上下文并绑定 SDL2 + SDL_Renderer2 后端
     ImGuiContext* prev_ctx = ImGui::GetCurrentContext();
@@ -674,10 +747,15 @@ bool UiFrontend::init(SDL_Window* window,
         return false;
     }
 
-    // 4. 应用主题并复位输入归属状态
+    // 4. 加载图标图集与标题主图（资源缺失时不阻塞初始化，自动降级为内置矢量占位）
+    impl_->icons.init(renderer, game_root_path, hack_root_path);
+
+    // 5. 应用主题并同步羊皮纸肌理纹理、复位输入归属状态
     impl_->palette = applyTheme(impl_->config.theme, impl_->config.ui_scale);
+    impl_->palette.parchment_tex = impl_->icons.parchmentTexture();
     impl_->theme_dirty = false;
     impl_->font_rebuild_pending = false;
+    impl_->assets_rebuild_pending = false;
     impl_->pending_commands.clear();
     impl_->last_mouse_pos = ImVec2(kOffscreenMouse, kOffscreenMouse);
     impl_->mouse_pos_updated_by_event = false;
@@ -689,6 +767,7 @@ bool UiFrontend::init(SDL_Window* window,
     impl_->last_world_loaded = false;
     impl_->last_in_dwarfmode_default = false;
     impl_->last_ui_takeover_active = false;
+    impl_->last_native_popup_active = false;
     impl_->last_in_fortress_mode = false;
     impl_->last_takeover_scope = TakeoverScope::None;
     impl_->last_viewport = ViewportState{};
@@ -710,53 +789,27 @@ bool UiFrontend::init(SDL_Window* window,
 }
 
 void UiFrontend::shutdown() {
-    if (impl_ == nullptr || !impl_->initialized) {
-        return;
+    if (impl_ != nullptr) {
+        impl_->shutdownInternal(true);
     }
+}
 
-    ImGuiContext* prev_ctx = ImGui::GetCurrentContext();
-    ImGui::SetCurrentContext(impl_->imgui_ctx);
-
-    ImGui_ImplSDLRenderer2_Shutdown();
-    ImGui_ImplSDL2_Shutdown();
-    ImGui::DestroyContext(impl_->imgui_ctx);
-
-    ImGui::SetCurrentContext(prev_ctx == impl_->imgui_ctx ? nullptr : prev_ctx);
-
-    impl_->imgui_ctx = nullptr;
-    impl_->window = nullptr;
-    impl_->renderer = nullptr;
-    impl_->pending_commands.clear();
-    impl_->last_mouse_pos = ImVec2(kOffscreenMouse, kOffscreenMouse);
-    impl_->mouse_pos_updated_by_event = false;
-    impl_->has_last_global_mouse = false;
-    impl_->ui_owned_buttons = 0;
-    impl_->takeover_owned_buttons = 0;
-    impl_->game_owned_buttons = 0;
-    impl_->held_keys.clear();
-    impl_->last_world_loaded = false;
-    impl_->last_in_dwarfmode_default = false;
-    impl_->last_ui_takeover_active = false;
-    impl_->last_in_fortress_mode = false;
-    impl_->last_takeover_scope = TakeoverScope::None;
-    impl_->last_viewport = ViewportState{};
-    impl_->last_has_map_selection = false;
-    impl_->last_construction_snapshot.reset();
-    impl_->last_zones_burrows_snapshot.reset();
-    impl_->resetMapDragState();
-    impl_->hud.setHoveredMapTile({});
-    impl_->hud.setSystemMenuOpen(false);
-    impl_->hud.closeM6All();
-    impl_->hud.closeM7All();
-    impl_->hud.closeM8All();
-    impl_->hud.closeM9();
-    impl_->hud.resetLifecycleState();
-    impl_->hud.cancelHotkeyCapture();
-    impl_->initialized = false;
+void UiFrontend::shutdownDetached() {
+    if (impl_ != nullptr) {
+        impl_->shutdownInternal(false);
+    }
 }
 
 bool UiFrontend::processSdlEvent(const SDL_Event& event) {
     if (impl_ == nullptr || !impl_->initialized) {
+        return false;
+    }
+    if (event.type == SDL_RENDER_DEVICE_RESET) {
+        impl_->assets_rebuild_pending = true;
+        impl_->font_rebuild_pending = true;
+        return false;
+    }
+    if (impl_->last_native_popup_active) {
         return false;
     }
 
@@ -1155,7 +1208,9 @@ bool UiFrontend::processSdlEvent(const SDL_Event& event) {
                     if (event.key.repeat == 0) {
                         if (impl_->hud.isCapturingHotkey()) {
                             impl_->hud.notifyRejectedHotkeyCapture(
-                                "已拒绝：Shift+F1/F5/F6/F8 为 DFCN 汉化保留热键");
+                                uiText(impl_->i18n,
+                                       "已拒绝：Shift+F1/F5/F6/F8 为 DFCN 汉化保留热键",
+                                       "Rejected: Shift+F1/F5/F6/F8 are reserved for DFCN"));
                         }
                         impl_->recordHeldKey(ks, Impl::KeyOwner::Game);
                     }
@@ -1173,13 +1228,13 @@ bool UiFrontend::processSdlEvent(const SDL_Event& event) {
                         }
                         const uint16_t mods = ks.mod & kHotkeyModMask;
                         if ((ks.sym == SDLK_BACKSPACE || ks.sym == SDLK_DELETE) && mods == 0) {
-                            if (impl_->hud.applyCapturedHotkeyChord("", impl_->config)) {
+                            if (impl_->hud.applyCapturedHotkeyChord("", impl_->config, impl_->i18n.isEnglishUi())) {
                                 impl_->enqueueSaveConfig();
                             }
                             return true;
                         }
                         const std::string candidate = buildCaptureCandidateChord(ks);
-                        if (impl_->hud.applyCapturedHotkeyChord(candidate, impl_->config)) {
+                        if (impl_->hud.applyCapturedHotkeyChord(candidate, impl_->config, impl_->i18n.isEnglishUi())) {
                             impl_->enqueueSaveConfig();
                         }
                         return true;
@@ -1208,7 +1263,9 @@ bool UiFrontend::processSdlEvent(const SDL_Event& event) {
                 if (isDfcnReservedHotkey(event)) {
                     if (impl_->hud.isCapturingHotkey()) {
                         impl_->hud.notifyRejectedHotkeyCapture(
-                            "已拒绝：Shift+F1/F5/F6/F8 为 DFCN 汉化保留热键");
+                            uiText(impl_->i18n,
+                                   "已拒绝：Shift+F1/F5/F6/F8 为 DFCN 汉化保留热键",
+                                   "Rejected: Shift+F1/F5/F6/F8 are reserved for DFCN"));
                     }
                     impl_->recordHeldKey(ks, Impl::KeyOwner::Game);
                     return false;
@@ -1226,13 +1283,13 @@ bool UiFrontend::processSdlEvent(const SDL_Event& event) {
                     }
                     const uint16_t mods = ks.mod & kHotkeyModMask;
                     if ((ks.sym == SDLK_BACKSPACE || ks.sym == SDLK_DELETE) && mods == 0) {
-                        if (impl_->hud.applyCapturedHotkeyChord("", impl_->config)) {
+                        if (impl_->hud.applyCapturedHotkeyChord("", impl_->config, impl_->i18n.isEnglishUi())) {
                             impl_->enqueueSaveConfig();
                         }
                         return true;
                     }
                     const std::string candidate = buildCaptureCandidateChord(ks);
-                    if (impl_->hud.applyCapturedHotkeyChord(candidate, impl_->config)) {
+                    if (impl_->hud.applyCapturedHotkeyChord(candidate, impl_->config, impl_->i18n.isEnglishUi())) {
                         impl_->enqueueSaveConfig();
                     }
                     return true;
@@ -1272,7 +1329,8 @@ bool UiFrontend::processSdlEvent(const SDL_Event& event) {
                                         impl_->hud.resetInteractiveRectsToWakeCapsule(
                                             impl_->last_display_size,
                                             FontManager::clampScale(impl_->config.ui_scale),
-                                            impl_->config.hotkeys.toggle_hud);
+                                            impl_->config.hotkeys.toggle_hud,
+                                            impl_->i18n.isEnglishUi());
                                     }
                                 }
                                 impl_->enqueueSaveConfig();
@@ -1482,7 +1540,7 @@ bool UiFrontend::processSdlEvent(const SDL_Event& event) {
 }
 
 bool UiFrontend::wantCaptureMouse() const noexcept {
-    if (impl_ == nullptr || !impl_->initialized) {
+    if (impl_ == nullptr || !impl_->initialized || impl_->last_native_popup_active) {
         return false;
     }
     if (impl_->last_takeover_scope == TakeoverScope::SystemLifecycle || impl_->last_ui_takeover_active) {
@@ -1499,7 +1557,7 @@ bool UiFrontend::wantCaptureMouse() const noexcept {
 }
 
 bool UiFrontend::wantCaptureKeyboard() const noexcept {
-    if (impl_ == nullptr || !impl_->initialized) {
+    if (impl_ == nullptr || !impl_->initialized || impl_->last_native_popup_active) {
         return false;
     }
     if (impl_->last_takeover_scope == TakeoverScope::SystemLifecycle || impl_->hud.isCapturingHotkey()) {
@@ -1510,7 +1568,7 @@ bool UiFrontend::wantCaptureKeyboard() const noexcept {
 }
 
 bool UiFrontend::wantTextInput() const noexcept {
-    if (impl_ == nullptr || !impl_->initialized) {
+    if (impl_ == nullptr || !impl_->initialized || impl_->last_native_popup_active) {
         return false;
     }
     ScopedImGuiContext ctx_guard(impl_->imgui_ctx);
@@ -1531,6 +1589,7 @@ void UiFrontend::applyConfig(const ModConfig& config) {
     const bool glossary_changed = (next.custom_glossary_path != impl_->config.custom_glossary_path);
 
     impl_->config = std::move(next);
+    impl_->i18n.setUiLanguage(impl_->config.ui_language);
     impl_->hud.syncScaleDraft(impl_->config.ui_scale);
     if (!impl_->config.hud_visible) {
         impl_->hud.setSettingsOpen(false);
@@ -1576,7 +1635,11 @@ FrontendDemandState UiFrontend::demandState() const noexcept {
     if (impl_ == nullptr || !impl_->initialized) {
         return {};
     }
-    return impl_->hud.demandState();
+    FrontendDemandState state = impl_->hud.demandState();
+    if (impl_->config.hud_visible && impl_->config.minimap_visible) {
+        state.flags |= kDemandMinimap;
+    }
+    return state;
 }
 
 void UiFrontend::renderFrame(SDL_Window* window,
@@ -1587,6 +1650,8 @@ void UiFrontend::renderFrame(SDL_Window* window,
     if (impl_ == nullptr || !impl_->initialized || window == nullptr || renderer == nullptr) {
         return;
     }
+
+    impl_->i18n.trimDynamicCacheIfNeeded();
 
     impl_->last_world_loaded = snapshot.world_loaded;
     impl_->last_in_dwarfmode_default = snapshot.in_dwarfmode_default;
@@ -1616,6 +1681,16 @@ void UiFrontend::renderFrame(SDL_Window* window,
         impl_->resetMapDragState();
         impl_->hud.setHoveredMapTile({});
     }
+    if (snapshot.native_popup_active && !impl_->last_native_popup_active) {
+        impl_->resetMapDragState();
+        impl_->ui_owned_buttons = 0;
+        impl_->held_keys.clear();
+        impl_->pending_commands.clear();
+        ScopedImGuiContext popup_ctx(impl_->imgui_ctx);
+        ImGui::GetIO().ClearInputKeys();
+        ImGui::GetIO().ClearInputMouse();
+    }
+    impl_->last_native_popup_active = snapshot.native_popup_active;
     impl_->last_takeover_scope = snapshot.takeover_scope;
     impl_->last_ui_takeover_active = snapshot.ui_takeover_active;
     impl_->last_in_fortress_mode = snapshot.in_fortress_mode;
@@ -1650,7 +1725,7 @@ void UiFrontend::renderFrame(SDL_Window* window,
         }
     }
 
-    // 仅在配置显式变更时于 NewFrame 之前重建字体图集；构建失败则安全跳过本帧
+    // 仅在配置显式变更或设备重置时于 NewFrame 之前重建字体图集；构建失败则安全跳过本帧
     if (impl_->font_rebuild_pending) {
         const bool rebuilt = impl_->fonts.rebuild(impl_->config.ui_scale,
                                                   impl_->config.custom_font_path,
@@ -1662,6 +1737,13 @@ void UiFrontend::renderFrame(SDL_Window* window,
         }
     }
 
+    // SDL_RENDER_DEVICE_RESET 后重建图集、标题主图并清空小地图代次缓存，使本帧立即重传纹理
+    if (impl_->assets_rebuild_pending) {
+        impl_->assets_rebuild_pending = false;
+        impl_->icons.shutdown(true);
+        impl_->icons.init(renderer, impl_->game_root_path, impl_->hack_root_path);
+    }
+
     if (impl_->fonts.bodyFont() == nullptr || !impl_->fonts.bodyFont()->IsLoaded()) {
         return;
     }
@@ -1670,6 +1752,7 @@ void UiFrontend::renderFrame(SDL_Window* window,
         impl_->palette = applyTheme(impl_->config.theme, impl_->config.ui_scale);
         impl_->theme_dirty = false;
     }
+    impl_->palette.parchment_tex = impl_->icons.parchmentTexture();
 
     const ImVec2 saved_mouse_pos = impl_->last_mouse_pos;
     const bool had_event_mouse_update = impl_->mouse_pos_updated_by_event;
@@ -1737,8 +1820,12 @@ void UiFrontend::renderFrame(SDL_Window* window,
 
     ImGui::NewFrame();
 
-    if (display_size.x > 1.0f && display_size.y > 1.0f) {
+    if (!snapshot.native_popup_active && display_size.x > 1.0f && display_size.y > 1.0f) {
+        if (impl_->config.minimap_visible && snapshot.minimap != nullptr) {
+            impl_->icons.updateMinimap(renderer, snapshot.minimap.get());
+        }
         const LocalizationStatus loc_status = localizationStatus();
+        const UiLanguage prev_ui_lang = impl_->config.ui_language;
         const HudUpdateResult hud_res = impl_->hud.render(display_size,
                                                           snapshot,
                                                           telemetry,
@@ -1747,8 +1834,12 @@ void UiFrontend::renderFrame(SDL_Window* window,
                                                           impl_->i18n,
                                                           impl_->fonts,
                                                           impl_->palette,
+                                                          impl_->icons,
                                                           loc_status,
                                                           out_commands);
+        if (hud_res.config_changed || impl_->config.ui_language != prev_ui_lang) {
+            impl_->i18n.setUiLanguage(impl_->config.ui_language);
+        }
         if (hud_res.theme_dirty) {
             impl_->theme_dirty = true;
         }

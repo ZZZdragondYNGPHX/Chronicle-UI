@@ -219,6 +219,7 @@ struct CivzoneDetailEntry {
     int32_t hospital_tables = 0;
     int32_t hospital_traction_benches = 0;
     int32_t hospital_containers = 0;
+    uint8_t hospital_medical_roles = 0; // bit0=诊断, bit1=手术, bit2=接骨；实际医院岗位
     int32_t desired_splints = 5;
     int32_t desired_thread_spools = 5;
     int32_t desired_cloth_bolts = 5;

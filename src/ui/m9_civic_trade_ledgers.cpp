@@ -1,5 +1,8 @@
 #include "m9_civic_trade_ledgers.h"
 
+#include "modern_widgets.h"
+#include "ui_locale.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -46,9 +49,11 @@ std::string resolveTermText(const std::string& display_name,
 
 void pushPillColor(bool active, const ThemePalette& palette, int& pushed) {
     if (active) {
-        ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-        ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-        pushed = 2;
+        ImGui::PushStyleColor(ImGuiCol_Button, palette.accent_container);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.accent_container);
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.on_accent_container);
+        ImGui::PushStyleColor(ImGuiCol_Border, palette.accent_primary);
+        pushed = 4;
     } else {
         pushed = 0;
     }
@@ -65,42 +70,141 @@ void emitFocus(int32_t x, int32_t y, int32_t z, std::vector<UiCommand>& out_comm
     out_commands.push_back(std::move(cmd));
 }
 
-const char* fortressRankLabel(int32_t rank) noexcept {
-    static constexpr const char* kRanks[6] = {
+const char* fortressRankLabel(int32_t rank, bool en) noexcept {
+    static constexpr const char* kRanksZh[6] = {
         "哨站", "村落", "村庄", "城镇", "城市", "大都会"
     };
-    return kRanks[std::clamp(rank, 0, 5)];
+    static constexpr const char* kRanksEn[6] = {
+        "Outpost", "Hamlet", "Village", "Town", "City", "Metropolis"
+    };
+    const int32_t idx = std::clamp(rank, 0, 5);
+    return uiText(en, kRanksZh[idx], kRanksEn[idx]);
 }
 
-const char* bookkeeperPrecisionLabel(int32_t level) noexcept {
-    static constexpr const char* kLabels[5] = {
+const char* bookkeeperPrecisionLabel(int32_t level, bool en) noexcept {
+    static constexpr const char* kLabelsZh[5] = {
         "最低(10%)", "低(25%)", "中(50%)", "高(75%)", "最高精确"
     };
-    return kLabels[std::clamp(level, 0, 4)];
+    static constexpr const char* kLabelsEn[5] = {
+        "Lowest(10%)", "Low(25%)", "Med(50%)", "High(75%)", "Exact"
+    };
+    const int32_t idx = std::clamp(level, 0, 4);
+    return uiText(en, kLabelsZh[idx], kLabelsEn[idx]);
 }
 
-const char* mandateModeLabel(std::string_view key) noexcept {
-    if (key == "Export") return "禁止出口";
-    if (key == "Make")   return "勒令制造";
-    if (key == "Guild")  return "行会诉求";
-    return "贵族政令";
+const char* mandateModeLabel(std::string_view key, bool en) noexcept {
+    if (key == "Export") return uiText(en, "禁止出口", "Export Ban");
+    if (key == "Make")   return uiText(en, "勒令制造", "Mandate");
+    if (key == "Guild")  return uiText(en, "行会诉求", "Guild Demand");
+    return uiText(en, "贵族政令", "Noble Mandate");
+}
+
+std::string translateMandateItemSummary(std::string_view summary,
+                                        const I18nManager& i18n,
+                                        GlossaryMode mode) {
+    if (mode == GlossaryMode::Original || summary.empty()) {
+        return svToStr(summary);
+    }
+    const std::string_view whole = i18n.translateTerm(summary, mode);
+    if (!whole.empty() && whole != summary) {
+        return svToStr(whole);
+    }
+    const size_t sep = summary.find(" / ");
+    if (sep != std::string_view::npos) {
+        const std::string_view lhs = i18n.translateTerm(summary.substr(0, sep), mode);
+        const std::string_view rhs = i18n.translateTerm(summary.substr(sep + 3), mode);
+        return svToStr(lhs) + " / " + svToStr(rhs);
+    }
+    return svToStr(summary);
+}
+
+const char* localizeAppointReason(const std::string& reason, bool en) noexcept {
+    if (reason.empty()) {
+        return uiText(en, "不可直接任命", "Cannot appoint directly");
+    }
+    if (!en) {
+        return reason.c_str();
+    }
+    const std::string_view sv(reason);
+    if (sv == "该职位已被更高级职位替代") return "Replaced by a higher position";
+    if (sv == "该职位由市民选举产生") return "Elected by citizens";
+    if (sv == "请在军团界面任命军队指挥官") return "Assign military commanders in Squads";
+    if (sv == "母国头衔由母国任命或继承") return "Appointed or inherited by Mountainhome";
+    if (sv == "要塞人口尚未达到任命要求") return "Population requirement not met";
+    if (sv == "需要完工的贸易站") return "Requires a completed Trade Depot";
+    if (sv == "有权任命该职位的上级官员当前不在要塞") return "Appointing official is not on site";
+    return reason.c_str();
+}
+
+const char* localizeCaravanHint(const std::string& hint, bool en) noexcept {
+    if (!en) {
+        return hint.c_str();
+    }
+    const std::string_view sv(hint);
+    if (sv == "商队仍在卸货") return "Caravan is still unloading";
+    if (sv == "可以交易") return "Ready to trade";
+    if (sv == "等待商队停靠或贸易官到场") return "Waiting for caravan or broker";
+    return hint.c_str();
+}
+
+std::string localizePetitionDetail(const std::string& detail,
+                                   const I18nManager& i18n,
+                                   GlossaryMode eff_mode,
+                                   bool en) {
+    if (en) {
+        if (detail == "申请长期居留") return "Long-term residency";
+        if (detail == "申请加入本要塞") return "Fortress citizenship";
+        return detail;
+    }
+    return svToStr(i18n.translateTerm(detail, eff_mode));
+}
+
+const char* localizePetitionStatus(const std::string& status, bool en) noexcept {
+    if (!en) {
+        return status.c_str();
+    }
+    const std::string_view sv(status);
+    if (sv == "等待批复") return "Pending approval";
+    if (sv == "协定已达成") return "Agreement fulfilled";
+    if (sv == "场所价值尚未达标") return "Location value not yet met";
+    return status.c_str();
+}
+
+std::string localizePunishmentSummary(const std::string& summary, bool en) {
+    if (!en) {
+        return summary;
+    }
+    int strikes = 0;
+    int days = 0;
+    if (std::sscanf(summary.c_str(), "%d 次杖责 / %d 天监禁", &strikes, &days) == 2) {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%d beating / %d d prison", strikes, days);
+        return std::string(buf);
+    }
+    if (std::sscanf(summary.c_str(), "%d 次锤击 / %d 天监禁", &strikes, &days) == 2) {
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%d hammerstrikes / %d d prison", strikes, days);
+        return std::string(buf);
+    }
+    return summary;
 }
 
 // 贸易商品类别映射（对齐契约 BAR/CRAFTS/FOOD/WEAPON/ARMOR/FURNITURE/GEM/CONTAINER/OTHER）
 struct TradeCategoryDef {
-    const char* label;
+    const char* zh;
+    const char* en;
 };
 
 constexpr TradeCategoryDef kTradeCategories[] = {
-    {"全部"},     // 0
-    {"成品工艺"}, // 1: CRAFTS
-    {"金属石块"}, // 2: BAR / BOULDER / BLOCKS / STONE / WOOD
-    {"武器护甲"}, // 3: WEAPON / ARMOR / AMMO
-    {"家具"},     // 4: FURNITURE
-    {"食物饮品"}, // 5: FOOD / DRINK
-    {"宝石"},     // 6: GEM / GEMS
-    {"容器"},     // 7: CONTAINER
-    {"其它"},     // 8: OTHER / fallback
+    {"全部",     "All"},             // 0
+    {"成品工艺", "Crafts"},          // 1: CRAFTS
+    {"金属石块", "Bars & Stone"},    // 2: BAR / BOULDER / BLOCKS / STONE / WOOD
+    {"武器护甲", "Weapons & Armor"}, // 3: WEAPON / ARMOR / AMMO
+    {"家具",     "Furniture"},       // 4: FURNITURE
+    {"食物饮品", "Food & Drink"},    // 5: FOOD / DRINK
+    {"宝石",     "Gems"},            // 6: GEM / GEMS
+    {"容器",     "Containers"},      // 7: CONTAINER
+    {"其它",     "Other"},           // 8: OTHER / fallback
 };
 
 int32_t tradeCategoryIndex(std::string_view key) noexcept {
@@ -114,72 +218,80 @@ int32_t tradeCategoryIndex(std::string_view key) noexcept {
     return 8;
 }
 
-const char* tradeCategoryLabel(std::string_view key) noexcept {
-    return kTradeCategories[tradeCategoryIndex(key)].label;
+const char* tradeCategoryLabelByIndex(int32_t idx, bool en) noexcept {
+    const auto& def = kTradeCategories[std::clamp<int32_t>(idx, 0, static_cast<int32_t>(std::size(kTradeCategories)) - 1)];
+    return uiText(en, def.zh, def.en);
 }
 
-const char* caravanStateLabel(const CaravanSummaryEntry& c) noexcept {
+const char* tradeCategoryLabel(std::string_view key, bool en) noexcept {
+    return tradeCategoryLabelByIndex(tradeCategoryIndex(key), en);
+}
+
+const char* caravanStateLabel(const CaravanSummaryEntry& c, bool en) noexcept {
     if (c.still_unloading) {
-        return "卸货中";
+        return uiText(en, "卸货中", "Unloading");
     }
     switch (c.trade_state) {
-        case 1: return "行进中";
-        case 2: return "驻站待命";
-        case 3: return "即将离境";
-        case 4: return "受阻滞留";
-        default: return "未到达";
+        case 1: return uiText(en, "行进中", "Approaching");
+        case 2: return uiText(en, "驻站待命", "At Depot");
+        case 3: return uiText(en, "即将离境", "Leaving");
+        case 4: return uiText(en, "受阻滞留", "Stuck");
+        default: return uiText(en, "未到达", "Not Arrived");
     }
 }
 
-const char* petitionKindLabel(std::string_view key) noexcept {
-    if (key == "Residency")   return "居留申请";
-    if (key == "Citizenship") return "入籍申请";
-    if (key == "Temple")      return "神殿请愿";
-    if (key == "Guildhall")   return "行会大厅";
-    return "其他请愿";
+const char* petitionKindLabel(std::string_view key, bool en) noexcept {
+    if (key == "Residency")   return uiText(en, "居留申请", "Residency");
+    if (key == "Citizenship") return uiText(en, "入籍申请", "Citizenship");
+    if (key == "Temple")      return uiText(en, "神殿请愿", "Temple");
+    if (key == "Guildhall")   return uiText(en, "行会大厅", "Guildhall");
+    return uiText(en, "其他请愿", "Other");
 }
 
-const char* relationLabel(std::string_view key) noexcept {
-    if (key == "Motherland") return "母国";
-    if (key == "Allies")     return "盟友";
-    if (key == "War")        return "交战";
-    return "和平";
+const char* relationLabel(std::string_view key, bool en) noexcept {
+    if (key == "Motherland") return uiText(en, "母国", "Mountainhome");
+    if (key == "Allies")     return uiText(en, "盟友", "Allies");
+    if (key == "War")        return uiText(en, "交战", "At War");
+    return uiText(en, "和平", "Peace");
 }
 
-const char* missionKindLabel(std::string_view key) noexcept {
-    if (key == "Pillage")         return "劫掠物资";
-    if (key == "Raid")            return "突袭侦察";
-    if (key == "DemandTribute")   return "勒索贡品";
-    if (key == "RecoverArtifact") return "寻回神器";
-    if (key == "None")            return "无";
-    return "远征行动";
+const char* missionKindLabel(std::string_view key, bool en) noexcept {
+    if (key == "Pillage")         return uiText(en, "劫掠物资", "Pillage");
+    if (key == "Raid")            return uiText(en, "突袭侦察", "Raid");
+    if (key == "DemandTribute")   return uiText(en, "勒索贡品", "Demand Tribute");
+    if (key == "RecoverArtifact") return uiText(en, "寻回神器", "Recover Artifact");
+    if (key == "None")            return uiText(en, "无", "None");
+    return uiText(en, "远征行动", "Mission");
 }
 
 struct LogCategoryDef {
     const char* key;
-    const char* label;
+    const char* zh;
+    const char* en;
 };
 
 constexpr LogCategoryDef kLogCategories[] = {
-    {"",               "全部"},
-    {"Combat",         "战斗交锋"},
-    {"MoodArtifact",   "奇思神器"},
-    {"TradeDiplomacy", "商贸外交"},
-    {"General",        "日常通告"},
+    {"",               "全部",     "All"},
+    {"Combat",         "战斗交锋", "Combat"},
+    {"DeathMissing",   "死亡失踪", "Deaths & Missing"},
+    {"MoodArtifact",   "奇思神器", "Moods & Artifacts"},
+    {"TradeDiplomacy", "商贸外交", "Trade & Diplomacy"},
+    {"General",        "日常通告", "General"},
 };
 
-const char* logCategoryLabel(std::string_view key) noexcept {
+const char* logCategoryLabel(std::string_view key, bool en) noexcept {
     for (size_t i = 1; i < std::size(kLogCategories); ++i) {
         if (key == kLogCategories[i].key) {
-            return kLogCategories[i].label;
+            return uiText(en, kLogCategories[i].zh, kLogCategories[i].en);
         }
     }
-    return "日常通告";
+    return uiText(en, "日常通告", "General");
 }
 
 ImU32 logCategoryColor(std::string_view key, const ThemePalette& palette) noexcept {
     if (key == "Combat")         return palette.col_crisis;
-    if (key == "MoodArtifact")   return palette.col_border_gold;
+    if (key == "DeathMissing")   return palette.col_crisis;
+    if (key == "MoodArtifact")   return palette.col_accent_primary;
     if (key == "TradeDiplomacy") return palette.col_healthy;
     return palette.col_info;
 }
@@ -320,9 +432,9 @@ bool M9CivicTradeLedgers::render(const ImVec2& display_size,
     ImGui::SetNextWindowPos(ImVec2(win_x, win_y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(win_w, win_h), ImGuiCond_Always);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * scale, 8.0f * scale));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg,
-                          ImVec4(palette.bg_obsidian.x, palette.bg_obsidian.y, palette.bg_obsidian.z, 0.98f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
     bool rendered = false;
     if (ImGui::Begin("##ModernUiM9CivicTrade", nullptr, kM9WindowFlags | ImGuiWindowFlags_NoScrollbar)) {
@@ -332,11 +444,19 @@ bool M9CivicTradeLedgers::render(const ImVec2& display_size,
         if (out_pos != nullptr) *out_pos = wp;
         if (out_size != nullptr) *out_size = ws;
 
+        {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+            drawFloatingIsland(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale);
+            dl->PopClipRect();
+        }
+
         // 标题行 + 右上角关闭按钮
+        const bool en = i18n.isEnglishUi();
         if (fonts.titleFont() != nullptr) {
             ImGui::PushFont(fonts.titleFont());
         }
-        ImGui::TextColored(palette.border_gold, "要塞政务、商贸与编年总账");
+        ImGui::TextColored(palette.text_primary, "%s", uiText(en, "要塞政务、商贸与编年总账", "Civic, Trade & Chronicle Ledgers"));
         if (fonts.titleFont() != nullptr) {
             ImGui::PopFont();
         }
@@ -352,37 +472,33 @@ bool M9CivicTradeLedgers::render(const ImVec2& display_size,
         // 七大页签栏（窄屏/高缩放自动换行防止溢出）
         struct TabDef {
             M9Tab tab;
-            const char* label;
+            const char* zh;
+            const char* en;
             const char* id;
         };
         static constexpr TabDef kTabs[] = {
-            {M9Tab::Nobles,    "贵族内政 [N]", "##M9Tab0"},
-            {M9Tab::Trade,     "贸易商队 [T]", "##M9Tab1"},
-            {M9Tab::Diplomacy, "外交请愿 [Y]", "##M9Tab2"},
-            {M9Tab::Missions,  "世界远征 [G]", "##M9Tab3"},
-            {M9Tab::Justice,   "司法地牢 [J]", "##M9Tab4"},
-            {M9Tab::Artifacts, "传世神器 [H]", "##M9Tab5"},
-            {M9Tab::Logs,      "战报日志 [L]", "##M9Tab6"},
+            {M9Tab::Nobles,    "贵族内政 [N]", "Nobles [N]",    "##M9Tab0"},
+            {M9Tab::Trade,     "贸易商队 [T]", "Trade [T]",     "##M9Tab1"},
+            {M9Tab::Diplomacy, "外交请愿 [Y]", "Diplomacy [Y]", "##M9Tab2"},
+            {M9Tab::Missions,  "世界远征 [G]", "Missions [G]",  "##M9Tab3"},
+            {M9Tab::Justice,   "司法地牢 [J]", "Justice [J]",   "##M9Tab4"},
+            {M9Tab::Artifacts, "传世神器 [H]", "Artifacts [H]", "##M9Tab5"},
+            {M9Tab::Logs,      "战报日志 [L]", "Logs [L]",      "##M9Tab6"},
         };
         const float content_max_x = ImGui::GetWindowContentRegionMax().x;
-        const ImVec2 frame_pad = ImGui::GetStyle().FramePadding;
         for (size_t i = 0; i < std::size(kTabs); ++i) {
-            const float btn_w = ImGui::CalcTextSize(kTabs[i].label).x + frame_pad.x * 2.0f + 4.0f * scale;
+            const char* tab_lbl = uiText(en, kTabs[i].zh, kTabs[i].en);
+            const float chip_w = ImGui::CalcTextSize(tab_lbl).x + 22.0f * scale;
             if (i > 0) {
-                ImGui::SameLine(0.0f, 4.0f * scale);
-                if (ImGui::GetCursorPosX() + btn_w > content_max_x) {
+                ImGui::SameLine(0.0f, 5.0f * scale);
+                if (ImGui::GetCursorPosX() + chip_w > content_max_x) {
                     ImGui::NewLine();
                 }
             }
-            int pushed = 0;
-            pushPillColor(active_tab_ == kTabs[i].tab, palette, pushed);
             char full_lbl[64];
-            std::snprintf(full_lbl, sizeof(full_lbl), "%s%s", kTabs[i].label, kTabs[i].id);
-            if (ImGui::Button(full_lbl)) {
+            std::snprintf(full_lbl, sizeof(full_lbl), "%s%s", tab_lbl, kTabs[i].id);
+            if (filterChip(full_lbl, tab_lbl, active_tab_ == kTabs[i].tab, palette, scale)) {
                 openTab(kTabs[i].tab);
-            }
-            if (pushed > 0) {
-                ImGui::PopStyleColor(pushed);
             }
         }
 
@@ -392,7 +508,8 @@ bool M9CivicTradeLedgers::render(const ImVec2& display_size,
         switch (active_tab_) {
             case M9Tab::Nobles:
                 if (snapshot.nobles == nullptr) {
-                    ImGui::TextColored(palette.text_secondary, "正在采集贵族内政与账房快照…");
+                    ImGui::TextColored(palette.text_secondary, "%s",
+                                       uiText(en, "正在采集贵族内政与账房快照…", "Loading nobles and bookkeeper snapshot..."));
                 } else {
                     renderNoblesTab(scale, snapshot, config, i18n, palette, out_commands, out_inspect_unit_id);
                 }
@@ -400,7 +517,8 @@ bool M9CivicTradeLedgers::render(const ImVec2& display_size,
 
             case M9Tab::Trade:
                 if (snapshot.trade == nullptr) {
-                    ImGui::TextColored(palette.text_secondary, "正在采集贸易站与商队货单快照…");
+                    ImGui::TextColored(palette.text_secondary, "%s",
+                                       uiText(en, "正在采集贸易站与商队货单快照…", "Loading trade depot and caravan snapshot..."));
                 } else {
                     renderTradeTab(scale, *snapshot.trade, config, i18n, palette, out_commands);
                 }
@@ -408,7 +526,8 @@ bool M9CivicTradeLedgers::render(const ImVec2& display_size,
 
             case M9Tab::Diplomacy:
                 if (snapshot.diplomacy == nullptr) {
-                    ImGui::TextColored(palette.text_secondary, "正在采集外交联络官与请愿快照…");
+                    ImGui::TextColored(palette.text_secondary, "%s",
+                                       uiText(en, "正在采集外交联络官与请愿快照…", "Loading diplomacy and petitions snapshot..."));
                 } else {
                     renderDiplomacyTab(scale, *snapshot.diplomacy, config, i18n, palette, out_commands);
                 }
@@ -416,7 +535,8 @@ bool M9CivicTradeLedgers::render(const ImVec2& display_size,
 
             case M9Tab::Missions:
                 if (snapshot.missions == nullptr) {
-                    ImGui::TextColored(palette.text_secondary, "正在采集世界地图据点与远征军团快照…");
+                    ImGui::TextColored(palette.text_secondary, "%s",
+                                       uiText(en, "正在采集世界地图据点与远征军团快照…", "Loading world sites and squad missions snapshot..."));
                 } else {
                     renderMissionsTab(scale, *snapshot.missions, config, i18n, palette, out_commands);
                 }
@@ -424,7 +544,8 @@ bool M9CivicTradeLedgers::render(const ImVec2& display_size,
 
             case M9Tab::Justice:
                 if (snapshot.justice == nullptr) {
-                    ImGui::TextColored(palette.text_secondary, "正在采集司法案件、审讯与地牢快照…");
+                    ImGui::TextColored(palette.text_secondary, "%s",
+                                       uiText(en, "正在采集司法案件、审讯与地牢快照…", "Loading justice cases and dungeon snapshot..."));
                 } else {
                     renderJusticeTab(scale, *snapshot.justice, config, i18n, palette, out_commands);
                 }
@@ -432,7 +553,8 @@ bool M9CivicTradeLedgers::render(const ImVec2& display_size,
 
             case M9Tab::Artifacts:
                 if (snapshot.logs_artifacts == nullptr) {
-                    ImGui::TextColored(palette.text_secondary, "正在采集传世神器台账快照…");
+                    ImGui::TextColored(palette.text_secondary, "%s",
+                                       uiText(en, "正在采集传世神器台账快照…", "Loading artifacts ledger snapshot..."));
                 } else {
                     renderArtifactsTab(scale, *snapshot.logs_artifacts, config, i18n, palette, out_commands);
                 }
@@ -440,23 +562,18 @@ bool M9CivicTradeLedgers::render(const ImVec2& display_size,
 
             case M9Tab::Logs:
                 if (snapshot.logs_artifacts == nullptr) {
-                    ImGui::TextColored(palette.text_secondary, "正在采集战报与历史事件日志快照…");
+                    ImGui::TextColored(palette.text_secondary, "%s",
+                                       uiText(en, "正在采集战报与历史事件日志快照…", "Loading combat reports and event logs snapshot..."));
                 } else {
                     renderLogsTab(scale, *snapshot.logs_artifacts, config, i18n, palette, out_commands);
                 }
                 break;
         }
 
-        drawCarvedPanelDecor(ImGui::GetWindowDrawList(),
-                             wp,
-                             ImVec2(wp.x + ws.x, wp.y + ws.y),
-                             palette,
-                             scale,
-                             true);
     }
     ImGui::End();
     ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     return rendered;
 }
 
@@ -472,25 +589,37 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                                           std::vector<UiCommand>& out_commands,
                                           int32_t* out_inspect_unit_id) {
     const Phase9NoblesSnapshot& nobles = *snapshot.nobles;
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
 
-    // 1) 顶栏摘要与账房总管精度控制
+    // 1) 顶栏摘要与账房总管精度控制（MIUIX 分组卡片）
     {
         ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float card_w = std::max(120.0f, ImGui::GetContentRegionAvail().x);
+        const ImVec2 card_p0 = ImGui::GetCursorScreenPos();
+        dl->ChannelsSplit(2);
+        dl->ChannelsSetCurrent(1);
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
+        ImGui::Indent(8.0f * scale);
+
         ImVec2 pill_sz{};
         char rank_buf[64];
-        std::snprintf(rank_buf, sizeof(rank_buf), "要塞等级: %s", fortressRankLabel(nobles.fortress_rank));
-        drawStatusPill(dl, ImGui::GetCursorScreenPos(), rank_buf, palette.col_border_gold, palette, scale, &pill_sz);
+        std::snprintf(rank_buf, sizeof(rank_buf), uiText(en, "要塞等级: %s", "Fortress Rank: %s"),
+                      fortressRankLabel(nobles.fortress_rank, en));
+        drawStatusPill(dl, ImGui::GetCursorScreenPos(), rank_buf, palette.col_accent_primary, palette, scale, &pill_sz);
         ImGui::Dummy(pill_sz);
 
         ImGui::SameLine(0.0f, 8.0f * scale);
         char cit_buf[64];
-        std::snprintf(cit_buf, sizeof(cit_buf), "成年市民: %d", static_cast<int>(nobles.citizen_count));
+        std::snprintf(cit_buf, sizeof(cit_buf), uiText(en, "成年市民: %d", "Citizens: %d"),
+                      static_cast<int>(nobles.citizen_count));
         drawStatusPill(dl, ImGui::GetCursorScreenPos(), cit_buf, palette.col_info, palette, scale, &pill_sz);
         ImGui::Dummy(pill_sz);
 
         ImGui::SameLine(0.0f, 8.0f * scale);
         char demand_buf[64];
-        std::snprintf(demand_buf, sizeof(demand_buf), "房间需求缺口: %d", static_cast<int>(nobles.unsatisfied_demand_count));
+        std::snprintf(demand_buf, sizeof(demand_buf), uiText(en, "房间需求缺口: %d", "Unmet Rooms: %d"),
+                      static_cast<int>(nobles.unsatisfied_demand_count));
         drawStatusPill(dl,
                        ImGui::GetCursorScreenPos(),
                        demand_buf,
@@ -502,7 +631,8 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
 
         ImGui::SameLine(0.0f, 8.0f * scale);
         char mand_buf[64];
-        std::snprintf(mand_buf, sizeof(mand_buf), "生效政令: %d", static_cast<int>(nobles.active_mandate_count));
+        std::snprintf(mand_buf, sizeof(mand_buf), uiText(en, "生效政令: %d", "Active Mandates: %d"),
+                      static_cast<int>(nobles.active_mandate_count));
         drawStatusPill(dl,
                        ImGui::GetCursorScreenPos(),
                        mand_buf,
@@ -511,12 +641,10 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                        scale,
                        &pill_sz);
         ImGui::Dummy(pill_sz);
-    }
 
-    // 账房总管库存账本精度控制组
-    {
+        // 账房总管库存账本精度控制组
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(palette.border_gold, "账房账本精度:");
+        ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "账房账本精度:", "Bookkeeper Precision:"));
         ImGui::SameLine(0.0f, 6.0f * scale);
 
         const int32_t acc = std::clamp(nobles.bookkeeper_accuracy_pct, 0, 100);
@@ -524,11 +652,11 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
         const float gauge_h = 12.0f * scale;
         const ImVec2 gp0 = ImGui::GetCursorScreenPos();
         const float gy = gp0.y + (ImGui::GetFrameHeight() - gauge_h) * 0.5f;
-        drawProgressGauge(ImGui::GetWindowDrawList(),
+        drawProgressGauge(dl,
                           ImVec2(gp0.x, gy),
                           ImVec2(gp0.x + gauge_w, gy + gauge_h),
                           static_cast<float>(acc) / 100.0f,
-                          acc >= 80 ? palette.col_healthy : (acc >= 40 ? palette.col_border_gold : palette.col_warning),
+                          acc >= 80 ? palette.col_healthy : (acc >= 40 ? palette.col_accent_primary : palette.col_warning),
                           palette,
                           scale);
         ImGui::Dummy(ImVec2(gauge_w, ImGui::GetFrameHeight()));
@@ -541,7 +669,8 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
             int pushed = 0;
             pushPillColor(nobles.bookkeeper_precision_level == lvl, palette, pushed);
             char btn_lbl[48];
-            std::snprintf(btn_lbl, sizeof(btn_lbl), "%s##BkPrec%d", bookkeeperPrecisionLabel(lvl), static_cast<int>(lvl));
+            std::snprintf(btn_lbl, sizeof(btn_lbl), "%s##BkPrec%d",
+                          bookkeeperPrecisionLabel(lvl, en), static_cast<int>(lvl));
             if (ImGui::SmallButton(btn_lbl)) {
                 UiCommand cmd{};
                 cmd.type = CommandType::SetBookkeeperPrecision;
@@ -554,11 +683,17 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
         }
         if (!nobles.has_bookkeeper) {
             ImGui::SameLine(0.0f, 8.0f * scale);
-            ImGui::TextColored(palette.warning, "[未任命账房总管]");
+            ImGui::TextColored(palette.warning, "%s", uiText(en, "[未任命账房总管]", "[No Bookkeeper]"));
         }
-    }
 
-    ImGui::Separator();
+        ImGui::Unindent(8.0f * scale);
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
+        const ImVec2 card_p1(card_p0.x + card_w, ImGui::GetCursorScreenPos().y);
+        dl->ChannelsSetCurrent(0);
+        drawCardSection(dl, card_p0, card_p1, palette, scale, false);
+        dl->ChannelsMerge();
+        ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
+    }
 
     // 2) 主体：上部职位表 + 底部生效政令区
     const float avail_h = ImGui::GetContentRegionAvail().y;
@@ -570,10 +705,10 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                               ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                               ImVec2(0.0f, 0.0f))) {
             ImGui::TableSetupScrollFreeze(0, 1);
-            ImGui::TableSetupColumn("职位头衔", ImGuiTableColumnFlags_WidthFixed, 210.0f * scale);
-            ImGui::TableSetupColumn("现任官员", ImGuiTableColumnFlags_WidthFixed, 230.0f * scale);
-            ImGui::TableSetupColumn("房间与家具需求", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("任免操作", ImGuiTableColumnFlags_WidthFixed, 210.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "职位头衔", "Position"), ImGuiTableColumnFlags_WidthFixed, 210.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "现任官员", "Office Holder"), ImGuiTableColumnFlags_WidthFixed, 230.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "房间与家具需求", "Room & Furniture Demands"), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(uiText(en, "任免操作", "Appointment"), ImGuiTableColumnFlags_WidthFixed, 210.0f * scale);
             ImGui::TableHeadersRow();
 
             for (size_t i = 0; i < nobles.positions.size(); ++i) {
@@ -583,42 +718,46 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
 
                 // 列 0：职位名称与层级徽章
                 ImGui::TableSetColumnIndex(0);
-                std::string title = resolveTermText(pos.display_title, pos.raw_title, i18n, config.glossary_mode);
-                if (config.glossary_mode == GlossaryMode::GlossaryLookup &&
+                std::string title = resolveTermText(pos.display_title, pos.raw_title, i18n, eff_mode);
+                if (eff_mode == GlossaryMode::GlossaryLookup &&
                     !pos.position_code.empty() && title == pos.raw_title) {
-                    const std::string_view code_tr = i18n.translateTerm(pos.position_code, config.glossary_mode);
+                    const std::string_view code_tr = i18n.translateTerm(pos.position_code, eff_mode);
                     if (!code_tr.empty() && code_tr != pos.position_code) {
                         title = svToStr(code_tr);
                     }
                 }
-                ImGui::TextColored(pos.is_civ_level ? palette.border_gold : palette.text_primary,
+                ImGui::TextColored(pos.is_civ_level ? palette.accent_primary : palette.text_primary,
                                    "%s", title.c_str());
                 ImGui::TextColored(palette.text_secondary, "%s%s",
-                                   pos.is_civ_level ? "文明贵族" : "要塞行政官",
-                                   pos.is_elected ? " · 民选" : "");
+                                   pos.is_civ_level
+                                       ? uiText(en, "文明贵族", "Civ Noble")
+                                       : uiText(en, "要塞行政官", "Fortress Official"),
+                                   pos.is_elected ? uiText(en, " · 民选", " · Elected") : "");
 
                 // 列 1：现任官员
                 ImGui::TableSetColumnIndex(1);
                 const bool occupied = (pos.holder_unit_id >= 0 || pos.holder_hf_id >= 0);
                 if (!occupied) {
-                    ImGui::TextColored(palette.text_secondary, "空缺");
+                    ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "空缺", "Vacant"));
                 } else {
-                    ImGui::TextUnformatted(pos.holder_name.empty() ? "已任命" : pos.holder_name.c_str());
+                    ImGui::TextUnformatted(pos.holder_name.empty()
+                                               ? uiText(en, "已任命", "Appointed")
+                                               : pos.holder_name.c_str());
                     if (pos.holder_on_site && pos.holder_unit_id >= 0) {
                         const WorldCoord coord = findUnitCoordInSnapshot(snapshot, pos.holder_unit_id);
                         if (coord.valid()) {
-                            if (ImGui::SmallButton("定位##NobleLoc")) {
+                            if (ImGui::SmallButton(uiText(en, "定位##NobleLoc", "Locate##NobleLoc"))) {
                                 emitFocus(coord.x, coord.y, coord.z, out_commands);
                             }
                             ImGui::SameLine(0.0f, 4.0f * scale);
                         }
-                        if (ImGui::SmallButton("检视##NobleInsp")) {
+                        if (ImGui::SmallButton(uiText(en, "检视##NobleInsp", "Inspect##NobleInsp"))) {
                             if (out_inspect_unit_id != nullptr) {
                                 *out_inspect_unit_id = pos.holder_unit_id;
                             }
                         }
                     } else {
-                        ImGui::TextColored(palette.text_secondary, "(不在本地)");
+                        ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "(不在本地)", "(Off-site)"));
                     }
                 }
 
@@ -630,14 +769,14 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                     int32_t req;
                 };
                 const DemandMetric metrics[] = {
-                    {"办公", pos.cur_office,   pos.req_office},
-                    {"卧室", pos.cur_bedroom,  pos.req_bedroom},
-                    {"餐厅", pos.cur_dining,   pos.req_dining},
-                    {"墓室", pos.cur_tomb,     pos.req_tomb},
-                    {"箱",   pos.cur_boxes,    pos.req_boxes},
-                    {"柜",   pos.cur_cabinets, pos.req_cabinets},
-                    {"武架", pos.cur_racks,    pos.req_racks},
-                    {"甲架", pos.cur_stands,   pos.req_stands},
+                    {uiText(en, "办公", "Office"),   pos.cur_office,   pos.req_office},
+                    {uiText(en, "卧室", "Bedroom"),  pos.cur_bedroom,  pos.req_bedroom},
+                    {uiText(en, "餐厅", "Dining"),   pos.cur_dining,   pos.req_dining},
+                    {uiText(en, "墓室", "Tomb"),     pos.cur_tomb,     pos.req_tomb},
+                    {uiText(en, "箱",   "Chests"),   pos.cur_boxes,    pos.req_boxes},
+                    {uiText(en, "柜",   "Cabinets"), pos.cur_cabinets, pos.req_cabinets},
+                    {uiText(en, "武架", "Racks"),    pos.cur_racks,    pos.req_racks},
+                    {uiText(en, "甲架", "Stands"),   pos.cur_stands,   pos.req_stands},
                 };
                 bool any_req = false;
                 ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -676,19 +815,21 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                     total_h += line_h;
                     ImGui::Dummy(ImVec2(col_w, total_h + 2.0f * scale));
                 } else {
-                    ImGui::TextColored(palette.text_secondary, "无房间/家具要求");
+                    ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "无房间/家具要求", "No room/furniture demands"));
                 }
 
                 // 列 3：任免操作与候选人弹窗
                 ImGui::TableSetColumnIndex(3);
                 if (pos.can_appoint) {
-                    if (ImGui::SmallButton(occupied ? "更换##NobleAppoint" : "任命##NobleAppoint")) {
+                    if (ImGui::SmallButton(occupied
+                                               ? uiText(en, "更换##NobleAppoint", "Replace##NobleAppoint")
+                                               : uiText(en, "任命##NobleAppoint", "Appoint##NobleAppoint"))) {
                         noble_cand_search_[0] = '\0';
                         ImGui::OpenPopup("##NobleAppointPopup");
                     }
                     if (occupied) {
                         ImGui::SameLine(0.0f, 4.0f * scale);
-                        if (ImGui::SmallButton("卸任##NobleVacate")) {
+                        if (ImGui::SmallButton(uiText(en, "卸任##NobleVacate", "Vacate##NobleVacate"))) {
                             UiCommand cmd{};
                             cmd.type = CommandType::AppointNoblePosition;
                             cmd.phase9.entity_id = pos.entity_id;
@@ -702,9 +843,12 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                     ImGui::SetNextWindowSizeConstraints(ImVec2(420.0f * scale, 120.0f * scale),
                                                         ImVec2(540.0f * scale, 340.0f * scale));
                     if (ImGui::BeginPopup("##NobleAppointPopup")) {
-                        ImGui::TextColored(palette.border_gold, "为「%s」选择候选市民", title.c_str());
+                        ImGui::TextColored(palette.accent_primary,
+                                           uiText(en, "为「%s」选择候选市民", "Select candidate for \"%s\""),
+                                           title.c_str());
                         ImGui::SetNextItemWidth(260.0f * scale);
-                        ImGui::InputTextWithHint("##NobleCandSearch", "搜索市民(中/英/拼音)...",
+                        ImGui::InputTextWithHint("##NobleCandSearch",
+                                                 uiText(en, "搜索市民(中/英/拼音)...", "Search citizens..."),
                                                  noble_cand_search_.data(), noble_cand_search_.size());
                         ImGui::Separator();
 
@@ -717,7 +861,7 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                             }
                             if (!q.empty()) {
                                 const std::string prof = svToStr(
-                                    i18n.translateTerm(cand.raw_profession, config.glossary_mode));
+                                    i18n.translateTerm(cand.raw_profession, eff_mode));
                                 if (!matchesTextOrPinyin(cand.display_name, q) &&
                                     !matchesTextOrPinyin(prof, q) &&
                                     !matchesTextOrPinyin(cand.raw_profession, q)) {
@@ -728,7 +872,8 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                         }
                         if (ImGui::BeginChild("##NobleCandList", ImVec2(0.0f, 220.0f * scale), ImGuiChildFlags_None)) {
                             if (filtered_noble_cands_.empty()) {
-                                ImGui::TextColored(palette.text_secondary, "无符合条件的合法候选市民");
+                                ImGui::TextColored(palette.text_secondary, "%s",
+                                                   uiText(en, "无符合条件的合法候选市民", "No eligible citizen candidates"));
                             } else {
                                 ImGuiListClipper clipper;
                                 clipper.Begin(static_cast<int>(filtered_noble_cands_.size()));
@@ -737,10 +882,12 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                                         const NobleCandidateEntry& cand =
                                             *filtered_noble_cands_[static_cast<size_t>(row)];
                                         const std::string prof = svToStr(
-                                            i18n.translateTerm(cand.raw_profession, config.glossary_mode));
+                                            i18n.translateTerm(cand.raw_profession, eff_mode));
                                         ImGui::PushID(cand.unit_id);
                                         const bool is_cur = (cand.unit_id == pos.holder_unit_id);
-                                        if (ImGui::SmallButton(is_cur ? "当前##PickCand" : "任命##PickCand")) {
+                                        if (ImGui::SmallButton(is_cur
+                                                                   ? uiText(en, "当前##PickCand", "Current##PickCand")
+                                                                   : uiText(en, "任命##PickCand", "Appoint##PickCand"))) {
                                             UiCommand cmd{};
                                             cmd.type = CommandType::AppointNoblePosition;
                                             cmd.phase9.entity_id = pos.entity_id;
@@ -751,14 +898,16 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                                             ImGui::CloseCurrentPopup();
                                         }
                                         ImGui::SameLine(0.0f, 6.0f * scale);
-                                        ImGui::TextColored(is_cur ? palette.border_gold : palette.text_primary,
+                                        ImGui::TextColored(is_cur ? palette.accent_primary : palette.text_primary,
                                                            "%s (%s)", cand.display_name.c_str(), prof.c_str());
 
                                         // 直观展示核心政务/医疗/警卫技能等级
                                         char skill_buf[192];
                                         std::snprintf(skill_buf,
                                                       sizeof(skill_buf),
-                                                      "  管理:%d 记账:%d 估价:%d 谈判:%d 诊断:%d 格斗:%d",
+                                                      uiText(en,
+                                                             "  管理:%d 记账:%d 估价:%d 谈判:%d 诊断:%d 格斗:%d",
+                                                             "  Org:%d Rec:%d App:%d Neg:%d Diag:%d Guard:%d"),
                                                       std::max(0, cand.organizer_rating),
                                                       std::max(0, cand.record_keeper_rating),
                                                       std::max(0, cand.appraiser_rating),
@@ -777,9 +926,7 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                 } else {
                     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + 195.0f * scale);
                     ImGui::TextColored(palette.text_secondary, "%s",
-                                       pos.cannot_appoint_reason.empty()
-                                           ? "不可直接任命"
-                                           : pos.cannot_appoint_reason.c_str());
+                                       localizeAppointReason(pos.cannot_appoint_reason, en));
                     ImGui::PopTextWrapPos();
                 }
 
@@ -794,18 +941,23 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
 
     // 3) 生效贵族政令区
     if (ImGui::BeginChild("##M9NoblesMandates", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None)) {
-        ImGui::TextColored(palette.border_gold, "生效中的贵族政令 (%zu)", nobles.mandates.size());
+        ImGui::TextColored(palette.accent_primary,
+                           uiText(en, "生效中的贵族政令 (%zu)", "Active Noble Mandates (%zu)"),
+                           nobles.mandates.size());
         if (nobles.mandates.empty()) {
-            ImGui::TextColored(palette.text_secondary, "当前无生效中的贵族出口禁令、制造政令或行会诉求。");
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               uiText(en,
+                                      "当前无生效中的贵族出口禁令、制造政令或行会诉求。",
+                                      "No active export bans, production mandates, or guild demands."));
         } else if (ImGui::BeginTable("##M9MandatesTable", 5,
                                      ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                                      ImVec2(0.0f, 0.0f))) {
             ImGui::TableSetupScrollFreeze(0, 1);
-            ImGui::TableSetupColumn("政令类型", ImGuiTableColumnFlags_WidthFixed, 92.0f * scale);
-            ImGui::TableSetupColumn("颁布贵族", ImGuiTableColumnFlags_WidthFixed, 160.0f * scale);
-            ImGui::TableSetupColumn("物品要求", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("剩余数量", ImGuiTableColumnFlags_WidthFixed, 96.0f * scale);
-            ImGui::TableSetupColumn("倒计时", ImGuiTableColumnFlags_WidthFixed, 86.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "政令类型", "Type"), ImGuiTableColumnFlags_WidthFixed, 92.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "颁布贵族", "Issued By"), ImGuiTableColumnFlags_WidthFixed, 160.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "物品要求", "Item"), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(uiText(en, "剩余数量", "Remaining"), ImGuiTableColumnFlags_WidthFixed, 96.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "倒计时", "Time Left"), ImGuiTableColumnFlags_WidthFixed, 86.0f * scale);
             ImGui::TableHeadersRow();
 
             for (size_t i = 0; i < nobles.mandates.size(); ++i) {
@@ -813,11 +965,11 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextColored(m.mode_key == "Export" ? palette.crisis : palette.warning,
-                                   "%s", mandateModeLabel(m.mode_key));
+                                   "%s", mandateModeLabel(m.mode_key, en));
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextUnformatted(m.noble_name.c_str());
                 ImGui::TableSetColumnIndex(2);
-                const std::string item_txt = svToStr(i18n.translateTerm(m.item_summary, config.glossary_mode));
+                const std::string item_txt = translateMandateItemSummary(m.item_summary, i18n, eff_mode);
                 ImGui::TextUnformatted(item_txt.c_str());
                 ImGui::TableSetColumnIndex(3);
                 if (m.amount_total > 0) {
@@ -826,7 +978,7 @@ void M9CivicTradeLedgers::renderNoblesTab(float scale,
                     ImGui::TextUnformatted("-");
                 }
                 ImGui::TableSetColumnIndex(4);
-                ImGui::Text("%d 天", static_cast<int>(m.days_remaining));
+                ImGui::Text(uiText(en, "%d 天", "%d d"), static_cast<int>(m.days_remaining));
             }
             ImGui::EndTable();
         }
@@ -844,8 +996,14 @@ void M9CivicTradeLedgers::renderTradeTab(float scale,
                                          const I18nManager& i18n,
                                          const ThemePalette& palette,
                                          std::vector<UiCommand>& out_commands) {
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     if (trade.depots.empty()) {
-        ImGui::TextColored(palette.warning, "当前要塞尚未建造贸易站。请先在「建造 [V]」中放置并完工贸易站。");
+        ImGui::TextColored(palette.warning, "%s",
+                           uiText(en,
+                                  "当前要塞尚未建造贸易站。请先在「建造 [V]」中放置并完工贸易站。",
+                                  "No Trade Depot built yet. Construct one in Build [V] first."));
         return;
     }
 
@@ -873,18 +1031,22 @@ void M9CivicTradeLedgers::renderTradeTab(float scale,
 
     // 1) 贸易站控制条
     {
+        const std::string cur_depot_name = svToStr(i18n.translateTerm(cur_depot->display_name, eff_mode));
         char depot_preview[128];
-        std::snprintf(depot_preview, sizeof(depot_preview), "%s (站内 %d / 运途中 %d)",
-                      cur_depot->display_name.c_str(),
+        std::snprintf(depot_preview, sizeof(depot_preview),
+                      uiText(en, "%s (站内 %d / 运途中 %d)", "%s (In Depot %d / Hauling %d)"),
+                      cur_depot_name.c_str(),
                       static_cast<int>(cur_depot->in_depot_item_count),
                       static_cast<int>(cur_depot->pending_haul_item_count));
         ImGui::SetNextItemWidth(std::min(280.0f * scale, ImGui::GetContentRegionAvail().x * 0.35f));
         if (ImGui::BeginCombo("##M9DepotCombo", depot_preview)) {
             for (const auto& d : trade.depots) {
                 const bool sel = (d.building_id == selected_depot_id_);
+                const std::string d_name = svToStr(i18n.translateTerm(d.display_name, eff_mode));
                 char opt_lbl[128];
-                std::snprintf(opt_lbl, sizeof(opt_lbl), "%s (站内 %d)##DepotOpt%d",
-                              d.display_name.c_str(),
+                std::snprintf(opt_lbl, sizeof(opt_lbl),
+                              uiText(en, "%s (站内 %d)##DepotOpt%d", "%s (In Depot %d)##DepotOpt%d"),
+                              d_name.c_str(),
                               static_cast<int>(d.in_depot_item_count),
                               static_cast<int>(d.building_id));
                 if (ImGui::Selectable(opt_lbl, sel)) {
@@ -899,13 +1061,13 @@ void M9CivicTradeLedgers::renderTradeTab(float scale,
         }
 
         ImGui::SameLine(0.0f, 6.0f * scale);
-        if (ImGui::SmallButton("定位贸易站##M9DepotFocus")) {
+        if (ImGui::SmallButton(uiText(en, "定位贸易站##M9DepotFocus", "Locate Depot##M9DepotFocus"))) {
             emitFocus(cur_depot->x, cur_depot->y, cur_depot->z, out_commands);
         }
 
         ImGui::SameLine(0.0f, 8.0f * scale);
         bool req_trader = cur_depot->trader_requested;
-        if (ImGui::Checkbox("请求贸易总管驻场##M9ReqTrader", &req_trader)) {
+        if (ImGui::Checkbox(uiText(en, "请求贸易总管驻场##M9ReqTrader", "Request Broker at Depot##M9ReqTrader"), &req_trader)) {
             UiCommand cmd{};
             cmd.type = CommandType::SetTradeDepotFlags;
             cmd.phase9.depot_building_id = cur_depot->building_id;
@@ -916,7 +1078,7 @@ void M9CivicTradeLedgers::renderTradeTab(float scale,
 
         ImGui::SameLine(0.0f, 8.0f * scale);
         bool any_trade = cur_depot->anyone_can_trade;
-        if (ImGui::Checkbox("允许任意市民交易##M9AnyTrade", &any_trade)) {
+        if (ImGui::Checkbox(uiText(en, "允许任意市民交易##M9AnyTrade", "Anyone Can Trade##M9AnyTrade"), &any_trade)) {
             UiCommand cmd{};
             cmd.type = CommandType::SetTradeDepotFlags;
             cmd.phase9.depot_building_id = cur_depot->building_id;
@@ -927,14 +1089,29 @@ void M9CivicTradeLedgers::renderTradeTab(float scale,
 
         ImGui::SameLine(0.0f, 10.0f * scale);
         const char* appraisal_tag = !cur_depot->appraisal_exact
-            ? "(无估价)"
-            : (cur_depot->broker_appraisal_skill >= 15 ? "(精确)" : "(已习得)");
-        char broker_badge[128];
-        std::snprintf(broker_badge, sizeof(broker_badge), "%s · %s · 估价 Lv.%d%s",
-                      cur_depot->broker_present ? "贸易总管已到场" : "等待贸易总管",
-                      cur_depot->broker_name.empty() ? "未指派" : cur_depot->broker_name.c_str(),
-                      static_cast<int>(cur_depot->broker_appraisal_skill),
-                      appraisal_tag);
+            ? uiText(en, "(无估价)", " (No Appraisal)")
+            : (cur_depot->broker_appraisal_skill >= 15
+                   ? uiText(en, "(精确)", " (Exact)")
+                   : uiText(en, "(已习得)", " (Trained)"));
+        char broker_badge[160];
+        if (cur_depot->broker_present) {
+            std::snprintf(broker_badge, sizeof(broker_badge),
+                          uiText(en,
+                                 "交易者已到场 · %s · 估价 Lv.%d%s",
+                                 "Trader Present · %s · Appraisal Lv.%d%s"),
+                          cur_depot->broker_name.c_str(),
+                          static_cast<int>(cur_depot->broker_appraisal_skill), appraisal_tag);
+        } else {
+            std::snprintf(broker_badge, sizeof(broker_badge), "%s · %s",
+                          cur_depot->anyone_can_trade
+                              ? uiText(en, "等待市民交易者", "Waiting for Citizen Trader")
+                              : uiText(en, "等待贸易总管", "Waiting for Broker"),
+                          cur_depot->broker_name.empty()
+                              ? (cur_depot->anyone_can_trade
+                                     ? uiText(en, "允许任意市民", "Any Citizen Allowed")
+                                     : uiText(en, "尚未任命", "Not Appointed"))
+                              : cur_depot->broker_name.c_str());
+        }
         ImVec2 pill_sz{};
         drawStatusPill(ImGui::GetWindowDrawList(),
                        ImGui::GetCursorScreenPos(),
@@ -950,7 +1127,7 @@ void M9CivicTradeLedgers::renderTradeTab(float scale,
     {
         int p0 = 0;
         pushPillColor(trade_sub_view_ == TradeSubView::DepotHaul, palette, p0);
-        if (ImGui::Button("贸易站备货搬运##M9TradeSub0")) {
+        if (ImGui::Button(uiText(en, "贸易站备货搬运##M9TradeSub0", "Move Goods to Depot##M9TradeSub0"))) {
             if (trade_sub_view_ != TradeSubView::DepotHaul) {
                 clearBarterSelection();
             }
@@ -962,7 +1139,9 @@ void M9CivicTradeLedgers::renderTradeTab(float scale,
         int p1 = 0;
         pushPillColor(trade_sub_view_ == TradeSubView::CaravanBarter, palette, p1);
         char barter_btn[64];
-        std::snprintf(barter_btn, sizeof(barter_btn), "商队以物易物 (%zu)##M9TradeSub1", trade.caravans.size());
+        std::snprintf(barter_btn, sizeof(barter_btn),
+                      uiText(en, "商队以物易物 (%zu)##M9TradeSub1", "Caravan Barter (%zu)##M9TradeSub1"),
+                      trade.caravans.size());
         if (ImGui::Button(barter_btn)) {
             trade_sub_view_ = TradeSubView::CaravanBarter;
         }
@@ -977,9 +1156,11 @@ void M9CivicTradeLedgers::renderTradeTab(float scale,
         }
         if (ready_caravan != nullptr && trade_sub_view_ != TradeSubView::CaravanBarter) {
             ImGui::SameLine(0.0f, 10.0f * scale);
-            ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
+            ImGui::PushStyleColor(ImGuiCol_Button, palette.accent_container);
             ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-            if (ImGui::Button("商队已驻站就绪 · 一键切入易物##M9QuickBarter")) {
+            if (ImGui::Button(uiText(en,
+                                     "商队已驻站就绪 · 一键切入易物##M9QuickBarter",
+                                     "Caravan Ready · Open Trade##M9QuickBarter"))) {
                 trade_sub_view_ = TradeSubView::CaravanBarter;
                 selected_caravan_index_ = ready_caravan->caravan_index;
                 selected_caravan_entity_id_ = ready_caravan->entity_id;
@@ -1006,8 +1187,13 @@ void M9CivicTradeLedgers::renderTradeHaulView(float scale,
                                               const I18nManager& i18n,
                                               const ThemePalette& palette,
                                               std::vector<UiCommand>& out_commands) {
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     ImGui::SetNextItemWidth(std::min(240.0f * scale, ImGui::GetContentRegionAvail().x * 0.30f));
-    ImGui::InputTextWithHint("##M9HaulSearch", "搜索货物(中/英/拼音)...", haul_search_.data(), haul_search_.size());
+    ImGui::InputTextWithHint("##M9HaulSearch",
+                             uiText(en, "搜索货物(中/英/拼音)...", "Search goods..."),
+                             haul_search_.data(), haul_search_.size());
     if (haul_search_[0] != '\0') {
         ImGui::SameLine(0.0f, 4.0f * scale);
         if (ImGui::SmallButton("×##M9HaulClear")) {
@@ -1015,7 +1201,8 @@ void M9CivicTradeLedgers::renderTradeHaulView(float scale,
         }
     }
     ImGui::SameLine(0.0f, 8.0f * scale);
-    ImGui::Checkbox("仅看已标记或已在站内##M9HaulOnlyMarked", &haul_only_marked_);
+    ImGui::Checkbox(uiText(en, "仅看已标记或已在站内##M9HaulOnlyMarked", "Marked / In Depot Only##M9HaulOnlyMarked"),
+                    &haul_only_marked_);
 
     // 类别筛选胶囊
     for (int32_t i = 0; i < static_cast<int32_t>(std::size(kTradeCategories)); ++i) {
@@ -1023,7 +1210,8 @@ void M9CivicTradeLedgers::renderTradeHaulView(float scale,
         int pushed = 0;
         pushPillColor(haul_cat_idx_ == i, palette, pushed);
         char lbl[48];
-        std::snprintf(lbl, sizeof(lbl), "%s##HaulCat%d", kTradeCategories[i].label, static_cast<int>(i));
+        std::snprintf(lbl, sizeof(lbl), "%s##HaulCat%d",
+                      tradeCategoryLabelByIndex(i, en), static_cast<int>(i));
         if (ImGui::SmallButton(lbl)) {
             haul_cat_idx_ = i;
         }
@@ -1041,20 +1229,23 @@ void M9CivicTradeLedgers::renderTradeHaulView(float scale,
         if (haul_cat_idx_ > 0 && tradeCategoryIndex(item.category_key) != haul_cat_idx_) {
             continue;
         }
-        const std::string disp = resolveTermText(item.display_name, item.raw_name, i18n, config.glossary_mode);
-        const char* cat_zh = tradeCategoryLabel(item.category_key);
+        const std::string disp = resolveTermText(item.display_name, item.raw_name, i18n, eff_mode);
+        const char* cat_lbl = tradeCategoryLabel(item.category_key, en);
         if (!q.empty() &&
             !matchesTextOrPinyin(disp, q) &&
             !matchesTextOrPinyin(item.display_name, q) &&
             !matchesTextOrPinyin(item.raw_name, q) &&
-            !matchesTextOrPinyin(cat_zh, q)) {
+            !matchesTextOrPinyin(cat_lbl, q)) {
             continue;
         }
         filtered_haul_items_.push_back(&item);
     }
+    // Marking or hauling goods must not move the next checkbox under the pointer.
+    std::sort(filtered_haul_items_.begin(), filtered_haul_items_.end(),
+              [](const auto* a, const auto* b) { return a->item_id < b->item_id; });
 
     // 批量快捷操作
-    if (ImGui::SmallButton("全选当前可运项##M9HaulAll")) {
+    if (ImGui::SmallButton(uiText(en, "全选当前可运项##M9HaulAll", "Mark All Visible##M9HaulAll"))) {
         std::vector<int32_t> ids;
         ids.reserve(filtered_haul_items_.size());
         for (const auto* it : filtered_haul_items_) {
@@ -1072,7 +1263,7 @@ void M9CivicTradeLedgers::renderTradeHaulView(float scale,
         }
     }
     ImGui::SameLine(0.0f, 6.0f * scale);
-    if (ImGui::SmallButton("批量取消搬运##M9HaulNone")) {
+    if (ImGui::SmallButton(uiText(en, "批量取消搬运##M9HaulNone", "Unmark All Visible##M9HaulNone"))) {
         std::vector<int32_t> ids;
         ids.reserve(filtered_haul_items_.size());
         for (const auto* it : filtered_haul_items_) {
@@ -1090,20 +1281,21 @@ void M9CivicTradeLedgers::renderTradeHaulView(float scale,
         }
     }
     ImGui::SameLine(0.0f, 10.0f * scale);
-    ImGui::TextColored(palette.text_secondary, "显示 %zu / %zu 件可搬运货品",
+    ImGui::TextColored(palette.text_secondary,
+                       uiText(en, "显示 %zu / %zu 件可搬运货品", "Showing %zu / %zu tradeable goods"),
                        filtered_haul_items_.size(), trade.depot_candidates.size());
 
     if (ImGui::BeginTable("##M9HaulTable", 7,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                           ImVec2(0.0f, 0.0f))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("搬运", ImGuiTableColumnFlags_WidthFixed, 48.0f * scale);
-        ImGui::TableSetupColumn("物品名称", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("类别", ImGuiTableColumnFlags_WidthFixed, 76.0f * scale);
-        ImGui::TableSetupColumn("数量", ImGuiTableColumnFlags_WidthFixed, 54.0f * scale);
-        ImGui::TableSetupColumn("估价", ImGuiTableColumnFlags_WidthFixed, 86.0f * scale);
-        ImGui::TableSetupColumn("重量", ImGuiTableColumnFlags_WidthFixed, 72.0f * scale);
-        ImGui::TableSetupColumn("状态", ImGuiTableColumnFlags_WidthFixed, 96.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "搬运", "Haul"), ImGuiTableColumnFlags_WidthFixed, 48.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "物品名称", "Item"), ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(uiText(en, "类别", "Category"), ImGuiTableColumnFlags_WidthFixed, 76.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "数量", "Qty"), ImGuiTableColumnFlags_WidthFixed, 54.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "估价", "Value"), ImGuiTableColumnFlags_WidthFixed, 86.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "重量", "Weight"), ImGuiTableColumnFlags_WidthFixed, 72.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "状态", "Status"), ImGuiTableColumnFlags_WidthFixed, 96.0f * scale);
         ImGui::TableHeadersRow();
 
         ImGuiListClipper clipper;
@@ -1126,19 +1318,19 @@ void M9CivicTradeLedgers::renderTradeHaulView(float scale,
                 }
 
                 ImGui::TableSetColumnIndex(1);
-                const std::string disp = resolveTermText(item.display_name, item.raw_name, i18n, config.glossary_mode);
+                const std::string disp = resolveTermText(item.display_name, item.raw_name, i18n, eff_mode);
                 ImGui::TextUnformatted(disp.c_str());
                 if (item.is_container) {
                     ImGui::SameLine(0.0f, 4.0f * scale);
-                    ImGui::TextColored(palette.info, "[容器]");
+                    ImGui::TextColored(palette.info, "%s", uiText(en, "[容器]", "[Container]"));
                 }
                 if (item.export_banned) {
                     ImGui::SameLine(0.0f, 4.0f * scale);
-                    ImGui::TextColored(palette.crisis, "[出口禁令]");
+                    ImGui::TextColored(palette.crisis, "%s", uiText(en, "[出口禁令]", "[Export Ban]"));
                 }
 
                 ImGui::TableSetColumnIndex(2);
-                ImGui::TextUnformatted(tradeCategoryLabel(item.category_key));
+                ImGui::TextUnformatted(tradeCategoryLabel(item.category_key, en));
 
                 ImGui::TableSetColumnIndex(3);
                 ImGui::Text("%d", static_cast<int>(item.stack_size));
@@ -1155,13 +1347,13 @@ void M9CivicTradeLedgers::renderTradeHaulView(float scale,
 
                 ImGui::TableSetColumnIndex(6);
                 if (item.in_depot && item.marked_for_depot) {
-                    ImGui::TextColored(palette.healthy, "已在站内");
+                    ImGui::TextColored(palette.healthy, "%s", uiText(en, "已在站内", "In Depot"));
                 } else if (item.in_depot) {
-                    ImGui::TextColored(palette.warning, "已退回待搬离");
+                    ImGui::TextColored(palette.warning, "%s", uiText(en, "已退回待搬离", "Unmarked in Depot"));
                 } else if (item.marked_for_depot) {
-                    ImGui::TextColored(palette.border_gold, "搬运待命");
+                    ImGui::TextColored(palette.accent_primary, "%s", uiText(en, "搬运待命", "Haul Queued"));
                 } else {
-                    ImGui::TextColored(palette.text_secondary, "库内未标记");
+                    ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "库内未标记", "In Stock"));
                 }
 
                 ImGui::PopID();
@@ -1178,12 +1370,16 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
                                                 const I18nManager& i18n,
                                                 const ThemePalette& palette,
                                                 std::vector<UiCommand>& out_commands) {
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     if (trade.caravans.empty()) {
         selected_caravan_index_ = -1;
         selected_caravan_entity_id_ = -1;
         selected_caravan_token_ = 0;
         clearBarterSelection();
-        ImGui::TextColored(palette.text_secondary, "当前地图上无商队驻泊或来访。");
+        ImGui::TextColored(palette.text_secondary, "%s",
+                           uiText(en, "当前地图上无商队驻泊或来访。", "No caravans are currently visiting the map."));
         return;
     }
 
@@ -1254,9 +1450,10 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
                       palette,
                       pushed);
         char clbl[128];
-        std::snprintf(clbl, sizeof(clbl), "%s [%s · 剩%d天]##CaravanBtn%d",
+        std::snprintf(clbl, sizeof(clbl),
+                      uiText(en, "%s [%s · 剩%d天]##CaravanBtn%d", "%s [%s · %dd left]##CaravanBtn%d"),
                       c.civ_name.c_str(),
-                      caravanStateLabel(c),
+                      caravanStateLabel(c, en),
                       static_cast<int>(c.days_remaining),
                       static_cast<int>(c.caravan_index));
         if (ImGui::Button(clbl)) {
@@ -1278,7 +1475,9 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImVec2 sz{};
         char mood_buf[64];
-        std::snprintf(mood_buf, sizeof(mood_buf), "商队心情: %d", static_cast<int>(cur_caravan->mood));
+        std::snprintf(mood_buf, sizeof(mood_buf),
+                      uiText(en, "商队心情: %d", "Caravan Mood: %d"),
+                      static_cast<int>(cur_caravan->mood));
         drawStatusPill(dl, ImGui::GetCursorScreenPos(), mood_buf,
                        cur_caravan->mood >= 50 ? palette.col_healthy : palette.col_warning,
                        palette, scale, &sz);
@@ -1286,33 +1485,44 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
 
         if (cur_caravan->is_mountainhome) {
             ImGui::SameLine(0.0f, 6.0f * scale);
-            drawStatusPill(dl, ImGui::GetCursorScreenPos(), "母国商队", palette.col_border_gold, palette, scale, &sz);
+            drawStatusPill(dl, ImGui::GetCursorScreenPos(),
+                           uiText(en, "母国商队", "Mountainhome Caravan"),
+                           palette.col_accent_primary, palette, scale, &sz);
             ImGui::Dummy(sz);
         }
         if (cur_caravan->wood_ethics) {
             ImGui::SameLine(0.0f, 6.0f * scale);
-            drawStatusPill(dl, ImGui::GetCursorScreenPos(), "禁木制品", palette.col_crisis, palette, scale, &sz);
+            drawStatusPill(dl, ImGui::GetCursorScreenPos(),
+                           uiText(en, "禁木制品", "No Wood Goods"),
+                           palette.col_crisis, palette, scale, &sz);
             ImGui::Dummy(sz);
         }
         if (cur_caravan->animal_ethics) {
             ImGui::SameLine(0.0f, 6.0f * scale);
-            drawStatusPill(dl, ImGui::GetCursorScreenPos(), "禁活体动物", palette.col_crisis, palette, scale, &sz);
+            drawStatusPill(dl, ImGui::GetCursorScreenPos(),
+                           uiText(en, "禁活体动物", "No Animal Goods"),
+                           palette.col_crisis, palette, scale, &sz);
             ImGui::Dummy(sz);
         }
         if (cur_caravan->offended) {
             ImGui::SameLine(0.0f, 6.0f * scale);
-            drawStatusPill(dl, ImGui::GetCursorScreenPos(), "已被冒犯", palette.col_crisis, palette, scale, &sz);
+            drawStatusPill(dl, ImGui::GetCursorScreenPos(),
+                           uiText(en, "已被冒犯", "Offended"),
+                           palette.col_crisis, palette, scale, &sz);
             ImGui::Dummy(sz);
         }
         if (cur_caravan->seized) {
             ImGui::SameLine(0.0f, 6.0f * scale);
-            drawStatusPill(dl, ImGui::GetCursorScreenPos(), "已遭扣押", palette.col_crisis, palette, scale, &sz);
+            drawStatusPill(dl, ImGui::GetCursorScreenPos(),
+                           uiText(en, "已遭扣押", "Seized"),
+                           palette.col_crisis, palette, scale, &sz);
             ImGui::Dummy(sz);
         }
         if (!cur_caravan->status_hint.empty()) {
             ImGui::SameLine(0.0f, 8.0f * scale);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_secondary, "%s", cur_caravan->status_hint.c_str());
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               localizeCaravanHint(cur_caravan->status_hint, en));
         }
     }
 
@@ -1334,16 +1544,19 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
                                  std::unordered_set<int32_t>& selected_set,
                                  bool show_fortress_warnings) {
         if (ImGui::BeginChild(child_id, ImVec2(half_w, lists_h), ImGuiChildFlags_Borders)) {
-            ImGui::TextColored(palette.border_gold, "%s (%zu)", header_title, source_goods.size());
+            ImGui::TextColored(palette.accent_primary, "%s (%zu)", header_title, source_goods.size());
             ImGui::SameLine(0.0f, 8.0f * scale);
             ImGui::SetNextItemWidth(std::max(120.0f * scale, ImGui::GetContentRegionAvail().x - 24.0f * scale));
-            ImGui::InputTextWithHint(search_id, "搜索(中/英/拼音)...", search_buf.data(), search_buf.size());
+            ImGui::InputTextWithHint(search_id,
+                                     uiText(en, "搜索(中/英/拼音)...", "Search..."),
+                                     search_buf.data(), search_buf.size());
 
             // 类别胶囊
             for (int32_t i = 0; i < static_cast<int32_t>(std::size(kTradeCategories)); ++i) {
+                const char* cat_btn_lbl = tradeCategoryLabelByIndex(i, en);
                 if (i > 0) {
                     ImGui::SameLine(0.0f, 2.0f * scale);
-                    const float btn_w = ImGui::CalcTextSize(kTradeCategories[i].label).x + 12.0f * scale;
+                    const float btn_w = ImGui::CalcTextSize(cat_btn_lbl).x + 12.0f * scale;
                     if (ImGui::GetCursorPosX() + btn_w > ImGui::GetWindowContentRegionMax().x) {
                         ImGui::NewLine();
                     }
@@ -1351,7 +1564,7 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
                 int pushed = 0;
                 pushPillColor(cat_idx == i, palette, pushed);
                 char clbl[48];
-                std::snprintf(clbl, sizeof(clbl), "%s##%s%d", kTradeCategories[i].label, cat_prefix, static_cast<int>(i));
+                std::snprintf(clbl, sizeof(clbl), "%s##%s%d", cat_btn_lbl, cat_prefix, static_cast<int>(i));
                 if (ImGui::SmallButton(clbl)) {
                     cat_idx = i;
                 }
@@ -1365,13 +1578,13 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
                 if (cat_idx > 0 && tradeCategoryIndex(g.category_key) != cat_idx) {
                     continue;
                 }
-                const std::string disp = resolveTermText(g.display_name, g.raw_name, i18n, config.glossary_mode);
-                const char* cat_zh = tradeCategoryLabel(g.category_key);
+                const std::string disp = resolveTermText(g.display_name, g.raw_name, i18n, eff_mode);
+                const char* cat_lbl = tradeCategoryLabel(g.category_key, en);
                 if (!q.empty() &&
                     !matchesTextOrPinyin(disp, q) &&
                     !matchesTextOrPinyin(g.display_name, q) &&
                     !matchesTextOrPinyin(g.raw_name, q) &&
-                    !matchesTextOrPinyin(cat_zh, q)) {
+                    !matchesTextOrPinyin(cat_lbl, q)) {
                     continue;
                 }
                 filtered_buf.push_back(&g);
@@ -1381,10 +1594,10 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
                                   ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                                   ImVec2(0.0f, 0.0f))) {
                 ImGui::TableSetupScrollFreeze(0, 1);
-                ImGui::TableSetupColumn("选", ImGuiTableColumnFlags_WidthFixed, 32.0f * scale);
-                ImGui::TableSetupColumn("货品", ImGuiTableColumnFlags_WidthStretch);
-                ImGui::TableSetupColumn("估价", ImGuiTableColumnFlags_WidthFixed, 72.0f * scale);
-                ImGui::TableSetupColumn("重", ImGuiTableColumnFlags_WidthFixed, 56.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "选", "Sel"), ImGuiTableColumnFlags_WidthFixed, 32.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "货品", "Goods"), ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn(uiText(en, "估价", "Value"), ImGuiTableColumnFlags_WidthFixed, 72.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "重", "Wt"), ImGuiTableColumnFlags_WidthFixed, 56.0f * scale);
                 ImGui::TableHeadersRow();
 
                 ImGuiListClipper clipper;
@@ -1406,7 +1619,7 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
                         }
 
                         ImGui::TableSetColumnIndex(1);
-                        const std::string disp = resolveTermText(g.display_name, g.raw_name, i18n, config.glossary_mode);
+                        const std::string disp = resolveTermText(g.display_name, g.raw_name, i18n, eff_mode);
                         if (g.container_item_id >= 0) {
                             ImGui::Text("  └ %s", disp.c_str());
                         } else {
@@ -1419,11 +1632,11 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
                         if (show_fortress_warnings) {
                             if (g.ethical_violation) {
                                 ImGui::SameLine(0.0f, 4.0f * scale);
-                                ImGui::TextColored(palette.crisis, "[触犯禁忌]");
+                                ImGui::TextColored(palette.crisis, "%s", uiText(en, "[触犯禁忌]", "[Ethic Violation]"));
                             }
                             if (g.export_banned) {
                                 ImGui::SameLine(0.0f, 4.0f * scale);
-                                ImGui::TextColored(palette.crisis, "[禁止出口]");
+                                ImGui::TextColored(palette.crisis, "%s", uiText(en, "[禁止出口]", "[Export Ban]"));
                             }
                         }
 
@@ -1447,7 +1660,7 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
     };
 
     renderGoodsColumn("##M9BarterMerchant",
-                      "商队货物",
+                      uiText(en, "商队货物", "Merchant Goods"),
                       "##M9BarterMerchSearch",
                       barter_merchant_search_,
                       barter_merchant_cat_idx_,
@@ -1462,7 +1675,7 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
     ImGui::SameLine(0.0f, 8.0f * scale);
 
     renderGoodsColumn("##M9BarterFortress",
-                      "本塞站内货物",
+                      uiText(en, "本塞站内货物", "Fortress Depot Goods"),
                       "##M9BarterFortSearch",
                       barter_fortress_search_,
                       barter_fortress_cat_idx_,
@@ -1535,34 +1748,37 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
                    : (projected_load_mg > 0 || projected_load_kg > 0));
 
         if (!depot.appraisal_exact) {
-            ImGui::TextUnformatted("索取商队估价: ???");
+            ImGui::TextUnformatted(uiText(en, "索取商队估价: ???", "Merchant Value: ???"));
             ImGui::SameLine(0.0f, 14.0f * scale);
-            ImGui::TextUnformatted("本塞出价估价: ???");
+            ImGui::TextUnformatted(uiText(en, "本塞出价估价: ???", "Fortress Offer: ???"));
             ImGui::SameLine(0.0f, 14.0f * scale);
-            ImGui::TextColored(palette.text_secondary, "商人利润差额: 未知(无估价技能)");
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               uiText(en, "商人利润差额: 未知(无估价技能)", "Trader Profit: Unknown (No Appraisal)"));
         } else if (!all_selected_exact) {
-            ImGui::Text("索取商队估价: ~%lld", static_cast<long long>(merchant_val));
+            ImGui::Text(uiText(en, "索取商队估价: ~%lld", "Merchant Value: ~%lld"), static_cast<long long>(merchant_val));
             ImGui::SameLine(0.0f, 14.0f * scale);
-            ImGui::Text("本塞出价估价: ~%lld", static_cast<long long>(fortress_val));
+            ImGui::Text(uiText(en, "本塞出价估价: ~%lld", "Fortress Offer: ~%lld"), static_cast<long long>(fortress_val));
             ImGui::SameLine(0.0f, 14.0f * scale);
             ImGui::TextColored(profit_diff > 0 ? palette.healthy : palette.warning,
-                               "估算利润差额: ~%+lld (模糊估价)", static_cast<long long>(profit_diff));
+                               uiText(en, "估算利润差额: ~%+lld (模糊估价)", "Est. Profit: ~%+lld (Approx)"),
+                               static_cast<long long>(profit_diff));
         } else {
-            ImGui::Text("索取商队估价: %lld", static_cast<long long>(merchant_val));
+            ImGui::Text(uiText(en, "索取商队估价: %lld", "Merchant Value: %lld"), static_cast<long long>(merchant_val));
             ImGui::SameLine(0.0f, 14.0f * scale);
-            ImGui::Text("本塞出价估价: %lld", static_cast<long long>(fortress_val));
+            ImGui::Text(uiText(en, "本塞出价估价: %lld", "Fortress Offer: %lld"), static_cast<long long>(fortress_val));
             ImGui::SameLine(0.0f, 14.0f * scale);
             ImGui::TextColored(profit_diff > 0 ? palette.healthy : palette.warning,
-                               "商人利润差额: %+lld", static_cast<long long>(profit_diff));
+                               uiText(en, "商人利润差额: %+lld", "Trader Profit: %+lld"),
+                               static_cast<long long>(profit_diff));
         }
 
         ImGui::SameLine(0.0f, 16.0f * scale);
         if (use_mg) {
-            ImGui::Text("商队负重: %.1f / %.1f kg",
+            ImGui::Text(uiText(en, "商队负重: %.1f / %.1f kg", "Caravan Load: %.1f / %.1f kg"),
                         static_cast<double>(projected_load_mg) / 1000000.0,
                         static_cast<double>(cur_caravan->total_capacity_mg) / 1000000.0);
         } else {
-            ImGui::Text("商队负重: %lld / %d kg",
+            ImGui::Text(uiText(en, "商队负重: %lld / %d kg", "Caravan Load: %lld / %d kg"),
                         static_cast<long long>(projected_load_kg),
                         static_cast<int>(cur_caravan->total_capacity_kg));
         }
@@ -1591,41 +1807,53 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
         // 按钮逻辑与精确禁令原因
         const char* trade_disable_reason = nullptr;
         if (!cur_caravan->ready_to_barter) {
-            trade_disable_reason = "商队尚未在贸易站就绪，或贸易总管未到场";
+            trade_disable_reason = uiText(en,
+                                          "商队尚未在贸易站就绪，或贸易总管未到场",
+                                          "Caravan is not ready at the depot or broker is absent");
         } else if (valid_merchant_ids.empty() || valid_fortress_ids.empty()) {
-            trade_disable_reason = "交易需同时勾选商队与本塞双方货物";
+            trade_disable_reason = uiText(en,
+                                          "交易需同时勾选商队与本塞双方货物",
+                                          "Select goods from both merchant and fortress to trade");
         } else if (has_ethical_violation) {
-            trade_disable_reason = "选中货物触犯商队伦理禁忌，交易被拦截";
+            trade_disable_reason = uiText(en,
+                                          "选中货物触犯商队伦理禁忌，交易被拦截",
+                                          "Selected goods violate caravan ethics");
         } else if (has_export_ban) {
-            trade_disable_reason = "选中货物命中贵族禁止出口政令，交易被拦截";
+            trade_disable_reason = uiText(en,
+                                          "选中货物命中贵族禁止出口政令，交易被拦截",
+                                          "Selected goods violate a noble export ban");
         } else if (overweight) {
-            trade_disable_reason = "本塞交货重量超出商队剩余负重上限";
+            trade_disable_reason = uiText(en,
+                                          "本塞交货重量超出商队剩余负重上限",
+                                          "Offered goods exceed caravan weight capacity");
         } else if (all_selected_exact && fortress_val <= merchant_val) {
-            trade_disable_reason = "本塞出价未高于商队索价，商人不会接受该交易";
+            trade_disable_reason = uiText(en,
+                                          "本塞出价未高于商队索价，商人不会接受该交易",
+                                          "Fortress offer must exceed merchant value");
         }
 
         const char* gift_disable_reason = nullptr;
         if (!cur_caravan->ready_to_barter) {
-            gift_disable_reason = "商队尚未就绪，暂不可赠礼";
+            gift_disable_reason = uiText(en, "商队尚未就绪，暂不可赠礼", "Caravan is not ready for offerings");
         } else if (!valid_merchant_ids.empty()) {
-            gift_disable_reason = "无偿赠礼不可同时勾选商队货物";
+            gift_disable_reason = uiText(en, "无偿赠礼不可同时勾选商队货物", "Do not select merchant goods when offering a gift");
         } else if (valid_fortress_ids.empty()) {
-            gift_disable_reason = "请勾选要无偿赠予商队的本塞货物";
+            gift_disable_reason = uiText(en, "请勾选要无偿赠予商队的本塞货物", "Select fortress goods to offer as a gift");
         } else if (has_ethical_violation) {
-            gift_disable_reason = "赠礼包含触犯商队伦理禁忌的物品";
+            gift_disable_reason = uiText(en, "赠礼包含触犯商队伦理禁忌的物品", "Gift contains items violating caravan ethics");
         } else if (has_export_ban) {
-            gift_disable_reason = "赠礼包含贵族禁止出口的物品";
+            gift_disable_reason = uiText(en, "赠礼包含贵族禁止出口的物品", "Gift contains export-banned items");
         } else if (overweight) {
-            gift_disable_reason = "赠礼重量超出商队运力上限";
+            gift_disable_reason = uiText(en, "赠礼重量超出商队运力上限", "Gift exceeds caravan weight capacity");
         }
 
         const char* seize_disable_reason = nullptr;
         if (cur_caravan->is_mountainhome) {
-            seize_disable_reason = "不可强行扣押母国商队货物";
+            seize_disable_reason = uiText(en, "不可强行扣押母国商队货物", "Cannot seize goods from Mountainhome caravan");
         } else if (!cur_caravan->ready_to_barter) {
-            seize_disable_reason = "商队尚未就绪，暂不可强行扣押";
+            seize_disable_reason = uiText(en, "商队尚未就绪，暂不可强行扣押", "Caravan is not ready to seize goods");
         } else if (valid_merchant_ids.empty()) {
-            seize_disable_reason = "请先勾选要强行扣押的商队货物";
+            seize_disable_reason = uiText(en, "请先勾选要强行扣押的商队货物", "Select merchant goods to seize");
         }
 
         auto emitTradeAction = [&](CaravanTradeAction action) {
@@ -1650,7 +1878,7 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
         };
 
         ImGui::BeginDisabled(trade_disable_reason != nullptr);
-        if (ImGui::Button("达成交易##M9ExecTrade")) {
+        if (ImGui::Button(uiText(en, "达成交易##M9ExecTrade", "Trade##M9ExecTrade"))) {
             emitTradeAction(CaravanTradeAction::Trade);
         }
         ImGui::EndDisabled();
@@ -1660,7 +1888,7 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
 
         ImGui::SameLine(0.0f, 8.0f * scale);
         ImGui::BeginDisabled(gift_disable_reason != nullptr);
-        if (ImGui::Button("无偿赠礼##M9ExecGift")) {
+        if (ImGui::Button(uiText(en, "无偿赠礼##M9ExecGift", "Offer Gift##M9ExecGift"))) {
             emitTradeAction(CaravanTradeAction::OfferGift);
         }
         ImGui::EndDisabled();
@@ -1671,7 +1899,7 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
         ImGui::SameLine(0.0f, 8.0f * scale);
         ImGui::BeginDisabled(seize_disable_reason != nullptr);
         ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
-        if (ImGui::Button("强行扣押##M9ExecSeize")) {
+        if (ImGui::Button(uiText(en, "强行扣押##M9ExecSeize", "Seize Goods##M9ExecSeize"))) {
             emitTradeAction(CaravanTradeAction::SeizeGoods);
         }
         ImGui::PopStyleColor();
@@ -1681,7 +1909,7 @@ void M9CivicTradeLedgers::renderTradeBarterView(float scale,
         }
 
         ImGui::SameLine(0.0f, 8.0f * scale);
-        if (ImGui::Button("清空已选##M9ClearBarter")) {
+        if (ImGui::Button(uiText(en, "清空已选##M9ClearBarter", "Clear Selection##M9ClearBarter"))) {
             selected_merchant_items_.clear();
             selected_fortress_items_.clear();
         }
@@ -1699,6 +1927,9 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
                                              const I18nManager& i18n,
                                              const ThemePalette& palette,
                                              std::vector<UiCommand>& out_commands) {
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     const float total_h = std::max(0.0f, ImGui::GetContentRegionAvail().y);
     const float spacing = 2.0f * ImGui::GetStyle().ItemSpacing.y;
     const float usable = std::max(0.0f, total_h - spacing);
@@ -1709,16 +1940,19 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
     // 1) 联络官外交会谈区
     if (ImGui::BeginChild("##M9DipMeeting", ImVec2(0.0f, meeting_h), ImGuiChildFlags_Borders)) {
         if (dip.active_meeting) {
-            ImGui::TextColored(palette.border_gold, "外交联络官会谈: %s · %s",
+            ImGui::TextColored(palette.accent_primary,
+                               uiText(en, "外交联络官会谈: %s · %s", "Diplomat Meeting: %s · %s"),
                                dip.diplomat_name.c_str(), dip.diplomat_civ_name.c_str());
             ImGui::SameLine();
-            const float end_w = 108.0f * scale;
+            const char* end_lbl = uiText(en, "结束外交会谈##M9ConcludeMeeting", "Conclude Meeting##M9ConcludeMeeting");
+            const float end_w = std::max(108.0f * scale,
+                                         ImGui::CalcTextSize(end_lbl, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f * scale);
             const float target_x = ImGui::GetWindowContentRegionMax().x - end_w;
             if (target_x > ImGui::GetCursorPosX()) {
                 ImGui::SetCursorPosX(target_x);
             }
             ImGui::BeginDisabled(!dip.can_conclude_meeting);
-            if (ImGui::SmallButton("结束外交会谈##M9ConcludeMeeting")) {
+            if (ImGui::SmallButton(end_lbl)) {
                 UiCommand cmd{};
                 cmd.type = CommandType::ConcludeDiplomacyMeeting;
                 cmd.phase9.meeting_index = dip.meeting_index;
@@ -1731,14 +1965,15 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
             const float split_w = std::max(160.0f * scale, (ImGui::GetContentRegionAvail().x - 8.0f * scale) * 0.54f);
             // 左栏：进口商品请求优先级 0..4
             if (ImGui::BeginChild("##M9DipImportsBox", ImVec2(split_w, 0.0f), ImGuiChildFlags_None)) {
-                ImGui::TextColored(palette.text_secondary, "下一年进口商品请求优先级");
+                ImGui::TextColored(palette.text_secondary, "%s",
+                                   uiText(en, "下一年进口商品请求优先级", "Next Year Import Request Priority"));
                 if (ImGui::BeginTable("##M9DipImportsTable", 3,
                                       ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                                       ImVec2(0.0f, 0.0f))) {
                     ImGui::TableSetupScrollFreeze(0, 1);
-                    ImGui::TableSetupColumn("商品名称", ImGuiTableColumnFlags_WidthStretch);
-                    ImGui::TableSetupColumn("溢价", ImGuiTableColumnFlags_WidthFixed, 56.0f * scale);
-                    ImGui::TableSetupColumn("优先级 (0..4)", ImGuiTableColumnFlags_WidthFixed, 152.0f * scale);
+                    ImGui::TableSetupColumn(uiText(en, "商品名称", "Item"), ImGuiTableColumnFlags_WidthStretch);
+                    ImGui::TableSetupColumn(uiText(en, "溢价", "Price"), ImGuiTableColumnFlags_WidthFixed, 56.0f * scale);
+                    ImGui::TableSetupColumn(uiText(en, "优先级 (0..4)", "Priority (0..4)"), ImGuiTableColumnFlags_WidthFixed, 152.0f * scale);
                     ImGui::TableHeadersRow();
 
                     for (size_t i = 0; i < dip.import_requests.size(); ++i) {
@@ -1746,7 +1981,7 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
                         ImGui::PushID(static_cast<int>(i));
                         ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
-                        const std::string disp = resolveTermText(req.display_name, req.raw_name, i18n, config.glossary_mode);
+                        const std::string disp = resolveTermText(req.display_name, req.raw_name, i18n, eff_mode);
                         ImGui::TextUnformatted(disp.c_str());
 
                         ImGui::TableSetColumnIndex(1);
@@ -1784,20 +2019,21 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
 
             // 右栏：母国高价收购配额表
             if (ImGui::BeginChild("##M9DipExportsBox", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None)) {
-                ImGui::TextColored(palette.text_secondary, "母国高价收购配额表");
+                ImGui::TextColored(palette.text_secondary, "%s",
+                                   uiText(en, "母国高价收购配额表", "Mountainhome Export Agreements"));
                 if (ImGui::BeginTable("##M9DipExportsTable", 3,
                                       ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                                       ImVec2(0.0f, 0.0f))) {
                     ImGui::TableSetupScrollFreeze(0, 1);
-                    ImGui::TableSetupColumn("收购商品", ImGuiTableColumnFlags_WidthStretch);
-                    ImGui::TableSetupColumn("档位", ImGuiTableColumnFlags_WidthFixed, 48.0f * scale);
-                    ImGui::TableSetupColumn("收购溢价", ImGuiTableColumnFlags_WidthFixed, 76.0f * scale);
+                    ImGui::TableSetupColumn(uiText(en, "收购商品", "Export Good"), ImGuiTableColumnFlags_WidthStretch);
+                    ImGui::TableSetupColumn(uiText(en, "档位", "Tier"), ImGuiTableColumnFlags_WidthFixed, 48.0f * scale);
+                    ImGui::TableSetupColumn(uiText(en, "收购溢价", "Buy Price"), ImGuiTableColumnFlags_WidthFixed, 76.0f * scale);
                     ImGui::TableHeadersRow();
 
                     for (const auto& eq : dip.export_quotas) {
                         ImGui::TableNextRow();
                         ImGui::TableSetColumnIndex(0);
-                        const std::string disp = resolveTermText(eq.display_name, eq.raw_name, i18n, config.glossary_mode);
+                        const std::string disp = resolveTermText(eq.display_name, eq.raw_name, i18n, eff_mode);
                         ImGui::TextUnformatted(disp.c_str());
                         ImGui::TableSetColumnIndex(1);
                         ImGui::Text("%d", static_cast<int>(eq.priority));
@@ -1810,15 +2046,20 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
             }
             ImGui::EndChild();
         } else {
-            ImGui::TextColored(palette.text_secondary,
-                               "当前无活跃的外交联络官会谈。母国矮人联络官通常于秋季随商队造访，届时可在此敲定次年进口清单与高价收购协定。");
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               uiText(en,
+                                      "当前无活跃的外交联络官会谈。母国矮人联络官通常于秋季随商队造访，届时可在此敲定次年进口清单与高价收购协定。",
+                                      "No active liaison meeting. The Mountainhome outpost liaison typically visits with the autumn caravan to arrange import requests and export agreements."));
         }
     }
     ImGui::EndChild();
 
     // 2) 访客请愿与神殿/行会协定区
     if (ImGui::BeginChild("##M9DipPetitions", ImVec2(0.0f, pet_h), ImGuiChildFlags_Borders)) {
-        ImGui::TextColored(palette.border_gold, "访客请愿与场所协定 (待批复 %d · 进行中 %d)",
+        ImGui::TextColored(palette.accent_primary,
+                           uiText(en,
+                                  "访客请愿与场所协定 (待批复 %d · 进行中 %d)",
+                                  "Petitions & Agreements (Pending %d · Active %d)"),
                            static_cast<int>(dip.pending_petition_count),
                            static_cast<int>(dip.unfulfilled_agreement_count));
         ImGui::SameLine(0.0f, 10.0f * scale);
@@ -1831,22 +2072,22 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
             }
             if (pushed > 0) ImGui::PopStyleColor(pushed);
         };
-        petFilterBtn("待批复请愿##PetFilt0", PetitionFilter::Pending);
+        petFilterBtn(uiText(en, "待批复请愿##PetFilt0", "Pending##PetFilt0"), PetitionFilter::Pending);
         ImGui::SameLine(0.0f, 4.0f * scale);
-        petFilterBtn("建设中场所协定##PetFilt1", PetitionFilter::ActiveAgreements);
+        petFilterBtn(uiText(en, "建设中场所协定##PetFilt1", "Active Agreements##PetFilt1"), PetitionFilter::ActiveAgreements);
         ImGui::SameLine(0.0f, 4.0f * scale);
-        petFilterBtn("全部##PetFilt2", PetitionFilter::All);
+        petFilterBtn(uiText(en, "全部##PetFilt2", "All##PetFilt2"), PetitionFilter::All);
 
         if (ImGui::BeginTable("##M9PetitionsTable", 6,
                               ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                               ImVec2(0.0f, 0.0f))) {
             ImGui::TableSetupScrollFreeze(0, 1);
-            ImGui::TableSetupColumn("类型", ImGuiTableColumnFlags_WidthFixed, 82.0f * scale);
-            ImGui::TableSetupColumn("申请人/种族", ImGuiTableColumnFlags_WidthFixed, 180.0f * scale);
-            ImGui::TableSetupColumn("神明/行会/目的详情", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("等级", ImGuiTableColumnFlags_WidthFixed, 92.0f * scale);
-            ImGui::TableSetupColumn("状态", ImGuiTableColumnFlags_WidthFixed, 120.0f * scale);
-            ImGui::TableSetupColumn("批复操作", ImGuiTableColumnFlags_WidthFixed, 124.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "类型", "Type"), ImGuiTableColumnFlags_WidthFixed, 82.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "申请人/种族", "Applicant / Race"), ImGuiTableColumnFlags_WidthFixed, 180.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "神明/行会/目的详情", "Deity / Guild / Purpose"), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(uiText(en, "等级", "Tier"), ImGuiTableColumnFlags_WidthFixed, 92.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "状态", "Status"), ImGuiTableColumnFlags_WidthFixed, 120.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "批复操作", "Action"), ImGuiTableColumnFlags_WidthFixed, 124.0f * scale);
             ImGui::TableHeadersRow();
 
             for (const auto& pet : dip.petitions) {
@@ -1861,38 +2102,41 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
 
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextColored(pet.is_pending ? palette.warning : palette.info,
-                                   "%s", petitionKindLabel(pet.kind_key));
+                                   "%s", petitionKindLabel(pet.kind_key, en));
 
                 ImGui::TableSetColumnIndex(1);
-                const std::string race_txt = svToStr(i18n.translateTerm(pet.applicant_race, config.glossary_mode));
+                const std::string race_txt = svToStr(i18n.translateTerm(pet.applicant_race, eff_mode));
                 ImGui::Text("%s (%s)", pet.applicant_name.c_str(), race_txt.c_str());
 
                 ImGui::TableSetColumnIndex(2);
-                ImGui::TextUnformatted(pet.target_detail.c_str());
+                const std::string detail_txt = localizePetitionDetail(pet.target_detail, i18n, eff_mode, en);
+                ImGui::TextUnformatted(detail_txt.c_str());
 
                 ImGui::TableSetColumnIndex(3);
                 if (pet.kind_key == "Temple" || pet.kind_key == "Guildhall") {
-                    ImGui::TextUnformatted(pet.tier >= 2 ? "宏伟级(10000)" : "标准级(2000)");
+                    ImGui::TextUnformatted(pet.tier >= 2
+                                               ? uiText(en, "宏伟级(10000)", "Grand (10000)")
+                                               : uiText(en, "标准级(2000)", "Standard (2000)"));
                 } else {
-                    ImGui::Text("第%d年", static_cast<int>(pet.year));
+                    ImGui::Text(uiText(en, "第%d年", "Year %d"), static_cast<int>(pet.year));
                 }
 
                 ImGui::TableSetColumnIndex(4);
                 if (!pet.status_summary.empty()) {
-                    ImGui::TextUnformatted(pet.status_summary.c_str());
+                    ImGui::TextUnformatted(localizePetitionStatus(pet.status_summary, en));
                 } else if (pet.is_pending) {
-                    ImGui::TextColored(palette.warning, "待批复");
+                    ImGui::TextColored(palette.warning, "%s", uiText(en, "待批复", "Pending"));
                 } else if (pet.is_fulfilled) {
-                    ImGui::TextColored(palette.healthy, "已达标");
+                    ImGui::TextColored(palette.healthy, "%s", uiText(en, "已达标", "Fulfilled"));
                 } else {
-                    ImGui::TextColored(palette.info, "建设中");
+                    ImGui::TextColored(palette.info, "%s", uiText(en, "建设中", "In Progress"));
                 }
 
                 ImGui::TableSetColumnIndex(5);
                 if (pet.is_pending) {
                     ImGui::BeginDisabled(!pet.can_approve);
                     ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-                    if (ImGui::SmallButton("批准##PetApprove")) {
+                    if (ImGui::SmallButton(uiText(en, "批准##PetApprove", "Approve##PetApprove"))) {
                         UiCommand cmd{};
                         cmd.type = CommandType::ResolvePetition;
                         cmd.phase9.agreement_id = pet.agreement_id;
@@ -1905,7 +2149,7 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
                     ImGui::SameLine(0.0f, 6.0f * scale);
                     ImGui::BeginDisabled(!pet.can_reject);
                     ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
-                    if (ImGui::SmallButton("驳回##PetReject")) {
+                    if (ImGui::SmallButton(uiText(en, "驳回##PetReject", "Reject##PetReject"))) {
                         UiCommand cmd{};
                         cmd.type = CommandType::ResolvePetition;
                         cmd.phase9.agreement_id = pet.agreement_id;
@@ -1927,14 +2171,16 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
 
     // 3) 已知文明外交关系表
     if (ImGui::BeginChild("##M9DipRelations", ImVec2(0.0f, rel_h), ImGuiChildFlags_Borders)) {
-        ImGui::TextColored(palette.border_gold, "已知文明外交关系 (%zu)", dip.relations.size());
+        ImGui::TextColored(palette.accent_primary,
+                           uiText(en, "已知文明外交关系 (%zu)", "Civilization Relations (%zu)"),
+                           dip.relations.size());
         if (ImGui::BeginTable("##M9RelationsTable", 3,
                               ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                               ImVec2(0.0f, 0.0f))) {
             ImGui::TableSetupScrollFreeze(0, 1);
-            ImGui::TableSetupColumn("文明名称", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("主导种族", ImGuiTableColumnFlags_WidthFixed, 140.0f * scale);
-            ImGui::TableSetupColumn("外交状态", ImGuiTableColumnFlags_WidthFixed, 120.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "文明名称", "Civilization"), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(uiText(en, "主导种族", "Race"), ImGuiTableColumnFlags_WidthFixed, 140.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "外交状态", "Relation"), ImGuiTableColumnFlags_WidthFixed, 120.0f * scale);
             ImGui::TableHeadersRow();
 
             for (const auto& rel : dip.relations) {
@@ -1942,17 +2188,17 @@ void M9CivicTradeLedgers::renderDiplomacyTab(float scale,
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted(rel.civ_name.c_str());
                 ImGui::TableSetColumnIndex(1);
-                const std::string race_txt = svToStr(i18n.translateTerm(rel.race_name, config.glossary_mode));
+                const std::string race_txt = svToStr(i18n.translateTerm(rel.race_name, eff_mode));
                 ImGui::TextUnformatted(race_txt.c_str());
                 ImGui::TableSetColumnIndex(2);
                 const ImU32 rcol = rel.at_war
                     ? palette.col_crisis
-                    : (rel.is_mountainhome ? palette.col_border_gold
+                    : (rel.is_mountainhome ? palette.col_accent_primary
                                            : (rel.relation_key == "Allies" ? palette.col_healthy : palette.col_info));
                 ImVec2 sz{};
                 drawStatusPill(ImGui::GetWindowDrawList(),
                                ImGui::GetCursorScreenPos(),
-                               relationLabel(rel.relation_key),
+                               relationLabel(rel.relation_key, en),
                                rcol,
                                palette,
                                scale,
@@ -1975,7 +2221,13 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
                                             const I18nManager& i18n,
                                             const ThemePalette& palette,
                                             std::vector<UiCommand>& out_commands) {
-    ImGui::TextColored(palette.text_secondary, "本要塞据点: %s (%d, %d) · 执行中远征: %d",
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
+    ImGui::TextColored(palette.text_secondary,
+                       uiText(en,
+                              "本要塞据点: %s (%d, %d) · 执行中远征: %d",
+                              "Home Site: %s (%d, %d) · Active Missions: %d"),
                        mis.fort_site_name.c_str(),
                        static_cast<int>(mis.fort_region_x),
                        static_cast<int>(mis.fort_region_y),
@@ -1999,16 +2251,20 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
 
     // 左侧：本要塞军团状态栏
     if (ImGui::BeginChild("##M9MissionSquads", ImVec2(left_w, 0.0f), ImGuiChildFlags_Borders)) {
-        ImGui::TextColored(palette.border_gold, "本要塞军团 (%zu)", mis.squads.size());
+        ImGui::TextColored(palette.accent_primary,
+                           uiText(en, "本要塞军团 (%zu)", "Fortress Squads (%zu)"),
+                           mis.squads.size());
         ImGui::Separator();
         if (mis.squads.empty()) {
-            ImGui::TextColored(palette.text_secondary, "尚未组建本要塞军团。");
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               uiText(en, "尚未组建本要塞军团。", "No fortress squads formed yet."));
         }
         for (const auto& sq : mis.squads) {
             ImGui::PushID(sq.squad_id);
             const bool selected = (sq.squad_id == selected_mission_squad_id_);
             char sq_lbl[128];
-            std::snprintf(sq_lbl, sizeof(sq_lbl), "%s (%d人)##SquadSel",
+            std::snprintf(sq_lbl, sizeof(sq_lbl),
+                          uiText(en, "%s (%d人)##SquadSel", "%s (%d)##SquadSel"),
                           sq.display_name.c_str(), static_cast<int>(sq.soldier_count));
             if (ImGui::Selectable(sq_lbl, selected)) {
                 selected_mission_squad_id_ = sq.squad_id;
@@ -2016,8 +2272,10 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
             }
 
             const char* st_text = !sq.on_mission
-                ? "本塞驻防"
-                : (sq.off_map_traveling ? "世界地图行军中" : "集结待出发");
+                ? uiText(en, "本塞驻防", "Garrisoned")
+                : (sq.off_map_traveling
+                       ? uiText(en, "世界地图行军中", "Traveling on World Map")
+                       : uiText(en, "集结待出发", "Preparing to Depart"));
             const ImU32 st_col = !sq.on_mission
                 ? palette.col_healthy
                 : (sq.off_map_traveling ? palette.col_info : palette.col_warning);
@@ -2026,14 +2284,17 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
             ImGui::Dummy(psz);
 
             if (sq.on_mission) {
-                ImGui::TextColored(palette.text_secondary, "  任务: %s -> %s",
-                                   missionKindLabel(sq.mission_kind_key),
+                ImGui::TextColored(palette.text_secondary,
+                                   uiText(en, "  任务: %s -> %s", "  Mission: %s -> %s"),
+                                   missionKindLabel(sq.mission_kind_key, en),
                                    sq.target_site_name.c_str());
                 if (!sq.target_artifact_name.empty()) {
-                    ImGui::TextColored(palette.border_gold, "  目标神器: %s", sq.target_artifact_name.c_str());
+                    ImGui::TextColored(palette.accent_primary,
+                                       uiText(en, "  目标神器: %s", "  Target Artifact: %s"),
+                                       sq.target_artifact_name.c_str());
                 }
                 if (sq.can_cancel_pre_departure) {
-                    if (ImGui::SmallButton("取消远征##CancelMission")) {
+                    if (ImGui::SmallButton(uiText(en, "取消远征##CancelMission", "Cancel Mission##CancelMission"))) {
                         UiCommand cmd{};
                         cmd.type = CommandType::CancelSquadMission;
                         cmd.phase9.squad_id = sq.squad_id;
@@ -2053,7 +2314,7 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
     if (ImGui::BeginChild("##M9MissionTargets", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
         int pm0 = 0;
         pushPillColor(mission_mode_ == MissionMode::WorldSites, palette, pm0);
-        if (ImGui::Button("世界据点行动##M9MisMode0")) {
+        if (ImGui::Button(uiText(en, "世界据点行动##M9MisMode0", "World Site Missions##M9MisMode0"))) {
             mission_mode_ = MissionMode::WorldSites;
         }
         if (pm0 > 0) ImGui::PopStyleColor(pm0);
@@ -2062,7 +2323,9 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
         int pm1 = 0;
         pushPillColor(mission_mode_ == MissionMode::RecoverArtifacts, palette, pm1);
         char art_tab_lbl[64];
-        std::snprintf(art_tab_lbl, sizeof(art_tab_lbl), "流落神器寻回 (%zu)##M9MisMode1", mis.remote_artifacts.size());
+        std::snprintf(art_tab_lbl, sizeof(art_tab_lbl),
+                      uiText(en, "流落神器寻回 (%zu)##M9MisMode1", "Recover Artifacts (%zu)##M9MisMode1"),
+                      mis.remote_artifacts.size());
         if (ImGui::Button(art_tab_lbl)) {
             mission_mode_ = MissionMode::RecoverArtifacts;
         }
@@ -2074,18 +2337,19 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
 
         if (mission_mode_ == MissionMode::WorldSites) {
             ImGui::SetNextItemWidth(std::min(220.0f * scale, ImGui::GetContentRegionAvail().x * 0.35f));
-            ImGui::InputTextWithHint("##M9SiteSearch", "搜索据点/文明(中/英/拼音)...",
+            ImGui::InputTextWithHint("##M9SiteSearch",
+                                     uiText(en, "搜索据点/文明(中/英/拼音)...", "Search sites or civs..."),
                                      mission_site_search_.data(), mission_site_search_.size());
             ImGui::SameLine(0.0f, 6.0f * scale);
-            ImGui::Checkbox("交战敌国##SiteWar", &site_filter_war_only_);
+            ImGui::Checkbox(uiText(en, "交战敌国##SiteWar", "At War##SiteWar"), &site_filter_war_only_);
             ImGui::SameLine(0.0f, 6.0f * scale);
-            ImGui::Checkbox("非本文明##SiteNonOwn", &site_filter_non_own_);
+            ImGui::Checkbox(uiText(en, "非本文明##SiteNonOwn", "Foreign Civ##SiteNonOwn"), &site_filter_non_own_);
             ImGui::SameLine(0.0f, 6.0f * scale);
-            ImGui::Checkbox("含已知神器##SiteHasArt", &site_filter_has_artifacts_);
+            ImGui::Checkbox(uiText(en, "含已知神器##SiteHasArt", "Has Artifacts##SiteHasArt"), &site_filter_has_artifacts_);
 
             // 行动类型选择
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_secondary, "行动类型:");
+            ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "行动类型:", "Mission Type:"));
             auto kindBtn = [&](const char* lbl, SquadMissionKind kind) {
                 ImGui::SameLine(0.0f, 4.0f * scale);
                 int pushed = 0;
@@ -2095,9 +2359,9 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
                 }
                 if (pushed > 0) ImGui::PopStyleColor(pushed);
             };
-            kindBtn("突袭侦察##MisKindRaid", SquadMissionKind::Raid);
-            kindBtn("劫掠物资##MisKindPillage", SquadMissionKind::Pillage);
-            kindBtn("勒索贡品##MisKindTribute", SquadMissionKind::DemandTribute);
+            kindBtn(uiText(en, "突袭侦察##MisKindRaid", "Raid##MisKindRaid"), SquadMissionKind::Raid);
+            kindBtn(uiText(en, "劫掠物资##MisKindPillage", "Pillage##MisKindPillage"), SquadMissionKind::Pillage);
+            kindBtn(uiText(en, "勒索贡品##MisKindTribute", "Demand Tribute##MisKindTribute"), SquadMissionKind::DemandTribute);
 
             const std::string_view q(mission_site_search_.data());
             filtered_sites_.clear();
@@ -2106,8 +2370,8 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
                 if (site_filter_war_only_ && !s.at_war) continue;
                 if (site_filter_non_own_ && s.is_own_civ) continue;
                 if (site_filter_has_artifacts_ && s.known_artifact_count <= 0) continue;
-                const std::string disp = resolveTermText(s.display_name, s.raw_name, i18n, config.glossary_mode);
-                const std::string type_tr = svToStr(i18n.translateTerm(s.site_type_key, config.glossary_mode));
+                const std::string disp = resolveTermText(s.display_name, s.raw_name, i18n, eff_mode);
+                const std::string type_tr = svToStr(i18n.translateTerm(s.site_type_key, eff_mode));
                 if (!q.empty() &&
                     !matchesTextOrPinyin(disp, q) &&
                     !matchesTextOrPinyin(s.raw_name, q) &&
@@ -2129,12 +2393,12 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
                                   ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                                   ImVec2(0.0f, 0.0f))) {
                 ImGui::TableSetupScrollFreeze(0, 1);
-                ImGui::TableSetupColumn("据点名称", ImGuiTableColumnFlags_WidthStretch);
-                ImGui::TableSetupColumn("类型", ImGuiTableColumnFlags_WidthFixed, 92.0f * scale);
-                ImGui::TableSetupColumn("所属文明", ImGuiTableColumnFlags_WidthFixed, 140.0f * scale);
-                ImGui::TableSetupColumn("距离", ImGuiTableColumnFlags_WidthFixed, 64.0f * scale);
-                ImGui::TableSetupColumn("神器", ImGuiTableColumnFlags_WidthFixed, 46.0f * scale);
-                ImGui::TableSetupColumn("派遣", ImGuiTableColumnFlags_WidthFixed, 88.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "据点名称", "Site"), ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn(uiText(en, "类型", "Type"), ImGuiTableColumnFlags_WidthFixed, 92.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "所属文明", "Civilization"), ImGuiTableColumnFlags_WidthFixed, 140.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "距离", "Dist"), ImGuiTableColumnFlags_WidthFixed, 64.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "神器", "Art."), ImGuiTableColumnFlags_WidthFixed, 46.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "派遣", "Send"), ImGuiTableColumnFlags_WidthFixed, 88.0f * scale);
                 ImGui::TableHeadersRow();
 
                 ImGuiListClipper clipper;
@@ -2146,26 +2410,26 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
                         ImGui::TableNextRow();
 
                         ImGui::TableSetColumnIndex(0);
-                        const std::string disp = resolveTermText(s.display_name, s.raw_name, i18n, config.glossary_mode);
+                        const std::string disp = resolveTermText(s.display_name, s.raw_name, i18n, eff_mode);
                         ImGui::TextUnformatted(disp.c_str());
 
                         ImGui::TableSetColumnIndex(1);
-                        const std::string type_tr = svToStr(i18n.translateTerm(s.site_type_key, config.glossary_mode));
+                        const std::string type_tr = svToStr(i18n.translateTerm(s.site_type_key, eff_mode));
                         ImGui::TextUnformatted(type_tr.c_str());
 
                         ImGui::TableSetColumnIndex(2);
-                        ImGui::TextColored(s.at_war ? palette.crisis : (s.is_own_civ ? palette.border_gold : palette.text_primary),
+                        ImGui::TextColored(s.at_war ? palette.crisis : (s.is_own_civ ? palette.accent_primary : palette.text_primary),
                                            "%s", s.owner_civ_name.c_str());
 
                         ImGui::TableSetColumnIndex(3);
-                        ImGui::Text("%d格", static_cast<int>(s.distance_tiles));
+                        ImGui::Text(uiText(en, "%d格", "%d tiles"), static_cast<int>(s.distance_tiles));
 
                         ImGui::TableSetColumnIndex(4);
                         ImGui::Text("%d", static_cast<int>(s.known_artifact_count));
 
                         ImGui::TableSetColumnIndex(5);
                         ImGui::BeginDisabled(!can_dispatch);
-                        if (ImGui::SmallButton("派遣远征##DispatchSite")) {
+                        if (ImGui::SmallButton(uiText(en, "派遣远征##DispatchSite", "Dispatch##DispatchSite"))) {
                             UiCommand cmd{};
                             cmd.type = CommandType::DispatchSquadMission;
                             cmd.phase9.squad_id = sel_squad->squad_id;
@@ -2176,7 +2440,10 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
                         }
                         ImGui::EndDisabled();
                         if (!can_dispatch && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-                            ImGui::SetTooltip("请先在左侧选择处于驻防待命状态且有编制士兵的军团");
+                            ImGui::SetTooltip("%s",
+                                              uiText(en,
+                                                     "请先在左侧选择处于驻防待命状态且有编制士兵的军团",
+                                                     "Select a garrisoned squad with assigned soldiers on the left first"));
                         }
 
                         ImGui::PopID();
@@ -2187,15 +2454,18 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
         } else {
             // 流落神器寻回模式
             ImGui::SetNextItemWidth(std::min(260.0f * scale, ImGui::GetContentRegionAvail().x * 0.45f));
-            ImGui::InputTextWithHint("##M9RemoteArtSearch", "搜索流落神器或据点(中/英/拼音)...",
+            ImGui::InputTextWithHint("##M9RemoteArtSearch",
+                                     uiText(en, "搜索流落神器或据点(中/英/拼音)...", "Search lost artifacts or sites..."),
                                      mission_art_search_.data(), mission_art_search_.size());
 
             const std::string_view q(mission_art_search_.data());
             filtered_remote_arts_.clear();
             filtered_remote_arts_.reserve(mis.remote_artifacts.size());
             for (const auto& art : mis.remote_artifacts) {
+                const std::string sum_tr = svToStr(i18n.translateTerm(art.item_summary, eff_mode));
                 if (!q.empty() &&
                     !matchesTextOrPinyin(art.display_name, q) &&
+                    !matchesTextOrPinyin(sum_tr, q) &&
                     !matchesTextOrPinyin(art.item_summary, q) &&
                     !matchesTextOrPinyin(art.site_name, q)) {
                     continue;
@@ -2214,11 +2484,11 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
                                   ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                                   ImVec2(0.0f, 0.0f))) {
                 ImGui::TableSetupScrollFreeze(0, 1);
-                ImGui::TableSetupColumn("神器名称", ImGuiTableColumnFlags_WidthFixed, 170.0f * scale);
-                ImGui::TableSetupColumn("物品描述", ImGuiTableColumnFlags_WidthStretch);
-                ImGui::TableSetupColumn("所在据点", ImGuiTableColumnFlags_WidthFixed, 140.0f * scale);
-                ImGui::TableSetupColumn("距离", ImGuiTableColumnFlags_WidthFixed, 64.0f * scale);
-                ImGui::TableSetupColumn("行动", ImGuiTableColumnFlags_WidthFixed, 88.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "神器名称", "Artifact"), ImGuiTableColumnFlags_WidthFixed, 170.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "物品描述", "Description"), ImGuiTableColumnFlags_WidthStretch);
+                ImGui::TableSetupColumn(uiText(en, "所在据点", "Site"), ImGuiTableColumnFlags_WidthFixed, 140.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "距离", "Dist"), ImGuiTableColumnFlags_WidthFixed, 64.0f * scale);
+                ImGui::TableSetupColumn(uiText(en, "行动", "Action"), ImGuiTableColumnFlags_WidthFixed, 88.0f * scale);
                 ImGui::TableHeadersRow();
 
                 for (const auto* art_ptr : filtered_remote_arts_) {
@@ -2226,16 +2496,17 @@ void M9CivicTradeLedgers::renderMissionsTab(float scale,
                     ImGui::PushID(art.artifact_id);
                     ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
-                    ImGui::TextColored(palette.border_gold, "%s", art.display_name.c_str());
+                    ImGui::TextColored(palette.accent_primary, "%s", art.display_name.c_str());
                     ImGui::TableSetColumnIndex(1);
-                    ImGui::TextUnformatted(art.item_summary.c_str());
+                    const std::string sum_tr = svToStr(i18n.translateTerm(art.item_summary, eff_mode));
+                    ImGui::TextUnformatted(sum_tr.c_str());
                     ImGui::TableSetColumnIndex(2);
                     ImGui::TextUnformatted(art.site_name.c_str());
                     ImGui::TableSetColumnIndex(3);
-                    ImGui::Text("%d格", static_cast<int>(art.distance_tiles));
+                    ImGui::Text(uiText(en, "%d格", "%d tiles"), static_cast<int>(art.distance_tiles));
                     ImGui::TableSetColumnIndex(4);
                     ImGui::BeginDisabled(!can_dispatch);
-                    if (ImGui::SmallButton("派遣寻回##DispatchArt")) {
+                    if (ImGui::SmallButton(uiText(en, "派遣寻回##DispatchArt", "Recover##DispatchArt"))) {
                         UiCommand cmd{};
                         cmd.type = CommandType::DispatchSquadMission;
                         cmd.phase9.squad_id = sel_squad->squad_id;
@@ -2264,32 +2535,40 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                                            const I18nManager& i18n,
                                            const ThemePalette& palette,
                                            std::vector<UiCommand>& out_commands) {
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     // 1) 顶栏摘要
     {
         ImDrawList* dl = ImGui::GetWindowDrawList();
         ImVec2 sz{};
         char officer_buf[128];
         if (jus.sheriff_unit_id >= 0) {
-            const std::string role_tr = svToStr(i18n.translateTerm(jus.sheriff_role_title, config.glossary_mode));
-            std::snprintf(officer_buf, sizeof(officer_buf), "执法官: %s (%s)",
+            const std::string role_tr = svToStr(i18n.translateTerm(jus.sheriff_role_title, eff_mode));
+            std::snprintf(officer_buf, sizeof(officer_buf),
+                          uiText(en, "执法官: %s (%s)", "Law Officer: %s (%s)"),
                           jus.sheriff_name.c_str(), role_tr.c_str());
         } else {
-            std::snprintf(officer_buf, sizeof(officer_buf), "执法官: 未任命治安官/卫队长");
+            std::snprintf(officer_buf, sizeof(officer_buf), "%s",
+                          uiText(en, "执法官: 未任命治安官/卫队长", "Law Officer: No Sheriff / Captain of the Guard"));
         }
         drawStatusPill(dl, ImGui::GetCursorScreenPos(), officer_buf,
-                       jus.sheriff_unit_id >= 0 ? palette.col_border_gold : palette.col_warning,
+                       jus.sheriff_unit_id >= 0 ? palette.col_accent_primary : palette.col_warning,
                        palette, scale, &sz);
         ImGui::Dummy(sz);
 
         ImGui::SameLine(0.0f, 8.0f * scale);
         char dung_buf[96];
-        std::snprintf(dung_buf, sizeof(dung_buf), "地牢区域: %d", static_cast<int>(jus.dungeon_zone_count));
+        std::snprintf(dung_buf, sizeof(dung_buf),
+                      uiText(en, "地牢区域: %d", "Dungeons: %d"),
+                      static_cast<int>(jus.dungeon_zone_count));
         drawStatusPill(dl, ImGui::GetCursorScreenPos(), dung_buf, palette.col_info, palette, scale, &sz);
         ImGui::Dummy(sz);
 
         ImGui::SameLine(0.0f, 8.0f * scale);
         char cage_buf[96];
-        std::snprintf(cage_buf, sizeof(cage_buf), "监禁笼 空闲 %d/%d",
+        std::snprintf(cage_buf, sizeof(cage_buf),
+                      uiText(en, "监禁笼 空闲 %d/%d", "Cages Free %d/%d"),
                       static_cast<int>(jus.free_prison_cages), static_cast<int>(jus.total_prison_cages));
         drawStatusPill(dl, ImGui::GetCursorScreenPos(), cage_buf,
                        jus.free_prison_cages > 0 ? palette.col_healthy : palette.col_warning,
@@ -2298,7 +2577,8 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
 
         ImGui::SameLine(0.0f, 8.0f * scale);
         char chain_buf[96];
-        std::snprintf(chain_buf, sizeof(chain_buf), "刑具铁链 空闲 %d/%d",
+        std::snprintf(chain_buf, sizeof(chain_buf),
+                      uiText(en, "刑具铁链 空闲 %d/%d", "Chains Free %d/%d"),
                       static_cast<int>(jus.free_prison_chains), static_cast<int>(jus.total_prison_chains));
         drawStatusPill(dl, ImGui::GetCursorScreenPos(), chain_buf,
                        jus.free_prison_chains > 0 ? palette.col_healthy : palette.col_warning,
@@ -2310,7 +2590,7 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
     {
         int p0 = 0;
         pushPillColor(justice_open_only_, palette, p0);
-        if (ImGui::SmallButton("未决案件##JusFilt0")) {
+        if (ImGui::SmallButton(uiText(en, "未决案件##JusFilt0", "Open Cases##JusFilt0"))) {
             justice_open_only_ = true;
         }
         if (p0 > 0) ImGui::PopStyleColor(p0);
@@ -2318,7 +2598,7 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
         ImGui::SameLine(0.0f, 4.0f * scale);
         int p1 = 0;
         pushPillColor(!justice_open_only_, palette, p1);
-        if (ImGui::SmallButton("全部案件##JusFilt1")) {
+        if (ImGui::SmallButton(uiText(en, "全部案件##JusFilt1", "All Cases##JusFilt1"))) {
             justice_open_only_ = false;
         }
         if (p1 > 0) ImGui::PopStyleColor(p1);
@@ -2358,17 +2638,21 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
     // 2) 左侧案件列表
     if (ImGui::BeginChild("##M9JusticeCases", ImVec2(left_w, body_h), ImGuiChildFlags_Borders)) {
         if (visible_cases.empty()) {
-            ImGui::TextColored(palette.text_secondary, "当前无符合条件的司法案件。");
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               uiText(en, "当前无符合条件的司法案件。", "No matching justice cases."));
         }
         for (const auto* c_ptr : visible_cases) {
             const CrimeCaseEntry& c = *c_ptr;
             ImGui::PushID(c.crime_id);
-            const std::string crime_title = resolveTermText(c.crime_caption, c.crime_type_key, i18n, config.glossary_mode);
+            const std::string crime_title = resolveTermText(c.crime_caption, c.crime_type_key, i18n, eff_mode);
             char clbl[160];
-            std::snprintf(clbl, sizeof(clbl), "[第%d年] %s %s##CrimeSel",
+            std::snprintf(clbl, sizeof(clbl),
+                          uiText(en, "[第%d年] %s %s##CrimeSel", "[Yr %d] %s %s##CrimeSel"),
                           static_cast<int>(c.event_year),
                           crime_title.c_str(),
-                          c.sentenced ? "(已结案)" : "(待审)");
+                          c.sentenced
+                              ? uiText(en, "(已结案)", "(Closed)")
+                              : uiText(en, "(待审)", "(Open)"));
             const bool is_sel = (sel_case != nullptr && sel_case->crime_id == c.crime_id);
             if (ImGui::Selectable(clbl, is_sel)) {
                 if (selected_crime_id_ != c.crime_id) {
@@ -2379,11 +2663,15 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                 selected_suspect_unit_id_ = -1;
                 selected_suspect_hf_id_ = -1;
             }
-            ImGui::TextColored(palette.text_secondary, "  受害: %s · 指控: %s",
+            ImGui::TextColored(palette.text_secondary,
+                               uiText(en, "  受害: %s · 指控: %s", "  Victim: %s · Accused: %s"),
                                c.victim_name.empty() ? "-" : c.victim_name.c_str(),
-                               c.accused_name.empty() ? "未知" : c.accused_name.c_str());
+                               c.accused_name.empty() ? uiText(en, "未知", "Unknown") : c.accused_name.c_str());
             if (!c.stolen_item_name.empty()) {
-                ImGui::TextColored(palette.warning, "  涉案物: %s", c.stolen_item_name.c_str());
+                const std::string item_tr = svToStr(i18n.translateTerm(c.stolen_item_name, eff_mode));
+                ImGui::TextColored(palette.warning,
+                                   uiText(en, "  涉案物: %s", "  Item: %s"),
+                                   item_tr.c_str());
             }
             ImGui::Separator();
             ImGui::PopID();
@@ -2396,37 +2684,47 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
     // 3) 右侧案件详情：证词审讯队列 + 定罪裁决
     if (ImGui::BeginChild("##M9JusticeDetail", ImVec2(0.0f, body_h), ImGuiChildFlags_Borders)) {
         if (sel_case == nullptr) {
-            ImGui::TextColored(palette.text_secondary, "请在左侧选择一宗案件查看证词、传唤审讯或宣判定罪。");
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               uiText(en,
+                                      "请在左侧选择一宗案件查看证词、传唤审讯或宣判定罪。",
+                                      "Select a case on the left to review testimony, interrogate, or convict."));
         } else {
             const CrimeCaseEntry& c = *sel_case;
-            const std::string crime_title = resolveTermText(c.crime_caption, c.crime_type_key, i18n, config.glossary_mode);
-            ImGui::TextColored(palette.border_gold, "案件 #%d · %s (第%d年)",
+            const std::string crime_title = resolveTermText(c.crime_caption, c.crime_type_key, i18n, eff_mode);
+            ImGui::TextColored(palette.accent_primary,
+                               uiText(en, "案件 #%d · %s (第%d年)", "Case #%d · %s (Year %d)"),
                                static_cast<int>(c.crime_id), crime_title.c_str(), static_cast<int>(c.event_year));
-            ImGui::Text("受害人: %s   |   被指控人: %s",
+            ImGui::Text(uiText(en, "受害人: %s   |   被指控人: %s", "Victim: %s   |   Accused: %s"),
                         c.victim_name.empty() ? "-" : c.victim_name.c_str(),
-                        c.accused_name.empty() ? "待查明" : c.accused_name.c_str());
+                        c.accused_name.empty() ? uiText(en, "待查明", "Unknown") : c.accused_name.c_str());
             if (!c.stolen_item_name.empty()) {
-                ImGui::TextColored(palette.warning, "失窃物品: %s", c.stolen_item_name.c_str());
+                const std::string item_tr = svToStr(i18n.translateTerm(c.stolen_item_name, eff_mode));
+                ImGui::TextColored(palette.warning,
+                                   uiText(en, "失窃物品: %s", "Stolen Item: %s"),
+                                   item_tr.c_str());
             }
             ImGui::Separator();
 
             // 证人证词与审讯队列
-            ImGui::TextColored(palette.border_gold, "证人证词与审讯队列 (%zu)", c.witnesses.size());
+            ImGui::TextColored(palette.accent_primary,
+                               uiText(en, "证人证词与审讯队列 (%zu)", "Witnesses & Interrogation Queue (%zu)"),
+                               c.witnesses.size());
             if (c.witnesses.empty()) {
-                ImGui::TextColored(palette.text_secondary, "暂无目击证人记录。");
+                ImGui::TextColored(palette.text_secondary, "%s",
+                                   uiText(en, "暂无目击证人记录。", "No witness records."));
             } else {
                 for (size_t wi = 0; wi < c.witnesses.size(); ++wi) {
                     const CrimeWitnessEntry& w = c.witnesses[wi];
                     ImGui::PushID(w.witness_hf_id >= 0 ? w.witness_hf_id : static_cast<int>(100000 + wi));
                     bool drew_action = false;
                     if (w.already_interviewed) {
-                        ImGui::TextColored(palette.healthy, "[已审讯]");
+                        ImGui::TextColored(palette.healthy, "%s", uiText(en, "[已审讯]", "[Interviewed]"));
                         drew_action = true;
                     } else if (!c.sentenced && w.witness_hf_id >= 0) {
                         if (w.interrogation_queued) {
-                            ImGui::TextColored(palette.border_gold, "[已排期]");
+                            ImGui::TextColored(palette.accent_primary, "%s", uiText(en, "[已排期]", "[Queued]"));
                             ImGui::SameLine(0.0f, 4.0f * scale);
-                            if (ImGui::SmallButton("取消传唤##UnIntWit")) {
+                            if (ImGui::SmallButton(uiText(en, "取消传唤##UnIntWit", "Cancel##UnIntWit"))) {
                                 UiCommand cmd{};
                                 cmd.type = CommandType::ScheduleInterrogation;
                                 cmd.phase9.crime_id = c.crime_id;
@@ -2436,7 +2734,7 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                             }
                             drew_action = true;
                         } else {
-                            if (ImGui::SmallButton("传唤审讯##IntWit")) {
+                            if (ImGui::SmallButton(uiText(en, "传唤审讯##IntWit", "Interrogate##IntWit"))) {
                                 UiCommand cmd{};
                                 cmd.type = CommandType::ScheduleInterrogation;
                                 cmd.phase9.crime_id = c.crime_id;
@@ -2450,9 +2748,9 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                     if (drew_action) {
                         ImGui::SameLine(0.0f, 6.0f * scale);
                     }
-                    ImGui::Text("证人: %s (指认 %s · 第%d年)",
+                    ImGui::Text(uiText(en, "证人: %s (指认 %s · 第%d年)", "Witness: %s (Accuses %s · Yr %d)"),
                                 w.witness_name.c_str(),
-                                w.accused_name.empty() ? "未知" : w.accused_name.c_str(),
+                                w.accused_name.empty() ? uiText(en, "未知", "Unknown") : w.accused_name.c_str(),
                                 static_cast<int>(w.reported_year));
                     ImGui::PopID();
                 }
@@ -2464,18 +2762,23 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
             if (!c.sentenced) {
                 ImGui::AlignTextToFramePadding();
             }
-            ImGui::TextColored(palette.border_gold, "定罪裁决区");
+            ImGui::TextColored(palette.accent_primary, "%s", uiText(en, "定罪裁决区", "Conviction"));
             if (c.sentenced) {
-                ImGui::TextColored(palette.healthy, "已宣判定罪: %s",
-                                   c.convicted_name.empty() ? "罪犯" : c.convicted_name.c_str());
+                ImGui::TextColored(palette.healthy,
+                                   uiText(en, "已宣判定罪: %s", "Convicted: %s"),
+                                   c.convicted_name.empty() ? uiText(en, "罪犯", "Criminal") : c.convicted_name.c_str());
                 if (!c.punishment_summary.empty()) {
-                    ImGui::TextColored(palette.text_secondary, "判罚摘要: %s", c.punishment_summary.c_str());
+                    const std::string pen_txt = localizePunishmentSummary(c.punishment_summary, en);
+                    ImGui::TextColored(palette.text_secondary,
+                                       uiText(en, "判罚摘要: %s", "Sentence: %s"),
+                                       pen_txt.c_str());
                 }
             } else {
                 ImGui::SameLine(0.0f, 8.0f * scale);
                 ImGui::SetNextItemWidth(std::min(220.0f * scale,
                                                  std::max(120.0f * scale, ImGui::GetContentRegionAvail().x - 28.0f * scale)));
-                ImGui::InputTextWithHint("##M9SuspectSearch", "搜索嫌疑人(中/英/拼音)...",
+                ImGui::InputTextWithHint("##M9SuspectSearch",
+                                         uiText(en, "搜索嫌疑人(中/英/拼音)...", "Search suspects..."),
                                          justice_suspect_search_.data(), justice_suspect_search_.size());
                 if (justice_suspect_search_[0] != '\0') {
                     ImGui::SameLine(0.0f, 4.0f * scale);
@@ -2511,7 +2814,7 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                 filtered_suspects_.reserve(c.suspect_options.size());
                 for (const auto& s : c.suspect_options) {
                     if (!q.empty()) {
-                        const std::string prof = svToStr(i18n.translateTerm(s.raw_profession, config.glossary_mode));
+                        const std::string prof = svToStr(i18n.translateTerm(s.raw_profession, eff_mode));
                         if (!matchesTextOrPinyin(s.display_name, q) &&
                             !matchesTextOrPinyin(prof, q) &&
                             !matchesTextOrPinyin(s.raw_profession, q)) {
@@ -2526,7 +2829,8 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                 const float list_h = std::max(72.0f * scale, ImGui::GetContentRegionAvail().y - 36.0f * scale);
                 if (ImGui::BeginChild("##M9SuspectList", ImVec2(0.0f, list_h), ImGuiChildFlags_Borders)) {
                     if (filtered_suspects_.empty()) {
-                        ImGui::TextColored(palette.text_secondary, "无匹配嫌疑人。");
+                        ImGui::TextColored(palette.text_secondary, "%s",
+                                           uiText(en, "无匹配嫌疑人。", "No matching suspects."));
                     } else {
                         ImGuiListClipper clipper;
                         clipper.Begin(static_cast<int>(filtered_suspects_.size()));
@@ -2537,11 +2841,11 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                                 bool drew_action = false;
                                 if (s.already_interviewed) {
                                     ImGui::AlignTextToFramePadding();
-                                    ImGui::TextColored(palette.healthy, "[已审讯]");
+                                    ImGui::TextColored(palette.healthy, "%s", uiText(en, "[已审讯]", "[Interviewed]"));
                                     drew_action = true;
                                 } else if (s.hf_id >= 0) {
                                     if (s.interrogation_queued) {
-                                        if (ImGui::SmallButton("取消传唤##UnIntSus")) {
+                                        if (ImGui::SmallButton(uiText(en, "取消传唤##UnIntSus", "Cancel##UnIntSus"))) {
                                             UiCommand cmd{};
                                             cmd.type = CommandType::ScheduleInterrogation;
                                             cmd.phase9.crime_id = c.crime_id;
@@ -2551,7 +2855,7 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                                         }
                                         drew_action = true;
                                     } else {
-                                        if (ImGui::SmallButton("传唤审讯##IntSus")) {
+                                        if (ImGui::SmallButton(uiText(en, "传唤审讯##IntSus", "Interrogate##IntSus"))) {
                                             UiCommand cmd{};
                                             cmd.type = CommandType::ScheduleInterrogation;
                                             cmd.phase9.crime_id = c.crime_id;
@@ -2565,13 +2869,13 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                                 if (drew_action) {
                                     ImGui::SameLine(0.0f, 6.0f * scale);
                                 }
-                                const std::string prof = svToStr(i18n.translateTerm(s.raw_profession, config.glossary_mode));
+                                const std::string prof = svToStr(i18n.translateTerm(s.raw_profession, eff_mode));
                                 const bool is_sel = (s.unit_id == selected_suspect_unit_id_ && s.hf_id == selected_suspect_hf_id_);
                                 char slbl[160];
                                 std::snprintf(slbl, sizeof(slbl), "%s (%s)%s##SusSel",
                                               s.display_name.c_str(),
                                               prof.c_str(),
-                                              s.is_accused ? " [被指控]" : "");
+                                              s.is_accused ? uiText(en, " [被指控]", " [Accused]") : "");
                                 if (ImGui::RadioButton(slbl, is_sel)) {
                                     selected_suspect_unit_id_ = s.unit_id;
                                     selected_suspect_hf_id_ = s.hf_id;
@@ -2587,13 +2891,13 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                 ImGui::Spacing();
                 const char* convict_disable_reason = nullptr;
                 if (!c.needs_trial) {
-                    convict_disable_reason = "该案件当前不需要宣判定罪";
+                    convict_disable_reason = uiText(en, "该案件当前不需要宣判定罪", "This case does not currently require conviction");
                 } else if (!selected_valid) {
-                    convict_disable_reason = "请先选择一名有效嫌疑人";
+                    convict_disable_reason = uiText(en, "请先选择一名有效嫌疑人", "Select a valid suspect first");
                 }
                 ImGui::BeginDisabled(convict_disable_reason != nullptr);
                 ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
-                if (ImGui::Button("宣判定罪##ConvictBtn")) {
+                if (ImGui::Button(uiText(en, "宣判定罪##ConvictBtn", "Convict##ConvictBtn"))) {
                     UiCommand cmd{};
                     cmd.type = CommandType::ConvictCrimeSuspect;
                     cmd.phase9.crime_id = c.crime_id;
@@ -2614,19 +2918,22 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
 
     // 4) 底部在执行刑罚表
     if (ImGui::BeginChild("##M9JusticeSentences", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
-        ImGui::TextColored(palette.border_gold, "在执行刑罚 (%zu)", jus.active_sentences.size());
+        ImGui::TextColored(palette.accent_primary,
+                           uiText(en, "在执行刑罚 (%zu)", "Active Sentences (%zu)"),
+                           jus.active_sentences.size());
         if (jus.active_sentences.empty()) {
-            ImGui::TextColored(palette.text_secondary, "当前无在执行的杖责、锤击或监禁刑罚。");
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               uiText(en, "当前无在执行的杖责、锤击或监禁刑罚。", "No active beatings, hammerstrikes, or imprisonments."));
         } else if (ImGui::BeginTable("##M9SentencesTable", 6,
                                      ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                                      ImVec2(0.0f, 0.0f))) {
             ImGui::TableSetupScrollFreeze(0, 1);
-            ImGui::TableSetupColumn("犯人", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("执法官", ImGuiTableColumnFlags_WidthFixed, 150.0f * scale);
-            ImGui::TableSetupColumn("剩余杖责", ImGuiTableColumnFlags_WidthFixed, 76.0f * scale);
-            ImGui::TableSetupColumn("剩余锤击", ImGuiTableColumnFlags_WidthFixed, 76.0f * scale);
-            ImGui::TableSetupColumn("剩余监禁", ImGuiTableColumnFlags_WidthFixed, 86.0f * scale);
-            ImGui::TableSetupColumn("操作", ImGuiTableColumnFlags_WidthFixed, 64.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "犯人", "Criminal"), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(uiText(en, "执法官", "Officer"), ImGuiTableColumnFlags_WidthFixed, 150.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "剩余杖责", "Beatings"), ImGuiTableColumnFlags_WidthFixed, 76.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "剩余锤击", "Hammer"), ImGuiTableColumnFlags_WidthFixed, 76.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "剩余监禁", "Prison"), ImGuiTableColumnFlags_WidthFixed, 86.0f * scale);
+            ImGui::TableSetupColumn(uiText(en, "操作", "Action"), ImGuiTableColumnFlags_WidthFixed, 64.0f * scale);
             ImGui::TableHeadersRow();
 
             for (size_t i = 0; i < jus.active_sentences.size(); ++i) {
@@ -2642,10 +2949,10 @@ void M9CivicTradeLedgers::renderJusticeTab(float scale,
                 ImGui::TableSetColumnIndex(3);
                 ImGui::Text("%d", static_cast<int>(s.hammer_strikes));
                 ImGui::TableSetColumnIndex(4);
-                ImGui::Text("%d天", static_cast<int>(s.prison_days_remaining));
+                ImGui::Text(uiText(en, "%d天", "%dd"), static_cast<int>(s.prison_days_remaining));
                 ImGui::TableSetColumnIndex(5);
                 if (WorldCoord{s.x, s.y, s.z}.valid()) {
-                    if (ImGui::SmallButton("定位##SentLoc")) {
+                    if (ImGui::SmallButton(uiText(en, "定位##SentLoc", "Locate##SentLoc"))) {
                         emitFocus(s.x, s.y, s.z, out_commands);
                     }
                 } else {
@@ -2669,8 +2976,12 @@ void M9CivicTradeLedgers::renderArtifactsTab(float scale,
                                              const I18nManager& i18n,
                                              const ThemePalette& palette,
                                              std::vector<UiCommand>& out_commands) {
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     ImGui::SetNextItemWidth(std::min(260.0f * scale, ImGui::GetContentRegionAvail().x * 0.35f));
-    ImGui::InputTextWithHint("##M9ArtSearch", "搜索神器名/材质/作者(中/英/拼音)...",
+    ImGui::InputTextWithHint("##M9ArtSearch",
+                             uiText(en, "搜索神器名/材质/作者(中/英/拼音)...", "Search artifacts, material, creator..."),
                              artifact_search_.data(), artifact_search_.size());
     if (artifact_search_[0] != '\0') {
         ImGui::SameLine(0.0f, 4.0f * scale);
@@ -2688,12 +2999,13 @@ void M9CivicTradeLedgers::renderArtifactsTab(float scale,
         }
         if (pushed > 0) ImGui::PopStyleColor(pushed);
     };
-    filtBtn("全部##ArtFilt0", ArtifactLocationFilter::All);
-    filtBtn("本塞在场##ArtFilt1", ArtifactLocationFilter::Local);
-    filtBtn("流落外地##ArtFilt2", ArtifactLocationFilter::Remote);
+    filtBtn(uiText(en, "全部##ArtFilt0", "All##ArtFilt0"), ArtifactLocationFilter::All);
+    filtBtn(uiText(en, "本塞在场##ArtFilt1", "On Site##ArtFilt1"), ArtifactLocationFilter::Local);
+    filtBtn(uiText(en, "流落外地##ArtFilt2", "Elsewhere##ArtFilt2"), ArtifactLocationFilter::Remote);
 
     ImGui::SameLine(0.0f, 10.0f * scale);
-    ImGui::TextColored(palette.text_secondary, "在场神器: %d · 展示台: %zu",
+    ImGui::TextColored(palette.text_secondary,
+                       uiText(en, "在场神器: %d · 展示台: %zu", "On Site: %d · Pedestals: %zu"),
                        static_cast<int>(la.local_artifact_count), la.pedestals.size());
 
     const std::string_view q(artifact_search_.data());
@@ -2702,7 +3014,7 @@ void M9CivicTradeLedgers::renderArtifactsTab(float scale,
     for (const auto& art : la.artifacts) {
         if (artifact_loc_filter_ == ArtifactLocationFilter::Local && !art.on_local_map) continue;
         if (artifact_loc_filter_ == ArtifactLocationFilter::Remote && art.on_local_map) continue;
-        const std::string desc_tr = svToStr(i18n.translateTerm(art.item_description, config.glossary_mode));
+        const std::string desc_tr = svToStr(i18n.translateTerm(art.item_description, eff_mode));
         if (!q.empty() &&
             !matchesTextOrPinyin(art.display_name, q) &&
             !matchesTextOrPinyin(desc_tr, q) &&
@@ -2720,12 +3032,12 @@ void M9CivicTradeLedgers::renderArtifactsTab(float scale,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                           ImVec2(0.0f, 0.0f))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("神器真名", ImGuiTableColumnFlags_WidthFixed, 156.0f * scale);
-        ImGui::TableSetupColumn("物品材质描述", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("创造者", ImGuiTableColumnFlags_WidthFixed, 128.0f * scale);
-        ImGui::TableSetupColumn("估值", ImGuiTableColumnFlags_WidthFixed, 72.0f * scale);
-        ImGui::TableSetupColumn("位置/持有人", ImGuiTableColumnFlags_WidthFixed, 175.0f * scale);
-        ImGui::TableSetupColumn("展示台陈列", ImGuiTableColumnFlags_WidthFixed, 170.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "神器真名", "Artifact"), ImGuiTableColumnFlags_WidthFixed, 156.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "物品材质描述", "Description"), ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(uiText(en, "创造者", "Creator"), ImGuiTableColumnFlags_WidthFixed, 128.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "估值", "Value"), ImGuiTableColumnFlags_WidthFixed, 72.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "位置/持有人", "Location / Holder"), ImGuiTableColumnFlags_WidthFixed, 175.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "展示台陈列", "Display Pedestal"), ImGuiTableColumnFlags_WidthFixed, 170.0f * scale);
         ImGui::TableHeadersRow();
 
         ImGuiListClipper clipper;
@@ -2737,10 +3049,10 @@ void M9CivicTradeLedgers::renderArtifactsTab(float scale,
                 ImGui::TableNextRow();
 
                 ImGui::TableSetColumnIndex(0);
-                ImGui::TextColored(palette.border_gold, "%s", art.display_name.c_str());
+                ImGui::TextColored(palette.accent_primary, "%s", art.display_name.c_str());
 
                 ImGui::TableSetColumnIndex(1);
-                const std::string desc_tr = svToStr(i18n.translateTerm(art.item_description, config.glossary_mode));
+                const std::string desc_tr = svToStr(i18n.translateTerm(art.item_description, eff_mode));
                 ImGui::TextUnformatted(desc_tr.c_str());
 
                 ImGui::TableSetColumnIndex(2);
@@ -2750,35 +3062,45 @@ void M9CivicTradeLedgers::renderArtifactsTab(float scale,
                 ImGui::Text("%d", static_cast<int>(art.value));
 
                 ImGui::TableSetColumnIndex(4);
+                const std::string assigned_ped_tr = art.assigned_pedestal_name.empty()
+                    ? std::string()
+                    : svToStr(i18n.translateTerm(art.assigned_pedestal_name, eff_mode));
                 if (art.on_local_map) {
                     if (!art.holder_name.empty()) {
-                        ImGui::Text("持有: %s", art.holder_name.c_str());
-                    } else if (!art.assigned_pedestal_name.empty()) {
-                        ImGui::Text("展台: %s", art.assigned_pedestal_name.c_str());
+                        ImGui::Text(uiText(en, "持有: %s", "Held by: %s"), art.holder_name.c_str());
+                    } else if (!assigned_ped_tr.empty()) {
+                        ImGui::Text(uiText(en, "展台: %s", "Display: %s"), assigned_ped_tr.c_str());
                     } else {
-                        ImGui::TextUnformatted("本要塞在场");
+                        ImGui::TextUnformatted(uiText(en, "本要塞在场", "In Fortress"));
                     }
                     if (WorldCoord{art.x, art.y, art.z}.valid()) {
                         ImGui::SameLine(0.0f, 6.0f * scale);
-                        if (ImGui::SmallButton("定位##ArtLoc")) {
+                        if (ImGui::SmallButton(uiText(en, "定位##ArtLoc", "Locate##ArtLoc"))) {
                             emitFocus(art.x, art.y, art.z, out_commands);
                         }
                     }
                 } else {
                     ImGui::TextColored(art.stolen_or_missing ? palette.crisis : palette.warning,
                                        "%s%s",
-                                       art.stolen_or_missing ? "[外地被盗] " : "[流落外地] ",
-                                       art.remote_site_name.empty() ? "未知据点" : art.remote_site_name.c_str());
+                                       art.stolen_or_missing
+                                           ? uiText(en, "[外地被盗] ", "[Stolen] ")
+                                           : uiText(en, "[流落外地] ", "[Elsewhere] "),
+                                       art.remote_site_name.empty()
+                                           ? uiText(en, "未知据点", "Unknown Site")
+                                           : art.remote_site_name.c_str());
                 }
 
                 ImGui::TableSetColumnIndex(5);
                 if (art.on_local_map && art.item_id >= 0) {
                     const char* preview = art.assigned_pedestal_id >= 0
-                        ? (art.assigned_pedestal_name.empty() ? "已绑定展示台" : art.assigned_pedestal_name.c_str())
-                        : "不陈列/未绑定";
+                        ? (assigned_ped_tr.empty()
+                               ? uiText(en, "已绑定展示台", "Assigned to Pedestal")
+                               : assigned_ped_tr.c_str())
+                        : uiText(en, "不陈列/未绑定", "Not Displayed");
                     ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
                     if (ImGui::BeginCombo("##ArtPedCombo", preview)) {
-                        if (ImGui::Selectable("不陈列/解绑##PedNone", art.assigned_pedestal_id < 0)) {
+                        if (ImGui::Selectable(uiText(en, "不陈列/解绑##PedNone", "Unassign##PedNone"),
+                                              art.assigned_pedestal_id < 0)) {
                             UiCommand cmd{};
                             cmd.type = CommandType::AssignArtifactPedestal;
                             cmd.phase9.artifact_item_id = art.item_id;
@@ -2787,9 +3109,11 @@ void M9CivicTradeLedgers::renderArtifactsTab(float scale,
                         }
                         for (const auto& p : la.pedestals) {
                             const bool sel = (p.building_id == art.assigned_pedestal_id);
-                            char plbl[128];
-                            std::snprintf(plbl, sizeof(plbl), "%s%s (已展%d)##Ped%d",
-                                          p.display_name.c_str(),
+                            const std::string p_name_tr = svToStr(i18n.translateTerm(p.display_name, eff_mode));
+                            char plbl[160];
+                            std::snprintf(plbl, sizeof(plbl),
+                                          uiText(en, "%s%s (已展%d)##Ped%d", "%s%s (%d shown)##Ped%d"),
+                                          p_name_tr.c_str(),
                                           p.location_name.empty() ? "" : (" · " + p.location_name).c_str(),
                                           static_cast<int>(p.displayed_count),
                                           static_cast<int>(p.building_id));
@@ -2827,13 +3151,17 @@ void M9CivicTradeLedgers::renderLogsTab(float scale,
                                         const I18nManager& i18n,
                                         const ThemePalette& palette,
                                         std::vector<UiCommand>& out_commands) {
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     // 分类筛选胶囊
     for (int32_t i = 0; i < static_cast<int32_t>(std::size(kLogCategories)); ++i) {
         if (i > 0) ImGui::SameLine(0.0f, 4.0f * scale);
         int pushed = 0;
         pushPillColor(log_cat_idx_ == i, palette, pushed);
         char lbl[48];
-        std::snprintf(lbl, sizeof(lbl), "%s##LogCat%d", kLogCategories[i].label, static_cast<int>(i));
+        std::snprintf(lbl, sizeof(lbl), "%s##LogCat%d",
+                      uiText(en, kLogCategories[i].zh, kLogCategories[i].en), static_cast<int>(i));
         if (ImGui::SmallButton(lbl)) {
             log_cat_idx_ = i;
         }
@@ -2842,7 +3170,8 @@ void M9CivicTradeLedgers::renderLogsTab(float scale,
 
     ImGui::SameLine(0.0f, 10.0f * scale);
     ImGui::SetNextItemWidth(std::min(240.0f * scale, ImGui::GetContentRegionAvail().x * 0.35f));
-    ImGui::InputTextWithHint("##M9LogSearch", "检索战报与通告(中/英/拼音)...",
+    ImGui::InputTextWithHint("##M9LogSearch",
+                             uiText(en, "检索战报与通告(中/英/拼音)...", "Search reports and announcements..."),
                              log_search_.data(), log_search_.size());
     if (log_search_[0] != '\0') {
         ImGui::SameLine(0.0f, 4.0f * scale);
@@ -2852,7 +3181,7 @@ void M9CivicTradeLedgers::renderLogsTab(float scale,
     }
 
     ImGui::SameLine(0.0f, 8.0f * scale);
-    ImGui::Checkbox("仅看可定位事件##LogOnlyLoc", &log_only_locatable_);
+    ImGui::Checkbox(uiText(en, "仅看可定位事件##LogOnlyLoc", "Locatable Only##LogOnlyLoc"), &log_only_locatable_);
 
     const std::string_view q(log_search_.data());
     const std::string_view cat_key(kLogCategories[std::clamp<int32_t>(log_cat_idx_, 0, static_cast<int32_t>(std::size(kLogCategories)) - 1)].key);
@@ -2868,29 +3197,30 @@ void M9CivicTradeLedgers::renderLogsTab(float scale,
         if (log_only_locatable_ && !has_p1 && !has_p2) {
             continue;
         }
-        const std::string text_tr = svToStr(i18n.translateTerm(r.raw_text, config.glossary_mode));
-        const char* cat_zh = logCategoryLabel(r.category_key);
+        const std::string text_tr = plainAnnouncementText(i18n.translateTerm(r.raw_text, eff_mode));
+        const char* cat_lbl = logCategoryLabel(r.category_key, en);
         if (!q.empty() &&
             !matchesTextOrPinyin(text_tr, q) &&
             !matchesTextOrPinyin(r.raw_text, q) &&
             !matchesTextOrPinyin(r.type_key, q) &&
-            !matchesTextOrPinyin(cat_zh, q)) {
+            !matchesTextOrPinyin(cat_lbl, q)) {
             continue;
         }
         filtered_reports_.push_back(&r);
     }
 
-    ImGui::TextColored(palette.text_secondary, "日志条数: %zu / %zu · 战斗报告: %d",
+    ImGui::TextColored(palette.text_secondary,
+                       uiText(en, "日志条数: %zu / %zu · 战斗报告: %d", "Entries: %zu / %zu · Combat Reports: %d"),
                        filtered_reports_.size(), la.reports.size(), static_cast<int>(la.combat_report_count));
 
     if (ImGui::BeginTable("##M9LogsTable", 4,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY,
                           ImVec2(0.0f, 0.0f))) {
         ImGui::TableSetupScrollFreeze(0, 1);
-        ImGui::TableSetupColumn("年份", ImGuiTableColumnFlags_WidthFixed, 76.0f * scale);
-        ImGui::TableSetupColumn("分类", ImGuiTableColumnFlags_WidthFixed, 84.0f * scale);
-        ImGui::TableSetupColumn("事件内容", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("定位", ImGuiTableColumnFlags_WidthFixed, 104.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "年份", "Year"), ImGuiTableColumnFlags_WidthFixed, 76.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "分类", "Category"), ImGuiTableColumnFlags_WidthFixed, 84.0f * scale);
+        ImGui::TableSetupColumn(uiText(en, "事件内容", "Report"), ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(uiText(en, "定位", "Locate"), ImGuiTableColumnFlags_WidthFixed, 104.0f * scale);
         ImGui::TableHeadersRow();
 
         ImGuiListClipper clipper;
@@ -2902,13 +3232,13 @@ void M9CivicTradeLedgers::renderLogsTab(float scale,
                 ImGui::TableNextRow();
 
                 ImGui::TableSetColumnIndex(0);
-                ImGui::Text("[第%d年]", static_cast<int>(r.year));
+                ImGui::Text(uiText(en, "[第%d年]", "[Yr %d]"), static_cast<int>(r.year));
 
                 ImGui::TableSetColumnIndex(1);
                 ImVec2 psz{};
                 drawStatusPill(ImGui::GetWindowDrawList(),
                                ImGui::GetCursorScreenPos(),
-                               logCategoryLabel(r.category_key),
+                               logCategoryLabel(r.category_key, en),
                                logCategoryColor(r.category_key, palette),
                                palette,
                                scale,
@@ -2916,24 +3246,24 @@ void M9CivicTradeLedgers::renderLogsTab(float scale,
                 ImGui::Dummy(psz);
 
                 ImGui::TableSetColumnIndex(2);
-                const std::string text_tr = svToStr(i18n.translateTerm(r.raw_text, config.glossary_mode));
+                const std::string text_tr = plainAnnouncementText(i18n.translateTerm(r.raw_text, eff_mode));
                 ImGui::TextUnformatted(text_tr.c_str());
                 if (r.repeat_count > 1) {
                     ImGui::SameLine(0.0f, 6.0f * scale);
-                    ImGui::TextColored(palette.border_gold, "×%d", static_cast<int>(r.repeat_count));
+                    ImGui::TextColored(palette.accent_primary, "×%d", static_cast<int>(r.repeat_count));
                 }
 
                 ImGui::TableSetColumnIndex(3);
                 const bool has_p1 = WorldCoord{r.pos_x, r.pos_y, r.pos_z}.valid();
                 const bool has_p2 = WorldCoord{r.pos2_x, r.pos2_y, r.pos2_z}.valid();
                 if (has_p1) {
-                    if (ImGui::SmallButton("定位##LogPos1")) {
+                    if (ImGui::SmallButton(uiText(en, "定位##LogPos1", "Locate##LogPos1"))) {
                         emitFocus(r.pos_x, r.pos_y, r.pos_z, out_commands);
                     }
                 }
                 if (has_p2) {
                     if (has_p1) ImGui::SameLine(0.0f, 4.0f * scale);
-                    if (ImGui::SmallButton("对端##LogPos2")) {
+                    if (ImGui::SmallButton(uiText(en, "对端##LogPos2", "Target##LogPos2"))) {
                         emitFocus(r.pos2_x, r.pos2_y, r.pos2_z, out_commands);
                     }
                 }

@@ -1,6 +1,8 @@
 #include "m6_construction_dock.h"
 
 #include "bridge/viewport_projector.h"
+#include "modern_widgets.h"
+#include "ui_locale.h"
 
 #include <algorithm>
 #include <cmath>
@@ -35,48 +37,50 @@ struct DesignationDef {
     DesignationTool tool;
     uint8_t category; // 0=DigStairs, 1=GatherModify, 2=Traffic, 3=Items, 4=Erase
     const char* zh_label;
+    const char* en_label;
     const char* tip;
+    const char* en_tip;
 };
 
 constexpr DesignationDef kDesignationDefs[] = {
-    {DesignationTool::Mine,              0, "挖矿",     "挖掘岩壁与矿脉 (Default)"},
-    {DesignationTool::Channel,           0, "挖沟渠",   "向下开凿沟渠并移除下方地面"},
-    {DesignationTool::UpStair,           0, "上阶梯",   "开凿向上通行的阶梯"},
-    {DesignationTool::DownStair,         0, "下阶梯",   "开凿向下通行的阶梯"},
-    {DesignationTool::UpDownStair,       0, "双阶梯",   "开凿上下贯通双向阶梯"},
-    {DesignationTool::Ramp,              0, "挖坡道",   "挖掘上行斜坡"},
+    {DesignationTool::Mine,              0, "挖矿",     "Mine",           "挖掘岩壁与矿脉 (Default)",                       "Dig rock walls and ore veins (Default)"},
+    {DesignationTool::Channel,           0, "挖沟渠",   "Channel",        "向下开凿沟渠并移除下方地面",                     "Dig downward and remove the floor below"},
+    {DesignationTool::UpStair,           0, "上阶梯",   "Up Stairs",      "开凿向上通行的阶梯",                             "Carve stairs going up"},
+    {DesignationTool::DownStair,         0, "下阶梯",   "Down Stairs",    "开凿向下通行的阶梯",                             "Carve stairs going down"},
+    {DesignationTool::UpDownStair,       0, "双阶梯",   "Up/Down Stairs", "开凿上下贯通双向阶梯",                           "Carve stairs going both up and down"},
+    {DesignationTool::Ramp,              0, "挖坡道",   "Ramp",           "挖掘上行斜坡",                                   "Carve an upward ramp"},
 
-    {DesignationTool::ChopTrees,         1, "砍树",     "标记框内树木进行砍伐"},
-    {DesignationTool::GatherPlants,      1, "采摘植物", "采摘地面灌木与野生植物"},
-    {DesignationTool::SmoothStone,       1, "打磨石面", "打磨粗糙天然石壁与石地"},
-    {DesignationTool::EngraveStone,      1, "雕琢石面", "在已打磨石壁与石地上雕琢浮雕"},
-    {DesignationTool::CarveFortification,1, "凿刻垛口", "将光滑石壁凿刻为射击垛口"},
-    {DesignationTool::CarveTrack,        1, "雕凿轨道", "在石地上雕凿矿车运行轨道"},
+    {DesignationTool::ChopTrees,         1, "砍树",     "Chop Trees",     "标记框内树木进行砍伐",                           "Designate trees in box for chopping"},
+    {DesignationTool::GatherPlants,      1, "采摘植物", "Gather Plants",  "采摘地面灌木与野生植物",                         "Harvest surface shrubs and wild plants"},
+    {DesignationTool::SmoothStone,       1, "打磨石面", "Smooth Stone",   "打磨粗糙天然石壁与石地",                         "Smooth rough natural stone walls and floors"},
+    {DesignationTool::EngraveStone,      1, "雕琢石面", "Engrave Stone",  "在已打磨石壁与石地上雕琢浮雕",                   "Engrave smoothed stone walls and floors"},
+    {DesignationTool::CarveFortification,1, "凿刻垛口", "Fortification",  "将光滑石壁凿刻为射击垛口",                       "Carve smoothed stone walls into fortifications"},
+    {DesignationTool::CarveTrack,        1, "雕凿轨道", "Carve Track",    "在石地上雕凿矿车运行轨道",                       "Carve minecart track into stone floor"},
 
-    {DesignationTool::TrafficHigh,       2, "高频通道", "提高寻路优先级 (High)"},
-    {DesignationTool::TrafficNormal,     2, "标准通道", "恢复默认寻路权重 (Normal)"},
-    {DesignationTool::TrafficLow,        2, "低频通道", "降低寻路优先级 (Low)"},
-    {DesignationTool::TrafficRestricted, 2, "限行通道", "尽量绕行该区域 (Restricted)"},
+    {DesignationTool::TrafficHigh,       2, "高频通道", "High Traffic",   "提高寻路优先级 (High)",                          "Raise pathfinding preference (High)"},
+    {DesignationTool::TrafficNormal,     2, "标准通道", "Normal Traffic", "恢复默认寻路权重 (Normal)",                      "Restore default pathfinding weight (Normal)"},
+    {DesignationTool::TrafficLow,        2, "低频通道", "Low Traffic",    "降低寻路优先级 (Low)",                           "Lower pathfinding preference (Low)"},
+    {DesignationTool::TrafficRestricted, 2, "限行通道", "Restricted",     "尽量绕行该区域 (Restricted)",                    "Strongly discourage pathing here (Restricted)"},
 
-    {DesignationTool::ItemForbid,        3, "禁用物品", "禁止矮人拾取框内地面物品"},
-    {DesignationTool::ItemReclaim,       3, "解禁回收", "解除禁用标记并允许搬运使用"},
-    {DesignationTool::ItemDump,          3, "标记倾倒", "标记地面物品运往垃圾倾倒区"},
-    {DesignationTool::ItemUndump,        3, "取消倾倒", "取消框内物品的倾倒标记"},
-    {DesignationTool::ItemMelt,          3, "标记熔炼", "标记金属物品送往熔炉回炉"},
-    {DesignationTool::ItemUnmelt,        3, "取消熔炼", "取消框内物品的熔炼标记"},
-    {DesignationTool::ItemHide,          3, "隐藏物品", "在地图视图中隐藏框内物品"},
-    {DesignationTool::ItemUnhide,        3, "取消隐藏", "恢复显示框内已隐藏物品"},
+    {DesignationTool::ItemForbid,        3, "禁用物品", "Forbid",         "禁止矮人拾取框内地面物品",                       "Forbid dwarves from claiming items in box"},
+    {DesignationTool::ItemReclaim,       3, "解禁回收", "Reclaim",        "解除禁用标记并允许搬运使用",                     "Unforbid items and allow hauling/use"},
+    {DesignationTool::ItemDump,          3, "标记倾倒", "Dump",           "标记地面物品运往垃圾倾倒区",                     "Mark items to be hauled to a garbage dump"},
+    {DesignationTool::ItemUndump,        3, "取消倾倒", "Undump",         "取消框内物品的倾倒标记",                         "Clear dump designation on items in box"},
+    {DesignationTool::ItemMelt,          3, "标记熔炼", "Melt",           "标记金属物品送往熔炉回炉",                       "Mark metal items to be melted at a smelter"},
+    {DesignationTool::ItemUnmelt,        3, "取消熔炼", "Unmelt",         "取消框内物品的熔炼标记",                         "Clear melt designation on items in box"},
+    {DesignationTool::ItemHide,          3, "隐藏物品", "Hide",           "在地图视图中隐藏框内物品",                       "Hide items in box from map view"},
+    {DesignationTool::ItemUnhide,        3, "取消隐藏", "Unhide",         "恢复显示框内已隐藏物品",                         "Reveal hidden items in box"},
 
-    {DesignationTool::EraseDesignation,  4, "擦除标记", "清除挖掘、打磨、轨道标记或取消未完工地形施工"},
+    {DesignationTool::EraseDesignation,  4, "擦除标记", "Erase",          "清除挖掘、打磨、轨道标记或取消未完工地形施工",   "Clear dig/smooth/track designations or cancel unbuilt terrain constructions"},
 };
 
-const char* designationToolLabel(DesignationTool tool) noexcept {
+const char* designationToolLabel(DesignationTool tool, bool en) noexcept {
     for (const auto& def : kDesignationDefs) {
         if (def.tool == tool) {
-            return def.zh_label;
+            return uiText(en, def.zh_label, def.en_label);
         }
     }
-    return "无工具";
+    return uiText(en, "无工具", "No Tool");
 }
 
 struct BlueprintCatalogEntry {
@@ -90,225 +94,227 @@ struct BlueprintCatalogEntry {
     const char* zh_name;
     const char* en_name;
     const char* desc;
+    const char* en_desc;
 };
 
 // 严格对齐 reference/dfhack/library/include/df/{construction,workshop,furnace,building,trap,siegeengine}_type.h
 constexpr BlueprintCatalogEntry kBlueprintCatalog[] = {
     // 0: 地形墙地 (df::construction_type)
-    {0, BlueprintKind::Construction, 1,  1, 1, 0, true,  "砌筑墙体",     "Wall",                "砌筑承重墙体，支持拖拽框选"},
-    {0, BlueprintKind::Construction, 2,  1, 1, 0, true,  "铺砌地板",     "Floor",               "铺设平面地板，支持拖拽框选"},
-    {0, BlueprintKind::Construction, 6,  1, 1, 0, true,  "砌筑坡道",     "Ramp",                "建造上行斜坡，支持拖拽框选"},
-    {0, BlueprintKind::Construction, 3,  1, 1, 0, true,  "上行阶梯",     "UpStair",             "建造上行阶梯，支持拖拽框选"},
-    {0, BlueprintKind::Construction, 4,  1, 1, 0, true,  "下行阶梯",     "DownStair",           "建造下行阶梯，支持拖拽框选"},
-    {0, BlueprintKind::Construction, 5,  1, 1, 0, true,  "双向阶梯",     "UpDownStair",         "建造双向阶梯，支持拖拽框选"},
-    {0, BlueprintKind::Construction, 0,  1, 1, 0, true,  "射击垛口",     "Fortification",       "建造可供弩手射击的防御垛口"},
-    {0, BlueprintKind::Construction, 11, 1, 1, 0, true,  "南北轨道",     "TrackNS",             "建造南北向矿车轨道"},
-    {0, BlueprintKind::Construction, 16, 1, 1, 0, true,  "东西轨道",     "TrackEW",             "建造东西向矿车轨道"},
-    {0, BlueprintKind::Construction, 21, 1, 1, 0, true,  "十字轨道",     "TrackNSEW",           "建造十字交叉矿车轨道"},
-    {0, BlueprintKind::Construction, 12, 1, 1, 0, false, "东北弯道轨道", "TrackNE",             "连接北与东的弯道轨道"},
-    {0, BlueprintKind::Construction, 13, 1, 1, 0, false, "西北弯道轨道", "TrackNW",             "连接北与西的弯道轨道"},
-    {0, BlueprintKind::Construction, 14, 1, 1, 0, false, "东南弯道轨道", "TrackSE",             "连接南与东的弯道轨道"},
-    {0, BlueprintKind::Construction, 15, 1, 1, 0, false, "西南弯道轨道", "TrackSW",             "连接南与西的弯道轨道"},
-    {0, BlueprintKind::Construction, 26, 1, 1, 0, false, "南北坡道轨道", "TrackRampNS",         "南北向爬坡矿车轨道"},
-    {0, BlueprintKind::Construction, 31, 1, 1, 0, false, "东西坡道轨道", "TrackRampEW",         "东西向爬坡矿车轨道"},
+    {0, BlueprintKind::Construction, 1,  1, 1, 0, true,  "砌筑墙体",     "Wall",                "砌筑承重墙体，支持拖拽框选", "Construct load-bearing walls; supports box drag"},
+    {0, BlueprintKind::Construction, 2,  1, 1, 0, true,  "铺砌地板",     "Floor",               "铺设平面地板，支持拖拽框选", "Lay flat flooring; supports box drag"},
+    {0, BlueprintKind::Construction, 6,  1, 1, 0, true,  "砌筑坡道",     "Ramp",                "建造上行斜坡，支持拖拽框选", "Construct upward ramps; supports box drag"},
+    {0, BlueprintKind::Construction, 3,  1, 1, 0, true,  "上行阶梯",     "UpStair",             "建造上行阶梯，支持拖拽框选", "Construct upward stairs; supports box drag"},
+    {0, BlueprintKind::Construction, 4,  1, 1, 0, true,  "下行阶梯",     "DownStair",           "建造下行阶梯，支持拖拽框选", "Construct downward stairs; supports box drag"},
+    {0, BlueprintKind::Construction, 5,  1, 1, 0, true,  "双向阶梯",     "UpDownStair",         "建造双向阶梯，支持拖拽框选", "Construct up/down stairs; supports box drag"},
+    {0, BlueprintKind::Construction, 0,  1, 1, 0, true,  "射击垛口",     "Fortification",       "建造可供弩手射击的防御垛口", "Construct defensive fortifications for marksdwarves"},
+    {0, BlueprintKind::Construction, 11, 1, 1, 0, true,  "南北轨道",     "TrackNS",             "建造南北向矿车轨道",         "Construct north-south minecart track"},
+    {0, BlueprintKind::Construction, 16, 1, 1, 0, true,  "东西轨道",     "TrackEW",             "建造东西向矿车轨道",         "Construct east-west minecart track"},
+    {0, BlueprintKind::Construction, 21, 1, 1, 0, true,  "十字轨道",     "TrackNSEW",           "建造十字交叉矿车轨道",       "Construct four-way minecart track intersection"},
+    {0, BlueprintKind::Construction, 12, 1, 1, 0, false, "东北弯道轨道", "TrackNE",             "连接北与东的弯道轨道",       "Curved minecart track connecting north and east"},
+    {0, BlueprintKind::Construction, 13, 1, 1, 0, false, "西北弯道轨道", "TrackNW",             "连接北与西的弯道轨道",       "Curved minecart track connecting north and west"},
+    {0, BlueprintKind::Construction, 14, 1, 1, 0, false, "东南弯道轨道", "TrackSE",             "连接南与东的弯道轨道",       "Curved minecart track connecting south and east"},
+    {0, BlueprintKind::Construction, 15, 1, 1, 0, false, "西南弯道轨道", "TrackSW",             "连接南与西的弯道轨道",       "Curved minecart track connecting south and west"},
+    {0, BlueprintKind::Construction, 26, 1, 1, 0, false, "南北坡道轨道", "TrackRampNS",         "南北向爬坡矿车轨道",         "North-south ramped minecart track"},
+    {0, BlueprintKind::Construction, 31, 1, 1, 0, false, "东西坡道轨道", "TrackRampEW",         "东西向爬坡矿车轨道",         "East-west ramped minecart track"},
 
     // 1: 生产车间 (df::workshop_type)
-    {1, BlueprintKind::Workshop, 0,  3, 3, 0, false, "木匠坊",   "Carpenter's Workshop",   "打造木床、木桶、储物箱等木器"},
-    {1, BlueprintKind::Workshop, 2,  3, 3, 0, false, "石匠坊",   "Mason's Workshop",       "切制石砖、石门、石桌与棺材"},
-    {1, BlueprintKind::Workshop, 3,  3, 3, 0, false, "工艺坊",   "Craftsdwarf's Workshop", "制作工艺品、骨器、陶器和工具"},
-    {1, BlueprintKind::Workshop, 15, 3, 3, 0, false, "酿酒坊",   "Still",                  "用作物与果实酿造矮人酒水"},
-    {1, BlueprintKind::Workshop, 19, 3, 3, 0, false, "厨房",     "Kitchen",                "烹制简易、精细与丰盛熟食"},
-    {1, BlueprintKind::Workshop, 5,  3, 3, 0, false, "铁匠锻炉", "Metalsmith's Forge",     "锻造金属武器、护甲与铁艺家具"},
-    {1, BlueprintKind::Workshop, 6,  3, 3, 0, false, "岩浆锻炉", "Magma Forge",            "无需燃料的岩浆金属锻造炉"},
-    {1, BlueprintKind::Workshop, 8,  3, 3, 0, false, "机械坊",   "Mechanic's Workshop",    "制作机关零件与牵引台部件"},
-    {1, BlueprintKind::Workshop, 1,  3, 3, 0, false, "农事坊",   "Farmer's Workshop",      "挤奶、制酪、剪毛与加工植物"},
-    {1, BlueprintKind::Workshop, 4,  3, 3, 0, false, "珠宝坊",   "Jeweler's Workshop",     "切割宝石并镶嵌装饰成品"},
-    {1, BlueprintKind::Workshop, 7,  3, 3, 0, false, "制弓坊",   "Bowyer's Workshop",      "打造木制/骨制十字弩与弓"},
-    {1, BlueprintKind::Workshop, 9,  5, 5, 0, false, "攻城坊",   "Siege Workshop",         "制造攻城器械零件与巨箭"},
-    {1, BlueprintKind::Workshop, 10, 3, 3, 0, false, "屠宰坊",   "Butcher's Shop",         "屠宰牲畜获取肉类、油脂与骨皮"},
-    {1, BlueprintKind::Workshop, 11, 3, 3, 0, false, "制革坊",   "Leather Works",          "用鞣制兽皮缝制皮甲、水袋与背包"},
-    {1, BlueprintKind::Workshop, 12, 3, 3, 0, false, "鞣革坊",   "Tanner's Shop",          "将生兽皮鞣制为可用皮革"},
-    {1, BlueprintKind::Workshop, 13, 3, 3, 0, false, "裁缝铺",   "Clothier's Shop",        "缝制布衣、斗篷、布袋与绳索"},
-    {1, BlueprintKind::Workshop, 14, 3, 3, 0, false, "渔业坊",   "Fishery",                "清洗加工渔获并处理壳类"},
-    {1, BlueprintKind::Workshop, 16, 3, 3, 0, false, "织布机",   "Loom",                   "将纱线与蛛丝织成布匹"},
-    {1, BlueprintKind::Workshop, 17, 1, 1, 0, false, "手推磨",   "Quern",                  "人力研磨谷物面粉与染料"},
-    {1, BlueprintKind::Workshop, 18, 5, 5, 0, false, "驯兽舍",   "Kennels",                "驯服动物与诱捕小型生物"},
-    {1, BlueprintKind::Workshop, 20, 3, 3, 0, false, "制碱坊",   "Ashery",                 "以草木灰制取碱液与钾碱"},
-    {1, BlueprintKind::Workshop, 21, 3, 3, 0, false, "染坊",     "Dyer's Shop",            "用天然染料为纱线和布匹染色"},
-    {1, BlueprintKind::Workshop, 22, 1, 1, 0, false, "磨盘",     "Millstone",              "借助机械动力高速研磨谷物与染料"},
+    {1, BlueprintKind::Workshop, 0,  3, 3, 0, false, "木匠坊",   "Carpenter's Workshop",   "打造木床、木桶、储物箱等木器",         "Craft wooden beds, barrels, bins, and furniture"},
+    {1, BlueprintKind::Workshop, 2,  3, 3, 0, false, "石匠坊",   "Mason's Workshop",       "切制石砖、石门、石桌与棺材",           "Cut stone blocks, doors, tables, and coffins"},
+    {1, BlueprintKind::Workshop, 3,  3, 3, 0, false, "工艺坊",   "Craftsdwarf's Workshop", "制作工艺品、骨器、陶器和工具",         "Produce crafts, bone goods, pottery, and tools"},
+    {1, BlueprintKind::Workshop, 15, 3, 3, 0, false, "酿酒坊",   "Still",                  "用作物与果实酿造矮人酒水",             "Brew dwarven alcohol from plants and fruit"},
+    {1, BlueprintKind::Workshop, 19, 3, 3, 0, false, "厨房",     "Kitchen",                "烹制简易、精细与丰盛熟食",             "Prepare easy, fine, and lavish meals"},
+    {1, BlueprintKind::Workshop, 5,  3, 3, 0, false, "铁匠锻炉", "Metalsmith's Forge",     "锻造金属武器、护甲与铁艺家具",         "Forge metal weapons, armor, and furniture"},
+    {1, BlueprintKind::Workshop, 6,  3, 3, 0, false, "岩浆锻炉", "Magma Forge",            "无需燃料的岩浆金属锻造炉",             "Fuel-free metal forge powered by magma"},
+    {1, BlueprintKind::Workshop, 8,  3, 3, 0, false, "机械坊",   "Mechanic's Workshop",    "制作机关零件与牵引台部件",             "Make mechanisms and traction bench parts"},
+    {1, BlueprintKind::Workshop, 1,  3, 3, 0, false, "农事坊",   "Farmer's Workshop",      "挤奶、制酪、剪毛与加工植物",           "Milk animals, make cheese, shear wool, process plants"},
+    {1, BlueprintKind::Workshop, 4,  3, 3, 0, false, "珠宝坊",   "Jeweler's Workshop",     "切割宝石并镶嵌装饰成品",               "Cut rough gems and encrust finished goods"},
+    {1, BlueprintKind::Workshop, 7,  3, 3, 0, false, "制弓坊",   "Bowyer's Workshop",      "打造木制/骨制十字弩与弓",              "Make wooden or bone crossbows and bows"},
+    {1, BlueprintKind::Workshop, 9,  5, 5, 0, false, "攻城坊",   "Siege Workshop",         "制造攻城器械零件与巨箭",               "Build siege engine parts and ballista arrows"},
+    {1, BlueprintKind::Workshop, 10, 3, 3, 0, false, "屠宰坊",   "Butcher's Shop",         "屠宰牲畜获取肉类、油脂与骨皮",         "Butcher animals for meat, fat, bones, and hides"},
+    {1, BlueprintKind::Workshop, 11, 3, 3, 0, false, "制革坊",   "Leather Works",          "用鞣制兽皮缝制皮甲、水袋与背包",       "Craft leather armor, waterskins, and backpacks"},
+    {1, BlueprintKind::Workshop, 12, 3, 3, 0, false, "鞣革坊",   "Tanner's Shop",          "将生兽皮鞣制为可用皮革",               "Tan raw hides into usable leather"},
+    {1, BlueprintKind::Workshop, 13, 3, 3, 0, false, "裁缝铺",   "Clothier's Shop",        "缝制布衣、斗篷、布袋与绳索",           "Sew clothing, cloaks, bags, and ropes"},
+    {1, BlueprintKind::Workshop, 14, 3, 3, 0, false, "渔业坊",   "Fishery",                "清洗加工渔获并处理壳类",               "Clean raw fish and process shells"},
+    {1, BlueprintKind::Workshop, 16, 3, 3, 0, false, "织布机",   "Loom",                   "将纱线与蛛丝织成布匹",                 "Weave thread and silk into cloth"},
+    {1, BlueprintKind::Workshop, 17, 1, 1, 0, false, "手推磨",   "Quern",                  "人力研磨谷物面粉与染料",               "Manually mill plants into flour and dye"},
+    {1, BlueprintKind::Workshop, 18, 5, 5, 0, false, "驯兽舍",   "Kennels",                "驯服动物与诱捕小型生物",               "Tame animals and trap vermin"},
+    {1, BlueprintKind::Workshop, 20, 3, 3, 0, false, "制碱坊",   "Ashery",                 "以草木灰制取碱液与钾碱",               "Make lye and potash from wood ash"},
+    {1, BlueprintKind::Workshop, 21, 3, 3, 0, false, "染坊",     "Dyer's Shop",            "用天然染料为纱线和布匹染色",           "Dye thread and cloth with natural pigments"},
+    {1, BlueprintKind::Workshop, 22, 1, 1, 0, false, "磨盘",     "Millstone",              "借助机械动力高速研磨谷物与染料",       "Mechanically powered mill for flour and dye"},
 
     // 2: 冶炼熔炉 (df::furnace_type)
-    {2, BlueprintKind::Furnace, 0, 3, 3, 0, false, "木炭炉",     "Wood Furnace",        "燃烧原木生产木炭与草木灰"},
-    {2, BlueprintKind::Furnace, 1, 3, 3, 0, false, "冶炼炉",     "Smelter",             "冶炼矿石、精钢、青铜与炼焦"},
-    {2, BlueprintKind::Furnace, 2, 3, 3, 0, false, "玻璃炉",     "Glass Furnace",       "烧制绿玻璃、透明玻璃与水晶器皿"},
-    {2, BlueprintKind::Furnace, 3, 3, 3, 0, false, "窑炉",       "Kiln",                "烧制陶罐、瓷砖与生石灰"},
-    {2, BlueprintKind::Furnace, 4, 3, 3, 0, false, "岩浆冶炼炉", "Magma Smelter",       "借助地底岩浆免燃料冶炼金属"},
-    {2, BlueprintKind::Furnace, 5, 3, 3, 0, false, "岩浆玻璃炉", "Magma Glass Furnace", "借助岩浆免燃料烧制玻璃制品"},
-    {2, BlueprintKind::Furnace, 6, 3, 3, 0, false, "岩浆窑炉",   "Magma Kiln",          "借助岩浆免燃料烧制陶器与砖瓦"},
+    {2, BlueprintKind::Furnace, 0, 3, 3, 0, false, "木炭炉",     "Wood Furnace",        "燃烧原木生产木炭与草木灰",       "Burn wood logs into charcoal and ash"},
+    {2, BlueprintKind::Furnace, 1, 3, 3, 0, false, "冶炼炉",     "Smelter",             "冶炼矿石、精钢、青铜与炼焦",     "Smelt ores, alloy metals, and refine coke"},
+    {2, BlueprintKind::Furnace, 2, 3, 3, 0, false, "玻璃炉",     "Glass Furnace",       "烧制绿玻璃、透明玻璃与水晶器皿", "Make green, clear, and crystal glass goods"},
+    {2, BlueprintKind::Furnace, 3, 3, 3, 0, false, "窑炉",       "Kiln",                "烧制陶罐、瓷砖与生石灰",         "Fire pottery, clay bricks, and quicklime"},
+    {2, BlueprintKind::Furnace, 4, 3, 3, 0, false, "岩浆冶炼炉", "Magma Smelter",       "借助地底岩浆免燃料冶炼金属",     "Fuel-free smelter powered by magma"},
+    {2, BlueprintKind::Furnace, 5, 3, 3, 0, false, "岩浆玻璃炉", "Magma Glass Furnace", "借助岩浆免燃料烧制玻璃制品",     "Fuel-free glass furnace powered by magma"},
+    {2, BlueprintKind::Furnace, 6, 3, 3, 0, false, "岩浆窑炉",   "Magma Kiln",          "借助岩浆免燃料烧制陶器与砖瓦",   "Fuel-free kiln powered by magma"},
 
     // 3: 生活家具 (df::building_type)
-    {3, BlueprintKind::Furniture, 1,  1, 1, 0, false, "床铺",   "Bed",               "供矮人休息睡眠的床铺"},
-    {3, BlueprintKind::Furniture, 2,  1, 1, 0, false, "餐桌",   "Table",             "餐厅用餐桌或医院手术台"},
-    {3, BlueprintKind::Furniture, 0,  1, 1, 0, false, "座椅",   "Chair",             "办公王座或餐厅座椅"},
-    {3, BlueprintKind::Furniture, 14, 1, 1, 0, false, "衣柜",   "Cabinet",           "卧室衣物收纳柜"},
-    {3, BlueprintKind::Furniture, 10, 1, 1, 0, false, "储物箱", "Box",               "房间个人箱柜或医院物资箱"},
-    {3, BlueprintKind::Furniture, 3,  1, 1, 0, false, "棺材",   "Coffin",            "安葬逝去市民的石木棺椁"},
-    {3, BlueprintKind::Furniture, 12, 1, 1, 0, false, "盔甲架", "Armor Stand",       "兵营存放盔甲的装备架"},
-    {3, BlueprintKind::Furniture, 11, 1, 1, 0, false, "武器架", "Weapon Rack",       "兵营存放武器的兵器架"},
-    {3, BlueprintKind::Furniture, 15, 1, 1, 0, false, "雕像",   "Statue",            "提升大厅与神殿美观度的雕像"},
-    {3, BlueprintKind::Furniture, 18, 1, 1, 0, false, "水井",   "Well",              "从下方水源提水供饮用与清洗"},
-    {3, BlueprintKind::Furniture, 26, 1, 1, 0, false, "靶场",   "Archery Target",    "弩手射击训练箭靶"},
-    {3, BlueprintKind::Furniture, 45, 1, 1, 0, false, "牵引床", "Traction Bench",    "医院用于骨折牵引治疗的医疗床"},
-    {3, BlueprintKind::Furniture, 48, 1, 1, 0, false, "巢箱",   "Nest Box",          "供家禽产蛋孵化的巢箱"},
-    {3, BlueprintKind::Furniture, 49, 1, 1, 0, false, "蜂箱",   "Hive",              "养殖蜜蜂采集蜂蜜与蜂蜡"},
-    {3, BlueprintKind::Furniture, 52, 1, 1, 0, false, "书架",   "Bookcase",          "图书馆存放书籍与卷轴的书架"},
-    {3, BlueprintKind::Furniture, 46, 1, 1, 0, false, "纪念碑", "Slab",              "立碑悼念失踪或阵亡矮人以安抚亡魂"},
-    {3, BlueprintKind::Furniture, 6,  5, 5, 0, false, "贸易站", "Trade Depot",       "接待商队篷车进行物资交易"},
+    {3, BlueprintKind::Furniture, 1,  1, 1, 0, false, "床铺",   "Bed",               "供矮人休息睡眠的床铺",               "Bed for dwarves to sleep and rest"},
+    {3, BlueprintKind::Furniture, 2,  1, 1, 0, false, "餐桌",   "Table",             "餐厅用餐桌或医院手术台",             "Dining table or hospital operating table"},
+    {3, BlueprintKind::Furniture, 0,  1, 1, 0, false, "座椅",   "Chair",             "办公王座或餐厅座椅",                 "Office throne or dining chair"},
+    {3, BlueprintKind::Furniture, 14, 1, 1, 0, false, "衣柜",   "Cabinet",           "卧室衣物收纳柜",                     "Bedroom clothing cabinet"},
+    {3, BlueprintKind::Furniture, 10, 1, 1, 0, false, "储物箱", "Box",               "房间个人箱柜或医院物资箱",           "Personal chest or hospital supply container"},
+    {3, BlueprintKind::Furniture, 3,  1, 1, 0, false, "棺材",   "Coffin",            "安葬逝去市民的石木棺椁",             "Burial casket for deceased citizens"},
+    {3, BlueprintKind::Furniture, 12, 1, 1, 0, false, "盔甲架", "Armor Stand",       "兵营存放盔甲的装备架",               "Barracks armor storage stand"},
+    {3, BlueprintKind::Furniture, 11, 1, 1, 0, false, "武器架", "Weapon Rack",       "兵营存放武器的兵器架",               "Barracks weapon storage rack"},
+    {3, BlueprintKind::Furniture, 15, 1, 1, 0, false, "雕像",   "Statue",            "提升大厅与神殿美观度的雕像",         "Decorative statue raising room value"},
+    {3, BlueprintKind::Furniture, 18, 1, 1, 0, false, "水井",   "Well",              "从下方水源提水供饮用与清洗",         "Draws water from below for drinking and cleaning"},
+    {3, BlueprintKind::Furniture, 26, 1, 1, 0, false, "靶场",   "Archery Target",    "弩手射击训练箭靶",                   "Target for marksdwarf practice"},
+    {3, BlueprintKind::Furniture, 45, 1, 1, 0, false, "牵引床", "Traction Bench",    "医院用于骨折牵引治疗的医疗床",       "Hospital bed for immobilizing fractures"},
+    {3, BlueprintKind::Furniture, 48, 1, 1, 0, false, "巢箱",   "Nest Box",          "供家禽产蛋孵化的巢箱",               "Nest box for egg-laying animals"},
+    {3, BlueprintKind::Furniture, 49, 1, 1, 0, false, "蜂箱",   "Hive",              "养殖蜜蜂采集蜂蜜与蜂蜡",             "Beekeeping hive for honey and wax"},
+    {3, BlueprintKind::Furniture, 52, 1, 1, 0, false, "书架",   "Bookcase",          "图书馆存放书籍与卷轴的书架",         "Library storage for books and scrolls"},
+    {3, BlueprintKind::Furniture, 46, 1, 1, 0, false, "纪念碑", "Slab",              "立碑悼念失踪或阵亡矮人以安抚亡魂",   "Memorial slab to put ghosts to rest"},
+    {3, BlueprintKind::Furniture, 6,  5, 5, 0, false, "贸易站", "Trade Depot",       "接待商队篷车进行物资交易",           "Receives merchant caravans for trade"},
 
     // 4: 门窗格栅 (df::building_type)
-    {4, BlueprintKind::Furniture, 8,  1, 1, 0, false, "房门",   "Door",          "可上锁或连线控制的房门"},
-    {4, BlueprintKind::Furniture, 9,  1, 1, 0, false, "水闸门", "Floodgate",     "由机关远程开关的阻水防线闸门"},
-    {4, BlueprintKind::Furniture, 35, 1, 1, 0, false, "舱口盖", "Hatch",         "覆盖阶梯或竖井口的活板盖门"},
-    {4, BlueprintKind::Furniture, 36, 1, 1, 0, false, "墙格栅", "Wall Grate",    "通水透气的竖直防御格栅"},
-    {4, BlueprintKind::Furniture, 37, 1, 1, 0, false, "地格栅", "Floor Grate",   "通水透气的地面排水格栅"},
-    {4, BlueprintKind::Furniture, 38, 1, 1, 0, false, "竖栏杆", "Vertical Bars", "可连线开启的金属竖栏杆"},
-    {4, BlueprintKind::Furniture, 39, 1, 1, 0, false, "地栏杆", "Floor Bars",    "可连线开启的地面金属栏杆"},
-    {4, BlueprintKind::Furniture, 28, 1, 1, 0, false, "笼子",   "Cage",          "关押囚犯或猛兽，可连线开启"},
-    {4, BlueprintKind::Furniture, 27, 1, 1, 0, false, "铁链",   "Chain",         "拴系看门犬或审讯囚犯的束缚链"},
-    {4, BlueprintKind::Furniture, 25, 1, 1, 0, false, "支柱",   "Support",       "承托顶板，连线拉动后可引发塌方"},
-    {4, BlueprintKind::Furniture, 16, 1, 1, 0, false, "玻璃窗", "Glass Window",  "透光隔断的玻璃窗"},
-    {4, BlueprintKind::Furniture, 17, 1, 1, 0, false, "宝石窗", "Gem Window",    "以切割宝石镶嵌的华丽彩窗"},
+    {4, BlueprintKind::Furniture, 8,  1, 1, 0, false, "房门",   "Door",          "可上锁或连线控制的房门",             "Lockable or mechanism-linked door"},
+    {4, BlueprintKind::Furniture, 9,  1, 1, 0, false, "水闸门", "Floodgate",     "由机关远程开关的阻水防线闸门",       "Mechanism-controlled barrier blocking fluids"},
+    {4, BlueprintKind::Furniture, 35, 1, 1, 0, false, "舱口盖", "Hatch",         "覆盖阶梯或竖井口的活板盖门",         "Floor hatch covering stairs or shafts"},
+    {4, BlueprintKind::Furniture, 36, 1, 1, 0, false, "墙格栅", "Wall Grate",    "通水透气的竖直防御格栅",             "Vertical grate allowing fluid passage"},
+    {4, BlueprintKind::Furniture, 37, 1, 1, 0, false, "地格栅", "Floor Grate",   "通水透气的地面排水格栅",             "Floor drainage grate allowing fluid passage"},
+    {4, BlueprintKind::Furniture, 38, 1, 1, 0, false, "竖栏杆", "Vertical Bars", "可连线开启的金属竖栏杆",             "Mechanism-linkable vertical metal bars"},
+    {4, BlueprintKind::Furniture, 39, 1, 1, 0, false, "地栏杆", "Floor Bars",    "可连线开启的地面金属栏杆",           "Mechanism-linkable floor metal bars"},
+    {4, BlueprintKind::Furniture, 28, 1, 1, 0, false, "笼子",   "Cage",          "关押囚犯或猛兽，可连线开启",         "Holds prisoners or beasts; mechanism-linkable"},
+    {4, BlueprintKind::Furniture, 27, 1, 1, 0, false, "铁链",   "Chain",         "拴系看门犬或审讯囚犯的束缚链",       "Restraint for guard animals or prisoners"},
+    {4, BlueprintKind::Furniture, 25, 1, 1, 0, false, "支柱",   "Support",       "承托顶板，连线拉动后可引发塌方",     "Holds up ceilings; triggers cave-in when pulled"},
+    {4, BlueprintKind::Furniture, 16, 1, 1, 0, false, "玻璃窗", "Glass Window",  "透光隔断的玻璃窗",                   "Light-passing glass window partition"},
+    {4, BlueprintKind::Furniture, 17, 1, 1, 0, false, "宝石窗", "Gem Window",    "以切割宝石镶嵌的华丽彩窗",           "Ornate window crafted from cut gems"},
 
     // 5: 农田道路桥梁
-    {5, BlueprintKind::FarmPlot,  4,  3, 3, 0, true, "农田",   "Farm Plot",  "无需建材，可拖拽框选开垦农田"},
-    {5, BlueprintKind::RoadDirt,  20, 3, 3, 0, true, "土路",   "Dirt Road",  "无需建材，铺设防杂木生长的土路"},
-    {5, BlueprintKind::RoadPaved, 21, 3, 3, 0, true, "铺石路", "Paved Road", "铺砌石砖或石材的宽阔大道"},
-    {5, BlueprintKind::Bridge,    19, 3, 1, 0, true, "吊桥",   "Bridge",     "可调尺寸与收放方向的升降/伸缩吊桥"},
+    {5, BlueprintKind::FarmPlot,  4,  3, 3, 0, true, "农田",   "Farm Plot",  "无需建材，可拖拽框选开垦农田",           "No material needed; drag to size farm plot"},
+    {5, BlueprintKind::RoadDirt,  20, 3, 3, 0, true, "土路",   "Dirt Road",  "无需建材，铺设防杂木生长的土路",         "No material needed; prevents tree growth"},
+    {5, BlueprintKind::RoadPaved, 21, 3, 3, 0, true, "铺石路", "Paved Road", "铺砌石砖或石材的宽阔大道",               "Paved road built with stone or blocks"},
+    {5, BlueprintKind::Bridge,    19, 3, 1, 0, true, "吊桥",   "Bridge",     "可调尺寸与收放方向的升降/伸缩吊桥",     "Resizable raising or retracting drawbridge"},
 
     // 6: 陷阱攻城 (df::trap_type / df::siegeengine_type)
-    {6, BlueprintKind::Trap,        0, 1, 1, 0, false, "拉杆",     "Lever",          "核心手动触发器，连线控制吊桥闸门"},
-    {6, BlueprintKind::Trap,        1, 1, 1, 0, false, "压力板",   "Pressure Plate", "踩踏或液位变化时自动触发连线目标"},
-    {6, BlueprintKind::Trap,        2, 1, 1, 0, false, "笼陷阱",   "Cage Trap",      "生擒入侵者与野兽的捕笼陷阱"},
-    {6, BlueprintKind::Trap,        3, 1, 1, 0, false, "落石陷阱", "Stone-Fall Trap","触发后砸落巨石重创敌军"},
-    {6, BlueprintKind::Trap,        4, 1, 1, 0, false, "武器陷阱", "Weapon Trap",    "装配锋利兵器的致命通道陷阱"},
-    {6, BlueprintKind::Trap,        5, 1, 1, 0, false, "轨道站",   "Track Stop",     "可调摩擦阻力与自动倾倒方向的矿车停靠站"},
-    {6, BlueprintKind::SiegeEngine, 0, 3, 3, 0, false, "投石机",   "Catapult",       "抛射巨石轰击远程目标 (按 R 旋转)"},
-    {6, BlueprintKind::SiegeEngine, 1, 3, 3, 0, false, "弩炮",     "Ballista",       "发射重型攻城巨箭贯穿敌阵 (按 R 旋转)"},
-    {6, BlueprintKind::SiegeEngine, 2, 1, 1, 0, false, "射箭机",   "Bolt Thrower",   "连发弩矢压制冲锋敌军 (按 R 旋转)"},
+    {6, BlueprintKind::Trap,        0, 1, 1, 0, false, "拉杆",     "Lever",          "核心手动触发器，连线控制吊桥闸门",             "Manual trigger linked to bridges and gates"},
+    {6, BlueprintKind::Trap,        1, 1, 1, 0, false, "压力板",   "Pressure Plate", "踩踏或液位变化时自动触发连线目标",             "Triggers linked buildings on weight or fluid"},
+    {6, BlueprintKind::Trap,        2, 1, 1, 0, false, "笼陷阱",   "Cage Trap",      "生擒入侵者与野兽的捕笼陷阱",                   "Captures invaders and beasts alive"},
+    {6, BlueprintKind::Trap,        3, 1, 1, 0, false, "落石陷阱", "Stone-Fall Trap","触发后砸落巨石重创敌军",                       "Drops a boulder onto triggered hostiles"},
+    {6, BlueprintKind::Trap,        4, 1, 1, 0, false, "武器陷阱", "Weapon Trap",    "装配锋利兵器的致命通道陷阱",                   "Lethal corridor trap armed with weapons"},
+    {6, BlueprintKind::Trap,        5, 1, 1, 0, false, "轨道站",   "Track Stop",     "可调摩擦阻力与自动倾倒方向的矿车停靠站",       "Minecart stop with adjustable friction and dump"},
+    {6, BlueprintKind::SiegeEngine, 0, 3, 3, 0, false, "投石机",   "Catapult",       "抛射巨石轰击远程目标 (按 R 旋转)",             "Hurls boulders at distant targets (R to rotate)"},
+    {6, BlueprintKind::SiegeEngine, 1, 3, 3, 0, false, "弩炮",     "Ballista",       "发射重型攻城巨箭贯穿敌阵 (按 R 旋转)",         "Fires heavy piercing bolts (R to rotate)"},
+    {6, BlueprintKind::SiegeEngine, 2, 1, 1, 0, false, "射箭机",   "Bolt Thrower",   "连发弩矢压制冲锋敌军 (按 R 旋转)",             "Rapid-fire crossbow emplacement (R to rotate)"},
 
     // 7: 机械动力 (df::building_type)
-    {7, BlueprintKind::Mechanical, 40, 1, 1, 0, false, "齿轮组",     "Gear Assembly",   "动力传导枢纽，可连线离合通断"},
-    {7, BlueprintKind::Mechanical, 41, 3, 1, 0, false, "水平传动轴", "Horizontal Axle", "水平跨格传输机械动力 (按 R 旋转)"},
-    {7, BlueprintKind::Mechanical, 42, 1, 1, 0, false, "垂直传动轴", "Vertical Axle",   "跨 Z 层上下传输机械动力"},
-    {7, BlueprintKind::Mechanical, 43, 3, 1, 0, false, "水车",       "Water Wheel",     "借水流提供充沛机械动力 (按 R 旋转)"},
-    {7, BlueprintKind::Mechanical, 44, 3, 3, 0, false, "风车",       "Windmill",        "在地表借助风力输出机械动力"},
-    {7, BlueprintKind::Mechanical, 33, 1, 2, 0, false, "螺旋水泵",   "Screw Pump",      "抽水/泵送岩浆与净化水源 (按 R 旋转)"},
-    {7, BlueprintKind::Mechanical, 50, 1, 3, 0, false, "滚筒输送带", "Rollers",         "借助动力自动推动矿车前行 (按 R 旋转)"},
+    {7, BlueprintKind::Mechanical, 40, 1, 1, 0, false, "齿轮组",     "Gear Assembly",   "动力传导枢纽，可连线离合通断",           "Power junction; linkable clutch to engage/disengage"},
+    {7, BlueprintKind::Mechanical, 41, 3, 1, 0, false, "水平传动轴", "Horizontal Axle", "水平跨格传输机械动力 (按 R 旋转)",       "Transfers mechanical power horizontally (R to rotate)"},
+    {7, BlueprintKind::Mechanical, 42, 1, 1, 0, false, "垂直传动轴", "Vertical Axle",   "跨 Z 层上下传输机械动力",                "Transfers mechanical power between Z-levels"},
+    {7, BlueprintKind::Mechanical, 43, 3, 1, 0, false, "水车",       "Water Wheel",     "借水流提供充沛机械动力 (按 R 旋转)",     "Generates power from flowing water (R to rotate)"},
+    {7, BlueprintKind::Mechanical, 44, 3, 3, 0, false, "风车",       "Windmill",        "在地表借助风力输出机械动力",             "Generates surface mechanical power from wind"},
+    {7, BlueprintKind::Mechanical, 33, 1, 2, 0, false, "螺旋水泵",   "Screw Pump",      "抽水/泵送岩浆与净化水源 (按 R 旋转)",    "Pumps water/magma and purifies water (R to rotate)"},
+    {7, BlueprintKind::Mechanical, 50, 1, 3, 0, false, "滚筒输送带", "Rollers",         "借助动力自动推动矿车前行 (按 R 旋转)",   "Powered rollers propelling minecarts (R to rotate)"},
 };
 
-const char* bridgeDirLabel(int32_t dir) noexcept {
+const char* bridgeDirLabel(int32_t dir, bool en) noexcept {
     switch (static_cast<BridgeDirection>(dir)) {
-        case BridgeDirection::Retracting: return "伸缩";
-        case BridgeDirection::Left:       return "向左升起";
-        case BridgeDirection::Right:      return "向右升起";
-        case BridgeDirection::Up:         return "向上升起";
-        case BridgeDirection::Down:       return "向下降起";
+        case BridgeDirection::Retracting: return uiText(en, "伸缩",     "Retracting");
+        case BridgeDirection::Left:       return uiText(en, "向左升起", "Raise West");
+        case BridgeDirection::Right:      return uiText(en, "向右升起", "Raise East");
+        case BridgeDirection::Up:         return uiText(en, "向上升起", "Raise North");
+        case BridgeDirection::Down:       return uiText(en, "向下降起", "Raise South");
     }
-    return "向左升起";
+    return uiText(en, "向左升起", "Raise West");
 }
 
-const char* cardinalDirLabel(int32_t dir) noexcept {
+const char* cardinalDirLabel(int32_t dir, bool en) noexcept {
     switch (dir & 3) {
-        case 0: return "向北";
-        case 1: return "向东";
-        case 2: return "向南";
-        case 3: return "向西";
+        case 0: return uiText(en, "向北", "North");
+        case 1: return uiText(en, "向东", "East");
+        case 2: return uiText(en, "向南", "South");
+        case 3: return uiText(en, "向西", "West");
     }
-    return "向北";
+    return uiText(en, "向北", "North");
 }
 
-const char* screwPumpDirLabel(int32_t dir) noexcept {
+const char* screwPumpDirLabel(int32_t dir, bool en) noexcept {
     switch (dir & 3) {
-        case 0: return "从北取水";
-        case 1: return "从东取水";
-        case 2: return "从南取水";
-        case 3: return "从西取水";
+        case 0: return uiText(en, "从北取水", "Pump from N");
+        case 1: return uiText(en, "从东取水", "Pump from E");
+        case 2: return uiText(en, "从南取水", "Pump from S");
+        case 3: return uiText(en, "从西取水", "Pump from W");
     }
-    return "从北取水";
+    return uiText(en, "从北取水", "Pump from N");
 }
 
-const char* rollersDirLabel(int32_t dir) noexcept {
+const char* rollersDirLabel(int32_t dir, bool en) noexcept {
     switch (dir & 3) {
-        case 0: return "北→南推送";
-        case 1: return "东→西推送";
-        case 2: return "南→北推送";
-        case 3: return "西→东推送";
+        case 0: return uiText(en, "北→南推送", "Push N→S");
+        case 1: return uiText(en, "东→西推送", "Push E→W");
+        case 2: return uiText(en, "南→北推送", "Push S→N");
+        case 3: return uiText(en, "西→东推送", "Push W→E");
     }
-    return "北→南推送";
+    return uiText(en, "北→南推送", "Push N→S");
 }
 
-const char* blueprintDirLabel(const BlueprintSpec& spec) noexcept {
+const char* blueprintDirLabel(const BlueprintSpec& spec, bool en) noexcept {
     if (spec.kind == BlueprintKind::Bridge) {
-        return bridgeDirLabel(spec.direction);
+        return bridgeDirLabel(spec.direction, en);
     }
     if (spec.kind == BlueprintKind::SiegeEngine) {
-        return cardinalDirLabel(spec.direction);
+        return cardinalDirLabel(spec.direction, en);
     }
     if (spec.kind == BlueprintKind::Mechanical) {
         if (spec.subtype == 41 || spec.subtype == 43) {
-            return spec.direction == 0 ? "东西水平" : "南北垂直";
+            return spec.direction == 0 ? uiText(en, "东西水平", "E-W Horiz.")
+                                       : uiText(en, "南北垂直", "N-S Vert.");
         }
         if (spec.subtype == 33) {
-            return screwPumpDirLabel(spec.direction);
+            return screwPumpDirLabel(spec.direction, en);
         }
         if (spec.subtype == 50) {
-            return rollersDirLabel(spec.direction);
+            return rollersDirLabel(spec.direction, en);
         }
     }
     return nullptr;
 }
 
-const char* trackDumpDirLabel(TrackDumpDir dir) noexcept {
+const char* trackDumpDirLabel(TrackDumpDir dir, bool en) noexcept {
     switch (dir) {
-        case TrackDumpDir::None:  return "不倾倒";
-        case TrackDumpDir::North: return "向北倾倒";
-        case TrackDumpDir::South: return "向南倾倒";
-        case TrackDumpDir::East:  return "向东倾倒";
-        case TrackDumpDir::West:  return "向西倾倒";
+        case TrackDumpDir::None:  return uiText(en, "不倾倒",   "No Dump");
+        case TrackDumpDir::North: return uiText(en, "向北倾倒", "Dump N");
+        case TrackDumpDir::South: return uiText(en, "向南倾倒", "Dump S");
+        case TrackDumpDir::East:  return uiText(en, "向东倾倒", "Dump E");
+        case TrackDumpDir::West:  return uiText(en, "向西倾倒", "Dump W");
     }
-    return "不倾倒";
+    return uiText(en, "不倾倒", "No Dump");
 }
 
-const char* blockedReasonZh(std::string_view key) noexcept {
-    if (key == "out_of_bounds") return "超出地图边界";
-    if (key == "unexplored")    return "未探索区域";
-    if (key == "blocked_tile")  return "地形被阻挡";
-    if (key == "no_support")    return "缺乏承重支撑";
-    if (key == "needs_magma")   return "需要岩浆邻接";
-    if (key == "no_material")   return "缺少可用建材";
-    return "此处无法建造";
+const char* blockedReasonLabel(std::string_view key, bool en) noexcept {
+    if (key == "out_of_bounds") return uiText(en, "超出地图边界", "Out of map bounds");
+    if (key == "unexplored")    return uiText(en, "未探索区域",   "Unexplored area");
+    if (key == "blocked_tile")  return uiText(en, "地形被阻挡",   "Tile blocked");
+    if (key == "no_support")    return uiText(en, "缺乏承重支撑", "No structural support");
+    if (key == "needs_magma")   return uiText(en, "需要岩浆邻接", "Requires magma");
+    if (key == "no_material")   return uiText(en, "缺少可用建材", "No suitable material");
+    return uiText(en, "此处无法建造", "Cannot build here");
 }
 
-const char* itemTypeKeyZh(std::string_view key) noexcept {
-    if (key == "BOULDER")    return "原石";
-    if (key == "BLOCKS")     return "砖块";
-    if (key == "WOOD")       return "原木";
-    if (key == "BAR")        return "金属锭";
-    if (key == "BED")        return "床";
-    if (key == "DOOR")       return "门";
-    if (key == "TRAPPARTS")  return "机关";
-    if (key == "CHAIR")      return "座椅";
-    if (key == "TABLE")      return "餐桌";
-    if (key == "BOX")        return "箱子";
-    if (key == "CABINET")    return "衣柜";
-    if (key == "COFFIN")     return "棺材";
-    if (key == "FLOODGATE")  return "闸门";
-    if (key == "HATCH_COVER")return "舱口盖";
-    if (key == "GRATE")      return "格栅";
-    if (key == "CAGE")       return "笼子";
-    if (key == "CHAIN")      return "锁链";
-    if (key == "STATUE")     return "雕像";
-    if (key == "SLAB")       return "石碑";
+const char* itemTypeKeyLabel(std::string_view key, bool en) noexcept {
+    if (key == "BOULDER")    return uiText(en, "原石",   "Boulder");
+    if (key == "BLOCKS")     return uiText(en, "砖块",   "Blocks");
+    if (key == "WOOD")       return uiText(en, "原木",   "Wood");
+    if (key == "BAR")        return uiText(en, "金属锭", "Bars");
+    if (key == "BED")        return uiText(en, "床",     "Bed");
+    if (key == "DOOR")       return uiText(en, "门",     "Door");
+    if (key == "TRAPPARTS")  return uiText(en, "机关",   "Mechanisms");
+    if (key == "CHAIR")      return uiText(en, "座椅",   "Chair");
+    if (key == "TABLE")      return uiText(en, "餐桌",   "Table");
+    if (key == "BOX")        return uiText(en, "箱子",   "Box");
+    if (key == "CABINET")    return uiText(en, "衣柜",   "Cabinet");
+    if (key == "COFFIN")     return uiText(en, "棺材",   "Coffin");
+    if (key == "FLOODGATE")  return uiText(en, "闸门",   "Floodgate");
+    if (key == "HATCH_COVER")return uiText(en, "舱口盖", "Hatch Cover");
+    if (key == "GRATE")      return uiText(en, "格栅",   "Grate");
+    if (key == "CAGE")       return uiText(en, "笼子",   "Cage");
+    if (key == "CHAIN")      return uiText(en, "锁链",   "Chain");
+    if (key == "STATUE")     return uiText(en, "雕像",   "Statue");
+    if (key == "SLAB")       return uiText(en, "石碑",   "Slab");
     return "";
 }
 
@@ -336,21 +342,21 @@ std::string resolveMaterialGroupDisplayName(const MaterialCandidateGroup& g,
     return g.raw_name;
 }
 
-const char* linkTargetTypeZh(std::string_view key) noexcept {
-    if (key == "Bridge")       return "吊桥";
-    if (key == "Door")         return "房门";
-    if (key == "Floodgate")    return "水闸门";
-    if (key == "Hatch")        return "舱口盖";
-    if (key == "GrateWall")    return "墙格栅";
-    if (key == "GrateFloor")   return "地格栅";
-    if (key == "BarsVertical") return "竖栏杆";
-    if (key == "BarsFloor")    return "地栏杆";
-    if (key == "Cage")         return "笼子";
-    if (key == "Chain")        return "铁链";
-    if (key == "Support")      return "支柱";
-    if (key == "GearAssembly") return "齿轮组";
-    if (key == "Weapon")       return "穿刺尖刺";
-    return "受控建筑";
+const char* linkTargetTypeLabel(std::string_view key, bool en) noexcept {
+    if (key == "Bridge")       return uiText(en, "吊桥",     "Bridge");
+    if (key == "Door")         return uiText(en, "房门",     "Door");
+    if (key == "Floodgate")    return uiText(en, "水闸门",   "Floodgate");
+    if (key == "Hatch")        return uiText(en, "舱口盖",   "Hatch");
+    if (key == "GrateWall")    return uiText(en, "墙格栅",   "Wall Grate");
+    if (key == "GrateFloor")   return uiText(en, "地格栅",   "Floor Grate");
+    if (key == "BarsVertical") return uiText(en, "竖栏杆",   "Vertical Bars");
+    if (key == "BarsFloor")    return uiText(en, "地栏杆",   "Floor Bars");
+    if (key == "Cage")         return uiText(en, "笼子",     "Cage");
+    if (key == "Chain")        return uiText(en, "铁链",     "Chain");
+    if (key == "Support")      return uiText(en, "支柱",     "Support");
+    if (key == "GearAssembly") return uiText(en, "齿轮组",   "Gear Assembly");
+    if (key == "Weapon")       return uiText(en, "穿刺尖刺", "Upright Spike");
+    return uiText(en, "受控建筑", "Linked Building");
 }
 
 bool matchesBlueprintEntry(const BlueprintCatalogEntry& entry,
@@ -362,7 +368,8 @@ bool matchesBlueprintEntry(const BlueprintCatalogEntry& entry,
     }
     if (matchesTextOrPinyin(entry.zh_name, query) ||
         matchesTextOrPinyin(entry.en_name, query) ||
-        matchesTextOrPinyin(entry.desc, query)) {
+        matchesTextOrPinyin(entry.desc, query) ||
+        matchesTextOrPinyin(entry.en_desc, query)) {
         return true;
     }
     const std::string_view tr = i18n.translateTerm(entry.en_name, mode);
@@ -410,11 +417,16 @@ bool footprintMatchesSpec(const BlueprintFootprintPreview& fp,
 
 void drawPillButtonColor(bool active, const ThemePalette& palette, int& pushed_colors) {
     if (active) {
-        ImGui::PushStyleColor(ImGuiCol_Button, palette.bg_active);
-        ImGui::PushStyleColor(ImGuiCol_Border, palette.border_gold);
-        pushed_colors = 2;
+        ImGui::PushStyleColor(ImGuiCol_Button, palette.accent_container);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.accent_container);
+        ImGui::PushStyleColor(ImGuiCol_Text, palette.on_accent_container);
+        ImGui::PushStyleColor(ImGuiCol_Border, palette.accent_primary);
+        pushed_colors = 4;
     } else {
-        pushed_colors = 0;
+        ImGui::PushStyleColor(ImGuiCol_Button, palette.surface_container);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, palette.surface_container_high);
+        ImGui::PushStyleColor(ImGuiCol_Border, palette.outline_subtle);
+        pushed_colors = 3;
     }
 }
 
@@ -659,7 +671,7 @@ void M6ConstructionDock::commitMapAction(const WorldCoord& a,
             if (!fp.can_place) {
                 const bool block_due_to_geom = (!req_mat || fp.blocked_reason_key != "no_material");
                 if (block_due_to_geom) {
-                    status_banner_msg_ = std::string("无法放置：") + blockedReasonZh(fp.blocked_reason_key);
+                    status_banner_msg_ = fp.blocked_reason_key.empty() ? std::string("cannot_place") : fp.blocked_reason_key;
                     return;
                 }
             }
@@ -742,7 +754,22 @@ FrontendDemandState M6ConstructionDock::buildDemandState(const WorldCoord& hover
 }
 
 std::string M6ConstructionDock::activeBlueprintDisplayName(
-    const std::shared_ptr<const Phase7ConstructionSnapshot>& construction) const {
+    const std::shared_ptr<const Phase7ConstructionSnapshot>& construction,
+    bool en) const {
+    if (active_blueprint_.custom_type < 0) {
+        for (const auto& entry : kBlueprintCatalog) {
+            if (entry.kind == active_blueprint_.kind && entry.subtype == active_blueprint_.subtype) {
+                return uiText(en, entry.zh_name, entry.en_name);
+            }
+        }
+    }
+    if (en && active_blueprint_.custom_type >= 0 && construction != nullptr) {
+        for (const auto& cb : construction->custom_buildings) {
+            if (cb.custom_type == active_blueprint_.custom_type) {
+                return cb.raw_name.empty() ? cb.code : cb.raw_name;
+            }
+        }
+    }
     if (!active_blueprint_label_.empty()) {
         return active_blueprint_label_;
     }
@@ -753,19 +780,15 @@ std::string M6ConstructionDock::activeBlueprintDisplayName(
             }
         }
     }
-    for (const auto& entry : kBlueprintCatalog) {
-        if (entry.kind == active_blueprint_.kind && entry.subtype == active_blueprint_.subtype) {
-            return entry.zh_name;
-        }
-    }
-    return "蓝图";
+    return uiText(en, "蓝图", "Blueprint");
 }
 
 void M6ConstructionDock::renderPreviewCanvas(const ImVec2& display_size,
                                              float scale,
                                              const FortressSnapshot& snapshot,
                                              const WorldCoord& hovered_tile,
-                                             const ThemePalette& palette) const {
+                                             const ThemePalette& palette,
+                                             bool english_ui) const {
     if (!snapshot.ui_takeover_active || !snapshot.map_loaded) {
         return;
     }
@@ -788,10 +811,11 @@ void M6ConstructionDock::renderPreviewCanvas(const ImVec2& display_size,
                 by = anchor_px.y + 8.0f * scale;
             }
             const ImVec2 p0(bx, by);
-            const ImVec2 p1(bx + txt_sz.x + pad.x * 2.0f, by + txt_sz.y + pad.y * 2.0f);
-            dl->AddRectFilled(p0, p1, IM_COL32(18, 15, 13, 225), 4.0f * scale);
-            dl->AddRect(p0, p1, accent_col, 4.0f * scale, 0, 1.4f * scale);
-            dl->AddText(ImVec2(p0.x + pad.x, p0.y + pad.y), palette.col_text_primary, text);
+            const ImVec2 p1(bx + txt_sz.x + pad.x * 2.0f + 3.0f * scale, by + txt_sz.y + pad.y * 2.0f);
+            dl->AddRectFilled(p0, p1, palette.col_surface_low, palette.radius_card);
+            dl->AddRectFilled(p0, ImVec2(p0.x + 3.0f * scale, p1.y), accent_col, palette.radius_card, ImDrawFlags_RoundCornersLeft);
+            dl->AddRect(p0, p1, palette.col_outline_strong, palette.radius_card, 0, 1.4f * scale);
+            dl->AddText(ImVec2(p0.x + pad.x + 3.0f * scale, p0.y + pad.y), palette.col_text_primary, text);
         };
 
         if (hasActiveDesignationTool()) {
@@ -821,18 +845,23 @@ void M6ConstructionDock::renderPreviewCanvas(const ImVec2& display_size,
                     }
                 }
                 if (any_visible) {
+                    const bool en = english_ui;
                     dl->AddRect(ImVec2(box_min_x, box_min_y), ImVec2(box_max_x, box_max_y), rim_col, 2.0f * scale, 0, 2.0f * scale);
                     char info[128];
                     const int32_t w = max_x - min_x + 1;
                     const int32_t h = max_y - min_y + 1;
                     if (auto_mine_veins_) {
-                        std::snprintf(info, sizeof(info), "%s %d×%d · 优先级 %d · 追踪矿脉",
-                                      designationToolLabel(active_designation_),
+                        std::snprintf(info, sizeof(info),
+                                      uiText(en, "%s %d×%d · 优先级 %d · 追踪矿脉",
+                                                 "%s %d×%d · Priority %d · Auto-Mine Veins"),
+                                      designationToolLabel(active_designation_, en),
                                       static_cast<int>(w), static_cast<int>(h),
                                       static_cast<int>(designation_priority_));
                     } else {
-                        std::snprintf(info, sizeof(info), "%s %d×%d · 优先级 %d",
-                                      designationToolLabel(active_designation_),
+                        std::snprintf(info, sizeof(info),
+                                      uiText(en, "%s %d×%d · 优先级 %d",
+                                                 "%s %d×%d · Priority %d"),
+                                      designationToolLabel(active_designation_, en),
                                       static_cast<int>(w), static_cast<int>(h),
                                       static_cast<int>(designation_priority_));
                     }
@@ -905,16 +934,17 @@ void M6ConstructionDock::renderPreviewCanvas(const ImVec2& display_size,
                 }
 
                 if (any_visible) {
+                    const bool en = english_ui;
                     const bool overall_ok = (fp == nullptr || fp->can_place);
                     dl->AddRect(ImVec2(box_min_x, box_min_y), ImVec2(box_max_x, box_max_y),
                                 overall_ok ? ok_rim : bad_rim, 2.0f * scale, 0, 2.0f * scale);
-                    const std::string name = activeBlueprintDisplayName(snapshot.construction);
+                    const std::string name = activeBlueprintDisplayName(snapshot.construction, en);
                     char info[192];
-                    const char* dir_lbl = blueprintDirLabel(spec);
+                    const char* dir_lbl = blueprintDirLabel(spec, en);
                     if (fp != nullptr && !fp->can_place && !fp->blocked_reason_key.empty()) {
                         std::snprintf(info, sizeof(info), "%s %d×%d · %s",
                                       name.c_str(), static_cast<int>(w), static_cast<int>(h),
-                                      blockedReasonZh(fp->blocked_reason_key));
+                                      blockedReasonLabel(fp->blocked_reason_key, en));
                     } else if (dir_lbl != nullptr) {
                         std::snprintf(info, sizeof(info), "%s %d×%d (%s)",
                                       name.c_str(), static_cast<int>(w), static_cast<int>(h),
@@ -942,6 +972,7 @@ bool M6ConstructionDock::renderDrawer(const ImVec2& display_size,
                                       const I18nManager& i18n,
                                       const FontManager& fonts,
                                       const ThemePalette& palette,
+                                      const IconAtlas& icons,
                                       std::vector<UiCommand>& out_commands,
                                       ImVec2* out_pos,
                                       ImVec2* out_size) {
@@ -949,18 +980,20 @@ bool M6ConstructionDock::renderDrawer(const ImVec2& display_size,
         return false;
     }
 
+    const bool en = i18n.isEnglishUi();
+
     const float avail_w = std::max(320.0f, display_size.x - 16.0f * scale);
     const float drawer_w = std::min(avail_w, std::max(720.0f * scale, display_size.x * 0.78f));
     const float max_h = std::max(160.0f * scale, display_size.y - top_bar_h - bottom_reserve - 16.0f * scale);
-    const float drawer_h = std::min(310.0f * scale, max_h);
-    const float bottom_y = display_size.y - bottom_reserve - 4.0f * scale;
+    const float drawer_h = std::min(316.0f * scale, max_h);
+    const float bottom_y = display_size.y - bottom_reserve - 6.0f * scale;
 
     ImGui::SetNextWindowPos(ImVec2(display_size.x * 0.5f, bottom_y), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
     ImGui::SetNextWindowSize(ImVec2(drawer_w, drawer_h), ImGuiCond_Always);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * scale, 8.0f * scale));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg,
-                          ImVec4(palette.bg_obsidian.x, palette.bg_obsidian.y, palette.bg_obsidian.z, 0.97f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
     bool rendered = false;
     if (ImGui::Begin("##ModernUiConstructionDock", nullptr, kM6WindowFlags | ImGuiWindowFlags_NoScrollbar)) {
@@ -970,51 +1003,58 @@ bool M6ConstructionDock::renderDrawer(const ImVec2& display_size,
         if (out_pos != nullptr) *out_pos = wp;
         if (out_size != nullptr) *out_size = ws;
 
-        // 顶部主标签栏：挖掘与地形 / 蓝图建造 / 机关与轨道
+        {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+            drawFloatingIsland(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale);
+            dl->PopClipRect();
+        }
+
+        // 顶部主标签栏：挖掘与地形 / 蓝图建造 / 机关与轨道（带定制图标 + MD3 胶囊态）
         if (fonts.titleFont() != nullptr) {
             ImGui::PushFont(fonts.titleFont());
         }
-        ImGui::TextColored(palette.border_gold, "建造工坊");
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(palette.text_primary, "%s", uiText(en, "建造工坊", "Build & Designate"));
         if (fonts.titleFont() != nullptr) {
             ImGui::PopFont();
         }
 
-        auto renderMainTabBtn = [&](const char* lbl, M6Tab tab) {
+        auto renderMainTabBtn = [&](const char* lbl, M6Tab tab, IconId icon) {
             ImGui::SameLine(0.0f, 6.0f * scale);
-            int pushed = 0;
-            drawPillButtonColor(active_tab_ == tab, palette, pushed);
-            if (ImGui::Button(lbl)) {
+            if (filterChip(lbl, lbl, active_tab_ == tab, palette, scale, icon, &icons)) {
                 openTab(tab);
             }
-            if (pushed > 0) ImGui::PopStyleColor(pushed);
         };
 
-        renderMainTabBtn("挖掘与地形 [B]", M6Tab::Designation);
-        renderMainTabBtn("蓝图建造 [V]", M6Tab::Blueprint);
-        renderMainTabBtn("机关与轨道 [M]", M6Tab::Mechanisms);
+        renderMainTabBtn(uiText(en, "挖掘与地形 [B]", "Designations [B]"), M6Tab::Designation, IconId::Dig);
+        renderMainTabBtn(uiText(en, "蓝图建造 [V]", "Build [V]"), M6Tab::Blueprint, IconId::Build);
+        renderMainTabBtn(uiText(en, "机关与轨道 [M]", "Mechanisms & Tracks [M]"), M6Tab::Mechanisms, IconId::Mechanism);
 
         if (hasActiveTool()) {
             ImGui::SameLine(0.0f, 10.0f * scale);
             if (hasActiveDesignationTool()) {
-                ImGui::TextColored(palette.warning, "激活: %s (P%d)",
-                                   designationToolLabel(active_designation_),
+                ImGui::TextColored(palette.warning, uiText(en, "激活: %s (P%d)", "Active: %s (P%d)"),
+                                   designationToolLabel(active_designation_, en),
                                    static_cast<int>(designation_priority_));
             } else {
-                const std::string name = activeBlueprintDisplayName(snapshot.construction);
-                ImGui::TextColored(palette.healthy, "激活: %s (%d×%d)",
+                const std::string name = activeBlueprintDisplayName(snapshot.construction, en);
+                ImGui::TextColored(palette.healthy, uiText(en, "激活: %s (%d×%d)", "Active: %s (%d×%d)"),
                                    name.c_str(),
                                    static_cast<int>(active_blueprint_.width),
                                    static_cast<int>(active_blueprint_.height));
             }
             ImGui::SameLine(0.0f, 6.0f * scale);
-            if (ImGui::SmallButton("退出工具")) {
+            if (ImGui::SmallButton(uiText(en, "退出工具", "Exit Tool"))) {
                 clearActiveTool();
             }
         }
 
         if (!status_banner_msg_.empty()) {
             ImGui::SameLine(0.0f, 8.0f * scale);
-            ImGui::TextColored(palette.crisis, "%s", status_banner_msg_.c_str());
+            ImGui::TextColored(palette.crisis,
+                               uiText(en, "无法放置：%s", "Cannot place: %s"),
+                               blockedReasonLabel(status_banner_msg_, en));
         }
 
         ImGui::SameLine();
@@ -1030,51 +1070,51 @@ bool M6ConstructionDock::renderDrawer(const ImVec2& display_size,
 
         switch (active_tab_) {
             case M6Tab::Designation:
-                renderDesignationTab(scale, palette);
+                renderDesignationTab(scale, en, palette, icons);
                 break;
             case M6Tab::Blueprint:
-                renderBlueprintTab(scale, snapshot, hovered_tile, config, i18n, palette);
+                renderBlueprintTab(scale, snapshot, hovered_tile, config, i18n, palette, icons);
                 break;
             case M6Tab::Mechanisms:
-                renderMechanismsTab(scale, snapshot, hovered_tile, config, i18n, palette, out_commands);
+                renderMechanismsTab(scale, snapshot, hovered_tile, config, i18n, palette, icons, out_commands);
                 break;
         }
-
-        drawCarvedPanelDecor(ImGui::GetWindowDrawList(),
-                             wp,
-                             ImVec2(wp.x + ws.x, wp.y + ws.y),
-                             palette,
-                             scale,
-                             true);
     }
     ImGui::End();
     ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     return rendered;
 }
 
-void M6ConstructionDock::renderDesignationTab(float scale, const ThemePalette& palette) {
+void M6ConstructionDock::renderDesignationTab(float scale,
+                                              bool en,
+                                              const ThemePalette& palette,
+                                              const IconAtlas& icons) {
     // 分类胶囊 + 1..7 优先级 + 自动追踪矿脉
-    static constexpr std::pair<DesigCategory, const char*> kCats[] = {
-        {DesigCategory::DigStairs,    "挖掘阶梯"},
-        {DesigCategory::GatherModify, "采集修饰"},
-        {DesigCategory::Traffic,      "通道权重"},
-        {DesigCategory::Items,        "物品标记"},
-        {DesigCategory::Erase,        "擦除标记"},
+    struct DesigCatDef {
+        DesigCategory cat;
+        const char* label;
+        const char* en_label;
+        IconId icon;
+    };
+    static constexpr DesigCatDef kCats[] = {
+        {DesigCategory::DigStairs,    "挖掘阶梯", "Dig & Stairs",   IconId::Dig},
+        {DesigCategory::GatherModify, "采集修饰", "Gather & Carve", IconId::Wood},
+        {DesigCategory::Traffic,      "通道权重", "Traffic",        IconId::Layers},
+        {DesigCategory::Items,        "物品标记", "Items",          IconId::Stocks},
+        {DesigCategory::Erase,        "擦除标记", "Erase",          IconId::Clear},
     };
     for (size_t i = 0; i < std::size(kCats); ++i) {
-        if (i > 0) ImGui::SameLine(0.0f, 4.0f * scale);
-        int pushed = 0;
-        drawPillButtonColor(desig_category_ == kCats[i].first, palette, pushed);
-        if (ImGui::SmallButton(kCats[i].second)) {
-            desig_category_ = kCats[i].first;
+        if (i > 0) ImGui::SameLine(0.0f, 5.0f * scale);
+        const char* cat_lbl = uiText(en, kCats[i].label, kCats[i].en_label);
+        if (filterChip(cat_lbl, cat_lbl, desig_category_ == kCats[i].cat, palette, scale, kCats[i].icon, &icons)) {
+            desig_category_ = kCats[i].cat;
         }
-        if (pushed > 0) ImGui::PopStyleColor(pushed);
     }
 
     ImGui::SameLine(0.0f, 12.0f * scale);
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(palette.text_secondary, "优先级:");
+    ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "优先级:", "Priority:"));
     for (int32_t p = 1; p <= 7; ++p) {
         ImGui::SameLine(0.0f, 2.5f * scale);
         char p_lbl[16];
@@ -1088,9 +1128,10 @@ void M6ConstructionDock::renderDesignationTab(float scale, const ThemePalette& p
     }
 
     ImGui::SameLine(0.0f, 10.0f * scale);
-    ImGui::Checkbox("自动追踪矿脉", &auto_mine_veins_);
+    ImGui::Checkbox(uiText(en, "自动追踪矿脉", "Auto-Mine Veins"), &auto_mine_veins_);
 
     ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.surface_container_low);
     if (ImGui::BeginChild("##M6DesigPane", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
         const float avail_x = ImGui::GetContentRegionAvail().x;
         const float btn_w = std::max(108.0f * scale, 118.0f * scale);
@@ -1107,7 +1148,8 @@ void M6ConstructionDock::renderDesignationTab(float scale, const ThemePalette& p
             const bool active = (active_designation_ == def.tool);
             int pushed = 0;
             drawPillButtonColor(active, palette, pushed);
-            if (ImGui::Button(def.zh_label, ImVec2(btn_w, btn_h))) {
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, active ? 1.2f : 1.0f);
+            if (ImGui::Button(uiText(en, def.zh_label, def.en_label), ImVec2(btn_w, btn_h))) {
                 if (active) {
                     active_designation_ = DesignationTool::None;
                 } else {
@@ -1117,14 +1159,18 @@ void M6ConstructionDock::renderDesignationTab(float scale, const ThemePalette& p
                     closeMaterialPicker();
                 }
             }
+            ImGui::PopStyleVar();
             if (pushed > 0) ImGui::PopStyleColor(pushed);
             if (ImGui::IsItemHovered()) {
-                ImGui::SetTooltip("%s\n左键在地图拖拽框选执行 · 右键或 Esc 退出", def.tip);
+                ImGui::SetTooltip(uiText(en, "%s\n左键在地图拖拽框选执行 · 右键或 Esc 退出",
+                                             "%s\nLeft-drag on map to apply · Right-click or Esc to exit"),
+                                  uiText(en, def.tip, def.en_tip));
             }
             ++idx;
         }
     }
     ImGui::EndChild();
+    ImGui::PopStyleColor();
 }
 
 void M6ConstructionDock::renderBlueprintTab(float scale,
@@ -1132,10 +1178,16 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
                                             const WorldCoord& hovered_tile,
                                             const ModConfig& config,
                                             const I18nManager& i18n,
-                                            const ThemePalette& palette) {
+                                            const ThemePalette& palette,
+                                            const IconAtlas& icons) {
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     // 顶部搜索与选材开关
     ImGui::SetNextItemWidth(std::min(240.0f * scale, ImGui::GetContentRegionAvail().x * 0.36f));
-    ImGui::InputTextWithHint("##M6BlueprintSearch", "搜索蓝图(中/英/拼音)...", bp_search_.data(), bp_search_.size());
+    ImGui::InputTextWithHint("##M6BlueprintSearch",
+                             uiText(en, "搜索蓝图(中/英/拼音)...", "Search blueprints..."),
+                             bp_search_.data(), bp_search_.size());
     if (bp_search_[0] != '\0') {
         ImGui::SameLine(0.0f, 3.0f * scale);
         if (ImGui::SmallButton("×##M6BpClear")) {
@@ -1144,12 +1196,12 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
     }
 
     ImGui::SameLine(0.0f, 10.0f * scale);
-    ImGui::Checkbox("就近自动选材", &auto_closest_material_);
+    ImGui::Checkbox(uiText(en, "就近自动选材", "Auto Closest Material"), &auto_closest_material_);
 
     const bool can_pick_mat = hasActiveBlueprintTool() && blueprintRequiresMaterial(active_blueprint_.kind);
     ImGui::SameLine(0.0f, 8.0f * scale);
     ImGui::BeginDisabled(!can_pick_mat);
-    if (ImGui::SmallButton("指定材料…")) {
+    if (ImGui::SmallButton(uiText(en, "指定材料…", "Pick Material..."))) {
         pending_blueprint_ = active_blueprint_;
         if (!locked_anchor_.valid()) {
             if (hovered_tile.valid()) {
@@ -1174,7 +1226,7 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
             active_blueprint_.kind == BlueprintKind::RoadPaved ||
             active_blueprint_.kind == BlueprintKind::Bridge) {
             ImGui::SameLine(0.0f, 10.0f * scale);
-            ImGui::TextColored(palette.text_secondary, "尺寸:");
+            ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "尺寸:", "Size:"));
             ImGui::SameLine(0.0f, 3.0f * scale);
             if (ImGui::SmallButton("-##BpWDec")) active_blueprint_.width = std::max<int32_t>(1, active_blueprint_.width - 1);
             ImGui::SameLine(0.0f, 2.0f * scale);
@@ -1191,8 +1243,10 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
 
         if (active_blueprint_.kind == BlueprintKind::Bridge) {
             ImGui::SameLine(0.0f, 8.0f * scale);
-            char dir_btn[48];
-            std::snprintf(dir_btn, sizeof(dir_btn), "方向:%s [R]##BpRot", bridgeDirLabel(active_blueprint_.direction));
+            char dir_btn[64];
+            std::snprintf(dir_btn, sizeof(dir_btn),
+                          uiText(en, "方向:%s [R]##BpRot", "Dir: %s [R]##BpRot"),
+                          bridgeDirLabel(active_blueprint_.direction, en));
             if (ImGui::SmallButton(dir_btn)) {
                 rotateActiveBlueprint();
             }
@@ -1201,9 +1255,11 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
                     (active_blueprint_.subtype == 33 || active_blueprint_.subtype == 41 ||
                      active_blueprint_.subtype == 43 || active_blueprint_.subtype == 50))) {
             ImGui::SameLine(0.0f, 8.0f * scale);
-            const char* dir_txt = blueprintDirLabel(active_blueprint_);
+            const char* dir_txt = blueprintDirLabel(active_blueprint_, en);
             char dir_btn[64];
-            std::snprintf(dir_btn, sizeof(dir_btn), "朝向:%s [R]##BpRot", dir_txt != nullptr ? dir_txt : "");
+            std::snprintf(dir_btn, sizeof(dir_btn),
+                          uiText(en, "朝向:%s [R]##BpRot", "Facing: %s [R]##BpRot"),
+                          dir_txt != nullptr ? dir_txt : "");
             if (ImGui::SmallButton(dir_btn)) {
                 rotateActiveBlueprint();
             }
@@ -1216,7 +1272,7 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
                 ImGui::SameLine(0.0f, 6.0f * scale);
                 if (ImGui::SmallButton("-##LenDec")) len_ref = std::max<int32_t>(1, len_ref - 1);
                 ImGui::SameLine(0.0f, 2.0f * scale);
-                ImGui::Text("长%d", static_cast<int>(len_ref));
+                ImGui::Text(uiText(en, "长%d", "L%d"), static_cast<int>(len_ref));
                 ImGui::SameLine(0.0f, 2.0f * scale);
                 if (ImGui::SmallButton("+##LenInc")) len_ref = std::min<int32_t>(10, len_ref + 1);
             }
@@ -1224,7 +1280,9 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
             // TrackStop 初始摩擦与倾倒方向配置
             ImGui::SameLine(0.0f, 8.0f * scale);
             char fr_btn[48];
-            std::snprintf(fr_btn, sizeof(fr_btn), "摩擦:%d##TsFric", static_cast<int>(active_blueprint_.track_stop_friction));
+            std::snprintf(fr_btn, sizeof(fr_btn),
+                          uiText(en, "摩擦:%d##TsFric", "Friction: %d##TsFric"),
+                          static_cast<int>(active_blueprint_.track_stop_friction));
             if (ImGui::SmallButton(fr_btn)) {
                 static constexpr int32_t kFrics[] = {10, 50, 500, 10000, 50000};
                 size_t cur = 4;
@@ -1238,7 +1296,7 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
             }
             ImGui::SameLine(0.0f, 4.0f * scale);
             char dp_btn[48];
-            std::snprintf(dp_btn, sizeof(dp_btn), "%s##TsDump", trackDumpDirLabel(active_blueprint_.track_stop_dump));
+            std::snprintf(dp_btn, sizeof(dp_btn), "%s##TsDump", trackDumpDirLabel(active_blueprint_.track_stop_dump, en));
             if (ImGui::SmallButton(dp_btn)) {
                 const uint8_t next = static_cast<uint8_t>((static_cast<uint8_t>(active_blueprint_.track_stop_dump) + 1u) % 5u);
                 active_blueprint_.track_stop_dump = static_cast<TrackDumpDir>(next);
@@ -1246,31 +1304,41 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
         }
     }
 
-    // 8 组二级分类标签
-    static constexpr std::pair<BlueprintCategory, const char*> kBpCats[] = {
-        {BlueprintCategory::Terrain,           "地形墙地"},
-        {BlueprintCategory::Workshops,         "生产车间"},
-        {BlueprintCategory::Furnaces,          "冶炼熔炉"},
-        {BlueprintCategory::Furniture,         "生活家具"},
-        {BlueprintCategory::DoorsGrates,       "门窗格栅"},
-        {BlueprintCategory::FarmsRoadsBridges, "农田道路桥梁"},
-        {BlueprintCategory::TrapsSiege,        "陷阱攻城"},
-        {BlueprintCategory::Mechanical,        "机械动力"},
+    // 8 组二级分类胶囊（绑定 8 枚定制建筑分类图标）
+    struct BpCatDef {
+        BlueprintCategory cat;
+        const char* label;
+        const char* en_label;
+        IconId icon;
     };
+    static constexpr BpCatDef kBpCats[] = {
+        {BlueprintCategory::Terrain,           "地形墙地",     "Constructions",         IconId::CatTerrain},
+        {BlueprintCategory::Workshops,         "生产车间",     "Workshops",             IconId::CatWorkshop},
+        {BlueprintCategory::Furnaces,          "冶炼熔炉",     "Furnaces",              IconId::CatFurnace},
+        {BlueprintCategory::Furniture,         "生活家具",     "Furniture",             IconId::CatFurniture},
+        {BlueprintCategory::DoorsGrates,       "门窗格栅",     "Doors & Grates",        IconId::CatDoors},
+        {BlueprintCategory::FarmsRoadsBridges, "农田道路桥梁", "Farms, Roads & Bridges", IconId::CatFarmRoad},
+        {BlueprintCategory::TrapsSiege,        "陷阱攻城",     "Traps & Siege",         IconId::CatTraps},
+        {BlueprintCategory::Mechanical,        "机械动力",     "Mechanical",            IconId::CatMechanical},
+    };
+    const float chip_max_x = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
     for (size_t i = 0; i < std::size(kBpCats); ++i) {
-        if (i > 0) ImGui::SameLine(0.0f, 4.0f * scale);
-        int pushed = 0;
-        drawPillButtonColor(bp_category_ == kBpCats[i].first && bp_search_[0] == '\0', palette, pushed);
-        if (ImGui::SmallButton(kBpCats[i].second)) {
-            bp_category_ = kBpCats[i].first;
+        const char* cat_lbl = uiText(en, kBpCats[i].label, kBpCats[i].en_label);
+        const float est_w = 20.0f * scale + 13.0f * scale + 5.0f * scale + ImGui::CalcTextSize(cat_lbl).x;
+        if (i > 0 && ImGui::GetItemRectMax().x + 5.0f * scale + est_w <= chip_max_x) {
+            ImGui::SameLine(0.0f, 5.0f * scale);
+        }
+        const bool sel = (bp_category_ == kBpCats[i].cat && bp_search_[0] == '\0');
+        if (filterChip(cat_lbl, cat_lbl, sel, palette, scale, kBpCats[i].icon, &icons)) {
+            bp_category_ = kBpCats[i].cat;
             bp_search_[0] = '\0';
         }
-        if (pushed > 0) ImGui::PopStyleColor(pushed);
     }
 
     const std::string_view query(bp_search_.data());
     const bool searching_all = !query.empty();
 
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.surface_container_low);
     if (ImGui::BeginChild("##M6BlueprintPane", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
         const float avail_x = ImGui::GetContentRegionAvail().x;
         const float card_w = std::max(122.0f * scale, 132.0f * scale);
@@ -1282,7 +1350,7 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
             if (!searching_all && entry.category != static_cast<uint8_t>(bp_category_)) {
                 continue;
             }
-            if (!matchesBlueprintEntry(entry, query, i18n, config.glossary_mode)) {
+            if (!matchesBlueprintEntry(entry, query, i18n, eff_mode)) {
                 continue;
             }
             if (shown % cols != 0) {
@@ -1293,7 +1361,9 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
                                  active_blueprint_.custom_type == -1);
             int pushed = 0;
             drawPillButtonColor(active, palette, pushed);
-            if (ImGui::Button(entry.zh_name, ImVec2(card_w, card_h))) {
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, active ? 1.2f : 1.0f);
+            const char* bp_btn_lbl = uiText(en, entry.zh_name, entry.en_name);
+            if (ImGui::Button(bp_btn_lbl, ImVec2(card_w, card_h))) {
                 if (active) {
                     clearActiveTool();
                 } else {
@@ -1305,20 +1375,28 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
                     active_blueprint_.width = entry.default_w;
                     active_blueprint_.height = entry.default_h;
                     active_blueprint_.direction = entry.default_dir;
-                    active_blueprint_label_ = entry.zh_name;
+                    active_blueprint_label_ = bp_btn_lbl;
                     closeMaterialPicker();
                 }
             }
+            ImGui::PopStyleVar();
             if (pushed > 0) ImGui::PopStyleColor(pushed);
             if (ImGui::IsItemHovered()) {
                 ImGui::BeginTooltip();
-                ImGui::TextColored(palette.border_gold, "%s (%s)", entry.zh_name, entry.en_name);
-                ImGui::TextColored(palette.text_primary, "%s", entry.desc);
-                ImGui::TextColored(palette.text_secondary, "占地: %d×%d%s · %s",
+                if (en) {
+                    ImGui::TextColored(palette.accent_primary, "%s", entry.en_name);
+                } else {
+                    ImGui::TextColored(palette.accent_primary, "%s (%s)", entry.zh_name, entry.en_name);
+                }
+                ImGui::TextColored(palette.text_primary, "%s", uiText(en, entry.desc, entry.en_desc));
+                ImGui::TextColored(palette.text_secondary,
+                                   uiText(en, "占地: %d×%d%s · %s", "Footprint: %d×%d%s · %s"),
                                    static_cast<int>(entry.default_w),
                                    static_cast<int>(entry.default_h),
-                                   entry.resizable ? " (支持地图拖拽定尺寸)" : "",
-                                   blueprintRequiresMaterial(entry.kind) ? "需选建材" : "无需建材");
+                                   entry.resizable ? uiText(en, " (支持地图拖拽定尺寸)", " (drag on map to resize)") : "",
+                                   blueprintRequiresMaterial(entry.kind)
+                                       ? uiText(en, "需选建材", "Material required")
+                                       : uiText(en, "无需建材", "No material required"));
                 ImGui::EndTooltip();
             }
             ++shown;
@@ -1334,7 +1412,7 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
                 }
                 const std::string translated = svToStr(
                     i18n.translateTerm(cb.raw_name.empty() ? std::string_view(cb.code) : std::string_view(cb.raw_name),
-                                       config.glossary_mode));
+                                       eff_mode));
                 if (!query.empty() &&
                     !matchesTextOrPinyin(translated, query) &&
                     !matchesTextOrPinyin(cb.raw_name, query) &&
@@ -1351,6 +1429,7 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
                                      active_blueprint_.custom_type == cb.custom_type);
                 int pushed = 0;
                 drawPillButtonColor(active, palette, pushed);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, active ? 1.2f : 1.0f);
                 ImGui::PushID(10000 + cb.custom_type);
                 if (ImGui::Button(translated.c_str(), ImVec2(card_w, card_h))) {
                     if (active) {
@@ -1368,9 +1447,11 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
                     }
                 }
                 ImGui::PopID();
+                ImGui::PopStyleVar();
                 if (pushed > 0) ImGui::PopStyleColor(pushed);
                 if (ImGui::IsItemHovered()) {
-                    ImGui::SetTooltip("%s (%s · 自定义)\n占地: %d×%d",
+                    ImGui::SetTooltip(uiText(en, "%s (%s · 自定义)\n占地: %d×%d",
+                                                 "%s (%s · Custom)\nFootprint: %d×%d"),
                                       translated.c_str(), cb.raw_name.c_str(),
                                       static_cast<int>(cb.dim_x), static_cast<int>(cb.dim_y));
                 }
@@ -1379,10 +1460,13 @@ void M6ConstructionDock::renderBlueprintTab(float scale,
         }
 
         if (shown == 0) {
-            ImGui::TextColored(palette.text_secondary, "未找到匹配「%s」的蓝图", bp_search_.data());
+            ImGui::TextColored(palette.text_secondary,
+                               uiText(en, "未找到匹配「%s」的蓝图", "No blueprints matching \"%s\""),
+                               bp_search_.data());
         }
     }
     ImGui::EndChild();
+    ImGui::PopStyleColor();
 }
 
 bool M6ConstructionDock::renderMaterialPicker(const ImVec2& display_size,
@@ -1401,6 +1485,9 @@ bool M6ConstructionDock::renderMaterialPicker(const ImVec2& display_size,
         return false;
     }
 
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     const float picker_w = std::min(520.0f * scale, std::max(300.0f, display_size.x - 24.0f * scale));
     const float max_h = std::max(180.0f * scale, display_size.y - top_bar_h - bottom_reserve - 28.0f * scale);
     const float picker_h = std::min(360.0f * scale, max_h);
@@ -1409,9 +1496,9 @@ bool M6ConstructionDock::renderMaterialPicker(const ImVec2& display_size,
     ImGui::SetNextWindowPos(ImVec2(display_size.x * 0.5f, center_y), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(picker_w, picker_h), ImGuiCond_Always);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
-    ImGui::PushStyleColor(ImGuiCol_WindowBg,
-                          ImVec4(palette.bg_obsidian.x, palette.bg_obsidian.y, palette.bg_obsidian.z, 0.98f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 12.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
     bool rendered = false;
     if (ImGui::Begin("##ModernUiMaterialPicker", nullptr, kM6WindowFlags | ImGuiWindowFlags_NoScrollbar)) {
@@ -1421,11 +1508,20 @@ bool M6ConstructionDock::renderMaterialPicker(const ImVec2& display_size,
         if (out_pos != nullptr) *out_pos = wp;
         if (out_size != nullptr) *out_size = ws;
 
+        {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->PushClipRect(ImVec2(0.0f, 0.0f), display_size, false);
+            drawFloatingIsland(dl, wp, ImVec2(wp.x + ws.x, wp.y + ws.y), palette, scale);
+            dl->PopClipRect();
+        }
+
         if (fonts.titleFont() != nullptr) {
             ImGui::PushFont(fonts.titleFont());
         }
-        const std::string bp_name = activeBlueprintDisplayName(snapshot.construction);
-        ImGui::TextColored(palette.border_gold, "选择建造材料 · %s", bp_name.c_str());
+        const std::string bp_name = activeBlueprintDisplayName(snapshot.construction, en);
+        ImGui::TextColored(palette.text_primary,
+                           uiText(en, "选择建造材料 · %s", "Select Build Material · %s"),
+                           bp_name.c_str());
         if (fonts.titleFont() != nullptr) {
             ImGui::PopFont();
         }
@@ -1439,7 +1535,9 @@ bool M6ConstructionDock::renderMaterialPicker(const ImVec2& display_size,
         }
 
         if (locked_anchor_.valid()) {
-            ImGui::TextColored(palette.text_secondary, "锚点坐标: (%d, %d, Z:%d) · 尺寸 %d×%d",
+            ImGui::TextColored(palette.text_secondary,
+                               uiText(en, "锚点坐标: (%d, %d, Z:%d) · 尺寸 %d×%d",
+                                          "Anchor: (%d, %d, Z:%d) · Size %d×%d"),
                                static_cast<int>(locked_anchor_.x),
                                static_cast<int>(locked_anchor_.y),
                                static_cast<int>(locked_anchor_.z),
@@ -1450,7 +1548,9 @@ bool M6ConstructionDock::renderMaterialPicker(const ImVec2& display_size,
 
         // 搜索框与排序切换
         ImGui::SetNextItemWidth(std::max(140.0f * scale, picker_w * 0.48f));
-        ImGui::InputTextWithHint("##M6MaterialSearch", "搜索材料(中/英/拼音)...", material_search_.data(), material_search_.size());
+        ImGui::InputTextWithHint("##M6MaterialSearch",
+                                 uiText(en, "搜索材料(中/英/拼音)...", "Search materials..."),
+                                 material_search_.data(), material_search_.size());
         if (material_search_[0] != '\0') {
             ImGui::SameLine(0.0f, 3.0f * scale);
             if (ImGui::SmallButton("×##M6MatClear")) {
@@ -1461,27 +1561,29 @@ bool M6ConstructionDock::renderMaterialPicker(const ImVec2& display_size,
         {
             int p1 = 0;
             drawPillButtonColor(material_sort_ == MaterialSortMode::Nearest, palette, p1);
-            if (ImGui::SmallButton("最近距离")) material_sort_ = MaterialSortMode::Nearest;
+            if (ImGui::SmallButton(uiText(en, "最近距离", "Nearest"))) material_sort_ = MaterialSortMode::Nearest;
             if (p1 > 0) ImGui::PopStyleColor(p1);
             ImGui::SameLine(0.0f, 4.0f * scale);
             int p2 = 0;
             drawPillButtonColor(material_sort_ == MaterialSortMode::StockDesc, palette, p2);
-            if (ImGui::SmallButton("库存优先")) material_sort_ = MaterialSortMode::StockDesc;
+            if (ImGui::SmallButton(uiText(en, "库存优先", "Most Stock"))) material_sort_ = MaterialSortMode::StockDesc;
             if (p2 > 0) ImGui::PopStyleColor(p2);
         }
 
         ImGui::Spacing();
         // 置顶项：任意可用材料（就近自动挑拣）
+        ImGui::PushStyleColor(ImGuiCol_Button, palette.healthy_container);
         ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-        if (ImGui::Button("任意可用材料（就近自动挑拣）", ImVec2(-1.0f, 28.0f * scale))) {
+        if (ImGui::Button(uiText(en, "任意可用材料（就近自动挑拣）", "Any Available Material (Auto Closest)"), ImVec2(-1.0f, 28.0f * scale))) {
             MaterialChoice auto_mat{};
             auto_mat.auto_closest = true;
             emitPlaceBlueprint(pending_blueprint_, locked_anchor_, auto_mat, out_commands);
             closeMaterialPicker();
         }
-        ImGui::PopStyleColor();
+        ImGui::PopStyleColor(2);
 
         ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.surface_container_low);
         if (ImGui::BeginChild("##M6MaterialList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
             const bool snapshot_matches_pending =
                 snapshot.construction != nullptr &&
@@ -1492,19 +1594,21 @@ bool M6ConstructionDock::renderMaterialPicker(const ImVec2& display_size,
                                       std::max<int32_t>(1, pending_blueprint_.width),
                                       std::max<int32_t>(1, pending_blueprint_.height)));
             if (!snapshot_matches_pending || snapshot.construction->material_groups.empty()) {
-                ImGui::TextColored(palette.warning, "暂无可用候选建材（或正在等待快照刷新）");
+                ImGui::TextColored(palette.warning, "%s",
+                                   uiText(en, "暂无可用候选建材（或正在等待快照刷新）",
+                                              "No suitable materials available (or awaiting snapshot)"));
             } else {
                 const std::string_view query(material_search_.data());
                 std::vector<const MaterialCandidateGroup*> items;
                 items.reserve(snapshot.construction->material_groups.size());
                 for (const auto& g : snapshot.construction->material_groups) {
-                    const std::string disp = resolveMaterialGroupDisplayName(g, i18n, config.glossary_mode);
-                    const char* type_zh = itemTypeKeyZh(g.item_type_key);
+                    const std::string disp = resolveMaterialGroupDisplayName(g, i18n, eff_mode);
+                    const char* type_lbl = itemTypeKeyLabel(g.item_type_key, en);
                     if (!query.empty() &&
                         !matchesTextOrPinyin(disp, query) &&
                         !matchesTextOrPinyin(g.raw_name, query) &&
                         !matchesTextOrPinyin(g.item_type_key, query) &&
-                        !matchesTextOrPinyin(type_zh, query)) {
+                        !matchesTextOrPinyin(type_lbl, query)) {
                         continue;
                     }
                     items.push_back(&g);
@@ -1524,29 +1628,33 @@ bool M6ConstructionDock::renderMaterialPicker(const ImVec2& display_size,
                 });
 
                 if (items.empty()) {
-                    ImGui::TextColored(palette.text_secondary, "未找到匹配「%s」的材料", material_search_.data());
+                    ImGui::TextColored(palette.text_secondary,
+                                       uiText(en, "未找到匹配「%s」的材料", "No materials matching \"%s\""),
+                                       material_search_.data());
                 } else {
                     for (size_t i = 0; i < items.size(); ++i) {
                         const MaterialCandidateGroup& g = *items[i];
-                        const std::string disp = resolveMaterialGroupDisplayName(g, i18n, config.glossary_mode);
-                        const char* type_zh = itemTypeKeyZh(g.item_type_key);
+                        const std::string disp = resolveMaterialGroupDisplayName(g, i18n, eff_mode);
+                        const char* type_lbl = itemTypeKeyLabel(g.item_type_key, en);
 
                         char row_lbl[256];
                         if (g.economic_warning) {
                             std::snprintf(row_lbl, sizeof(row_lbl),
-                                          "%s%s%s  [库存 %d · 距 %d 格] [经济矿石]##MatRow%zu",
+                                          uiText(en, "%s%s%s  [库存 %d · 距 %d 格] [经济矿石]##MatRow%zu",
+                                                     "%s%s%s  [Stock %d · Dist %d] [Economic]##MatRow%zu"),
                                           disp.c_str(),
-                                          type_zh[0] != '\0' ? " · " : "",
-                                          type_zh,
+                                          type_lbl[0] != '\0' ? " · " : "",
+                                          type_lbl,
                                           static_cast<int>(g.available_count),
                                           static_cast<int>(g.nearest_distance),
                                           i);
                         } else {
                             std::snprintf(row_lbl, sizeof(row_lbl),
-                                          "%s%s%s  [库存 %d · 距 %d 格]##MatRow%zu",
+                                          uiText(en, "%s%s%s  [库存 %d · 距 %d 格]##MatRow%zu",
+                                                     "%s%s%s  [Stock %d · Dist %d]##MatRow%zu"),
                                           disp.c_str(),
-                                          type_zh[0] != '\0' ? " · " : "",
-                                          type_zh,
+                                          type_lbl[0] != '\0' ? " · " : "",
+                                          type_lbl,
                                           static_cast<int>(g.available_count),
                                           static_cast<int>(g.nearest_distance),
                                           i);
@@ -1569,24 +1677,19 @@ bool M6ConstructionDock::renderMaterialPicker(const ImVec2& display_size,
                             ImGui::PopStyleColor();
                         }
                         if (ImGui::IsItemHovered() && g.economic_warning) {
-                            ImGui::SetTooltip("经济矿石/金属警告：该材料可用于冶炼金属，谨慎用于普通建筑");
+                            ImGui::SetTooltip("%s", uiText(en, "经济矿石/金属警告：该材料可用于冶炼金属，谨慎用于普通建筑",
+                                                               "Economic ore/metal warning: used for smelting; avoid spending on ordinary construction"));
                         }
                     }
                 }
             }
         }
         ImGui::EndChild();
-
-        drawCarvedPanelDecor(ImGui::GetWindowDrawList(),
-                             wp,
-                             ImVec2(wp.x + ws.x, wp.y + ws.y),
-                             palette,
-                             scale,
-                             true);
+        ImGui::PopStyleColor();
     }
     ImGui::End();
     ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
+    ImGui::PopStyleVar(2);
     return rendered;
 }
 
@@ -1596,34 +1699,34 @@ void M6ConstructionDock::renderMechanismsTab(float scale,
                                              const ModConfig& config,
                                              const I18nManager& i18n,
                                              const ThemePalette& palette,
+                                             const IconAtlas& icons,
                                              std::vector<UiCommand>& out_commands) {
+    const bool en = i18n.isEnglishUi();
+    const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
+
     // 子栏切换：机关连线工作台 / 矿车货运路线
     {
-        int p1 = 0;
-        drawPillButtonColor(mech_subtab_ == M6MechSubTab::Mechanisms, palette, p1);
-        if (ImGui::SmallButton("机关连线工作台")) {
+        const char* mech_lbl = uiText(en, "机关连线工作台", "Mechanism Linking");
+        if (filterChip(mech_lbl, mech_lbl, mech_subtab_ == M6MechSubTab::Mechanisms, palette, scale, IconId::Mechanism, &icons)) {
             mech_subtab_ = M6MechSubTab::Mechanisms;
         }
-        if (p1 > 0) ImGui::PopStyleColor(p1);
-
         ImGui::SameLine(0.0f, 6.0f * scale);
-        int p2 = 0;
-        drawPillButtonColor(mech_subtab_ == M6MechSubTab::Hauling, palette, p2);
-        if (ImGui::SmallButton("矿车货运路线")) {
+        const char* haul_lbl = uiText(en, "矿车货运路线", "Hauling Routes");
+        if (filterChip(haul_lbl, haul_lbl, mech_subtab_ == M6MechSubTab::Hauling, palette, scale, IconId::CatMechanical, &icons)) {
             mech_subtab_ = M6MechSubTab::Hauling;
         }
-        if (p2 > 0) ImGui::PopStyleColor(p2);
     }
 
     if (mech_subtab_ == M6MechSubTab::Hauling) {
-        renderHaulingSubTab(scale, snapshot, hovered_tile, palette, out_commands);
+        renderHaulingSubTab(scale, en, snapshot, hovered_tile, palette, out_commands);
         return;
     }
 
     const int32_t free_mech = (snapshot.construction != nullptr) ? snapshot.construction->free_mechanism_count : 0;
     ImGui::SameLine(0.0f, 14.0f * scale);
     ImGui::TextColored(free_mech >= 2 ? palette.healthy : palette.warning,
-                       "空闲机关: %d 个 (连线需 2 个)", static_cast<int>(free_mech));
+                       uiText(en, "空闲机关: %d 个 (连线需 2 个)", "Free Mechanisms: %d (2 per link)"),
+                       static_cast<int>(free_mech));
 
     // 若当前选中建筑为轨道站，提供快捷摩擦与倾倒方向配置条
     const bool is_selected_track_stop =
@@ -1643,8 +1746,10 @@ void M6ConstructionDock::renderMechanismsTab(float scale,
             track_stop_edit_dump_ = snapshot.selected_building.track_stop_dump;
         }
         ImGui::SameLine(0.0f, 10.0f * scale);
-        char fr_lbl[48];
-        std::snprintf(fr_lbl, sizeof(fr_lbl), "轨道站摩擦:%d##CfgFric", static_cast<int>(track_stop_edit_friction_));
+        char fr_lbl[64];
+        std::snprintf(fr_lbl, sizeof(fr_lbl),
+                      uiText(en, "轨道站摩擦:%d##CfgFric", "Stop Friction: %d##CfgFric"),
+                      static_cast<int>(track_stop_edit_friction_));
         if (ImGui::SmallButton(fr_lbl)) {
             static constexpr int32_t kFrics[] = {10, 50, 500, 10000, 50000};
             size_t cur = 4;
@@ -1655,12 +1760,12 @@ void M6ConstructionDock::renderMechanismsTab(float scale,
         }
         ImGui::SameLine(0.0f, 4.0f * scale);
         char dp_lbl[48];
-        std::snprintf(dp_lbl, sizeof(dp_lbl), "%s##CfgDump", trackDumpDirLabel(track_stop_edit_dump_));
+        std::snprintf(dp_lbl, sizeof(dp_lbl), "%s##CfgDump", trackDumpDirLabel(track_stop_edit_dump_, en));
         if (ImGui::SmallButton(dp_lbl)) {
             track_stop_edit_dump_ = static_cast<TrackDumpDir>((static_cast<uint8_t>(track_stop_edit_dump_) + 1u) % 5u);
         }
         ImGui::SameLine(0.0f, 4.0f * scale);
-        if (ImGui::SmallButton("应用轨道站配置")) {
+        if (ImGui::SmallButton(uiText(en, "应用轨道站配置", "Apply Track Stop"))) {
             UiCommand cmd{};
             cmd.type = CommandType::ConfigureTrackStop;
             cmd.phase7.target_building_id = snapshot.selected_building.building_id;
@@ -1681,11 +1786,15 @@ void M6ConstructionDock::renderMechanismsTab(float scale,
     const float left_w = std::max(220.0f * scale, avail_w * 0.47f);
 
     // 左列：拉杆 / 压力板列表
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.surface_container_low);
     if (ImGui::BeginChild("##M6MechLeft", ImVec2(left_w, 0.0f), ImGuiChildFlags_Borders)) {
-        ImGui::TextColored(palette.border_gold, "触发器（拉杆 / 压力板）");
+        ImGui::TextColored(palette.text_primary, "%s",
+                           uiText(en, "触发器（拉杆 / 压力板）", "Triggers (Levers / Pressure Plates)"));
         ImGui::Separator();
         if (snapshot.construction == nullptr || snapshot.construction->triggers.empty()) {
-            ImGui::TextColored(palette.text_secondary, "当前要塞尚无已建成的拉杆或压力板");
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               uiText(en, "当前要塞尚无已建成的拉杆或压力板",
+                                          "No constructed levers or pressure plates in fortress"));
         } else {
             for (const auto& trig : snapshot.construction->triggers) {
                 ImGui::PushID(trig.building_id);
@@ -1693,14 +1802,16 @@ void M6ConstructionDock::renderMechanismsTab(float scale,
                 int pushed = 0;
                 drawPillButtonColor(selected, palette, pushed);
                 const std::string t_name = trig.display_name.empty()
-                    ? (trig.is_pressure_plate ? "压力板" : "拉杆")
-                    : trig.display_name;
+                    ? std::string(trig.is_pressure_plate
+                                      ? uiText(en, "压力板", "Pressure Plate")
+                                      : uiText(en, "拉杆", "Lever"))
+                    : svToStr(i18n.translateTerm(trig.display_name, eff_mode));
                 char hdr[160];
                 std::snprintf(hdr, sizeof(hdr), "%s #%d [%s · %s]##TrigSel",
                               t_name.c_str(),
                               static_cast<int>(trig.building_id),
-                              trig.constructed ? "完工" : "施工中",
-                              trig.pulled_or_active ? "已触发" : "待机");
+                              trig.constructed ? uiText(en, "完工", "Built") : uiText(en, "施工中", "Building"),
+                              trig.pulled_or_active ? uiText(en, "已触发", "Active") : uiText(en, "待机", "Idle"));
                 if (ImGui::Button(hdr, ImVec2(-1.0f, 0.0f))) {
                     selected_trigger_building_id_ = trig.building_id;
                 }
@@ -1727,24 +1838,27 @@ void M6ConstructionDock::renderMechanismsTab(float scale,
                         out_commands.push_back(std::move(cmd));
                     };
                     ImGui::SameLine(0.0f, 4.0f * scale);
-                    if (ImGui::SmallButton("拉动拉杆")) emitPull(false, false, false);
+                    if (ImGui::SmallButton(uiText(en, "拉动拉杆", "Pull"))) emitPull(false, false, false);
                     ImGui::SameLine(0.0f, 3.0f * scale);
-                    if (ImGui::SmallButton("紧急拉动")) emitPull(true, false, false);
+                    if (ImGui::SmallButton(uiText(en, "紧急拉动", "High Prio"))) emitPull(true, false, false);
                     ImGui::SameLine(0.0f, 3.0f * scale);
-                    if (ImGui::SmallButton("循环拉动")) emitPull(false, true, false);
+                    if (ImGui::SmallButton(uiText(en, "循环拉动", "Repeat"))) emitPull(false, true, false);
                     ImGui::SameLine(0.0f, 3.0f * scale);
-                    if (ImGui::SmallButton("取消拉动")) emitPull(false, false, true);
+                    if (ImGui::SmallButton(uiText(en, "取消拉动", "Cancel"))) emitPull(false, false, true);
                 }
 
                 if (trig.pull_job_pending) {
-                    ImGui::TextColored(palette.info, "  挂起拉动任务%s", trig.pull_job_repeat ? "（循环）" : "");
+                    ImGui::TextColored(palette.info,
+                                       uiText(en, "  挂起拉动任务%s", "  Pending pull job%s"),
+                                       trig.pull_job_repeat ? uiText(en, "（循环）", " (repeat)") : "");
                 }
                 for (const auto& lk : trig.links) {
+                    const std::string lk_name = svToStr(i18n.translateTerm(lk.target_name, eff_mode));
                     ImGui::TextColored(lk.pending_job ? palette.warning : palette.healthy,
                                        "  -> %s (%s)%s",
-                                       lk.target_name.c_str(),
-                                       linkTargetTypeZh(lk.target_type_key),
-                                       lk.pending_job ? " [施工中]" : "");
+                                       lk_name.c_str(),
+                                       linkTargetTypeLabel(lk.target_type_key, en),
+                                       lk.pending_job ? uiText(en, " [施工中]", " [Pending]") : "");
                 }
                 ImGui::Separator();
                 ImGui::PopID();
@@ -1752,41 +1866,49 @@ void M6ConstructionDock::renderMechanismsTab(float scale,
         }
     }
     ImGui::EndChild();
+    ImGui::PopStyleColor();
 
     ImGui::SameLine(0.0f, 8.0f * scale);
 
     // 右列：可连线受控目标
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.surface_container_low);
     if (ImGui::BeginChild("##M6MechRight", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
-        ImGui::TextColored(palette.border_gold, "可连线受控目标");
+        ImGui::TextColored(palette.text_primary, "%s", uiText(en, "可连线受控目标", "Linkable Targets"));
         ImGui::SameLine(0.0f, 8.0f * scale);
         ImGui::SetNextItemWidth(std::max(110.0f * scale, ImGui::GetContentRegionAvail().x - 26.0f * scale));
-        ImGui::InputTextWithHint("##M6TargetSearch", "搜索目标(中/英/拼音)...", target_search_.data(), target_search_.size());
+        ImGui::InputTextWithHint("##M6TargetSearch",
+                                 uiText(en, "搜索目标(中/英/拼音)...", "Search targets..."),
+                                 target_search_.data(), target_search_.size());
         if (target_search_[0] != '\0') {
             ImGui::SameLine(0.0f, 2.0f * scale);
             if (ImGui::SmallButton("×##M6TgtClear")) target_search_[0] = '\0';
         }
 
-        static constexpr std::pair<TargetTypeFilter, const char*> kFilters[] = {
-            {TargetTypeFilter::All,              "全部"},
-            {TargetTypeFilter::Bridge,           "吊桥"},
-            {TargetTypeFilter::DoorFloodgate,    "门闸"},
-            {TargetTypeFilter::GrateBars,        "格栅栏杆"},
-            {TargetTypeFilter::CageChainSupport, "笼链柱"},
-            {TargetTypeFilter::MechanicalWeapon, "机械尖刺"},
+        struct TargetFilterDef {
+            TargetTypeFilter filter;
+            const char* zh;
+            const char* en;
+        };
+        static constexpr TargetFilterDef kFilters[] = {
+            {TargetTypeFilter::All,              "全部",     "All"},
+            {TargetTypeFilter::Bridge,           "吊桥",     "Bridges"},
+            {TargetTypeFilter::DoorFloodgate,    "门闸",     "Doors & Gates"},
+            {TargetTypeFilter::GrateBars,        "格栅栏杆", "Grates & Bars"},
+            {TargetTypeFilter::CageChainSupport, "笼链柱",   "Cages & Supports"},
+            {TargetTypeFilter::MechanicalWeapon, "机械尖刺", "Gears & Spikes"},
         };
         for (size_t i = 0; i < std::size(kFilters); ++i) {
-            if (i > 0) ImGui::SameLine(0.0f, 3.0f * scale);
-            int p = 0;
-            drawPillButtonColor(target_filter_ == kFilters[i].first, palette, p);
-            if (ImGui::SmallButton(kFilters[i].second)) {
-                target_filter_ = kFilters[i].first;
+            if (i > 0) ImGui::SameLine(0.0f, 4.0f * scale);
+            const char* flbl = uiText(en, kFilters[i].zh, kFilters[i].en);
+            if (filterChip(flbl, flbl, target_filter_ == kFilters[i].filter, palette, scale)) {
+                target_filter_ = kFilters[i].filter;
             }
-            if (p > 0) ImGui::PopStyleColor(p);
         }
         ImGui::Separator();
 
         if (snapshot.construction == nullptr || snapshot.construction->linkable_targets.empty()) {
-            ImGui::TextColored(palette.text_secondary, "暂无可连线的受控目标建筑");
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               uiText(en, "暂无可连线的受控目标建筑", "No linkable buildings available"));
         } else {
             const std::string_view q(target_search_.data());
             for (const auto& tgt : snapshot.construction->linkable_targets) {
@@ -1802,31 +1924,32 @@ void M6ConstructionDock::renderMechanismsTab(float scale,
                 }
                 if (!filter_ok) continue;
 
-                const char* type_zh = linkTargetTypeZh(tk);
+                const char* type_lbl = linkTargetTypeLabel(tk, en);
                 const std::string disp = !tgt.display_name.empty()
-                    ? tgt.display_name
-                    : svToStr(i18n.translateTerm(tk, config.glossary_mode));
+                    ? svToStr(i18n.translateTerm(tgt.display_name, eff_mode))
+                    : svToStr(i18n.translateTerm(tk, eff_mode));
                 if (!q.empty() &&
                     !matchesTextOrPinyin(disp, q) &&
-                    !matchesTextOrPinyin(type_zh, q) &&
+                    !matchesTextOrPinyin(type_lbl, q) &&
                     !matchesTextOrPinyin(tk, q)) {
                     continue;
                 }
 
                 ImGui::PushID(tgt.building_id);
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextColored(palette.text_primary, "%s [%s] · 距 %d 格",
-                                   disp.c_str(), type_zh, static_cast<int>(tgt.distance_to_trigger));
+                ImGui::TextColored(palette.text_primary,
+                                   uiText(en, "%s [%s] · 距 %d 格", "%s [%s] · Dist %d"),
+                                   disp.c_str(), type_lbl, static_cast<int>(tgt.distance_to_trigger));
                 ImGui::SameLine();
                 const float right_x = ImGui::GetWindowContentRegionMax().x - 76.0f * scale;
                 if (right_x > ImGui::GetCursorPosX()) {
                     ImGui::SetCursorPosX(right_x);
                 }
                 if (tgt.already_linked_to_selected) {
-                    ImGui::TextColored(palette.healthy, "已连线");
+                    ImGui::TextColored(palette.healthy, "%s", uiText(en, "已连线", "Linked"));
                 } else {
                     ImGui::BeginDisabled(selected_trigger_building_id_ < 0);
-                    if (ImGui::SmallButton("连线绑定")) {
+                    if (ImGui::SmallButton(uiText(en, "连线绑定", "Link"))) {
                         UiCommand cmd{};
                         cmd.type = CommandType::LinkMechanismTrigger;
                         cmd.phase7.trigger_building_id = selected_trigger_building_id_;
@@ -1842,9 +1965,11 @@ void M6ConstructionDock::renderMechanismsTab(float scale,
         }
     }
     ImGui::EndChild();
+    ImGui::PopStyleColor();
 }
 
 void M6ConstructionDock::renderHaulingSubTab(float scale,
+                                             bool en,
                                              const FortressSnapshot& snapshot,
                                              const WorldCoord& hovered_tile,
                                              const ThemePalette& palette,
@@ -1852,15 +1977,18 @@ void M6ConstructionDock::renderHaulingSubTab(float scale,
     const int32_t free_carts = (snapshot.construction != nullptr) ? snapshot.construction->free_minecart_count : 0;
     ImGui::SameLine(0.0f, 14.0f * scale);
     ImGui::TextColored(free_carts > 0 ? palette.healthy : palette.warning,
-                       "空闲矿车: %d 辆", static_cast<int>(free_carts));
+                       uiText(en, "空闲矿车: %d 辆", "Free Minecarts: %d"),
+                       static_cast<int>(free_carts));
 
     ImGui::Spacing();
     ImGui::SetNextItemWidth(160.0f * scale);
-    ImGui::InputTextWithHint("##M6NewRouteName", "新货运路线名称...", new_route_name_.data(), new_route_name_.size());
+    ImGui::InputTextWithHint("##M6NewRouteName",
+                             uiText(en, "新货运路线名称...", "New route name..."),
+                             new_route_name_.data(), new_route_name_.size());
     ImGui::SameLine(0.0f, 6.0f * scale);
-    ImGui::Checkbox("自动分配矿车", &new_route_assign_minecart_);
+    ImGui::Checkbox(uiText(en, "自动分配矿车", "Auto-Assign Minecart"), &new_route_assign_minecart_);
     ImGui::SameLine(0.0f, 6.0f * scale);
-    if (ImGui::SmallButton("新建路线")) {
+    if (ImGui::SmallButton(uiText(en, "新建路线", "New Route"))) {
         UiCommand cmd{};
         cmd.type = CommandType::CreateHaulingRoute;
         cmd.phase7.route_or_stop_name = (new_route_name_[0] != '\0') ? std::string(new_route_name_.data()) : std::string();
@@ -1871,7 +1999,9 @@ void M6ConstructionDock::renderHaulingSubTab(float scale,
 
     ImGui::SameLine(0.0f, 12.0f * scale);
     ImGui::SetNextItemWidth(130.0f * scale);
-    ImGui::InputTextWithHint("##M6NewStopName", "新站点名称(可选)...", new_stop_name_.data(), new_stop_name_.size());
+    ImGui::InputTextWithHint("##M6NewStopName",
+                             uiText(en, "新站点名称(可选)...", "New stop name (optional)..."),
+                             new_stop_name_.data(), new_stop_name_.size());
 
     const WorldCoord stop_coord = snapshot.selected_map_coord.valid()
         ? snapshot.selected_map_coord
@@ -1883,20 +2013,25 @@ void M6ConstructionDock::renderHaulingSubTab(float scale,
                      snapshot.viewport.window_z});
 
     ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.surface_container_low);
     if (ImGui::BeginChild("##M6HaulingList", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
         if (snapshot.construction == nullptr || snapshot.construction->hauling_routes.empty()) {
-            ImGui::TextColored(palette.text_secondary, "尚无矿车货运路线，可在上方输入名称创建");
+            ImGui::TextColored(palette.text_secondary, "%s",
+                               uiText(en, "尚无矿车货运路线，可在上方输入名称创建",
+                                          "No hauling routes yet. Enter a name above to create one."));
         } else {
             for (const auto& route : snapshot.construction->hauling_routes) {
                 ImGui::PushID(route.route_id);
                 ImGui::AlignTextToFramePadding();
-                ImGui::TextColored(palette.border_gold, "%s (#%d) · 已配矿车 %d · 站点 %zu",
-                                   route.name.empty() ? "未命名路线" : route.name.c_str(),
+                ImGui::TextColored(palette.text_primary,
+                                   uiText(en, "%s (#%d) · 已配矿车 %d · 站点 %zu",
+                                              "%s (#%d) · Minecarts %d · Stops %zu"),
+                                   route.name.empty() ? uiText(en, "未命名路线", "Unnamed Route") : route.name.c_str(),
                                    static_cast<int>(route.route_id),
                                    static_cast<int>(route.assigned_minecarts),
                                    route.stops.size());
                 ImGui::SameLine(0.0f, 8.0f * scale);
-                if (ImGui::SmallButton("添加当前格站点")) {
+                if (ImGui::SmallButton(uiText(en, "添加当前格站点", "Add Stop Here"))) {
                     UiCommand cmd{};
                     cmd.type = CommandType::AddHaulingStop;
                     cmd.target_coord = stop_coord;
@@ -1910,7 +2045,7 @@ void M6ConstructionDock::renderHaulingSubTab(float scale,
                     new_stop_name_[0] = '\0';
                 }
                 ImGui::SameLine(0.0f, 4.0f * scale);
-                if (ImGui::SmallButton("删除路线")) {
+                if (ImGui::SmallButton(uiText(en, "删除路线", "Delete Route"))) {
                     UiCommand cmd{};
                     cmd.type = CommandType::DeleteHaulingRoute;
                     cmd.phase7.route_id = route.route_id;
@@ -1921,19 +2056,21 @@ void M6ConstructionDock::renderHaulingSubTab(float scale,
                     ImGui::PushID(100000 + stop.stop_id);
                     ImGui::Indent(14.0f * scale);
                     ImGui::AlignTextToFramePadding();
-                    ImGui::TextColored(palette.text_primary, "• %s (%d,%d,Z:%d) · 关联储藏区 %d",
-                                       stop.name.empty() ? "站点" : stop.name.c_str(),
+                    ImGui::TextColored(palette.text_primary,
+                                       uiText(en, "• %s (%d,%d,Z:%d) · 关联储藏区 %d",
+                                                  "• %s (%d,%d,Z:%d) · Linked Stockpiles %d"),
+                                       stop.name.empty() ? uiText(en, "站点", "Stop") : stop.name.c_str(),
                                        static_cast<int>(stop.x), static_cast<int>(stop.y), static_cast<int>(stop.z),
                                        static_cast<int>(stop.linked_stockpiles));
                     ImGui::SameLine(0.0f, 6.0f * scale);
-                    if (ImGui::SmallButton("定位")) {
+                    if (ImGui::SmallButton(uiText(en, "定位", "Focus"))) {
                         UiCommand fcmd{};
                         fcmd.type = CommandType::FocusCoord;
                         fcmd.target_coord = WorldCoord{stop.x, stop.y, stop.z};
                         out_commands.push_back(std::move(fcmd));
                     }
                     ImGui::SameLine(0.0f, 4.0f * scale);
-                    if (ImGui::SmallButton("移除站点")) {
+                    if (ImGui::SmallButton(uiText(en, "移除站点", "Remove Stop"))) {
                         UiCommand cmd{};
                         cmd.type = CommandType::RemoveHaulingStop;
                         cmd.phase7.route_id = route.route_id;
@@ -1949,6 +2086,7 @@ void M6ConstructionDock::renderHaulingSubTab(float scale,
         }
     }
     ImGui::EndChild();
+    ImGui::PopStyleColor();
 }
 
 } // namespace modern_ui

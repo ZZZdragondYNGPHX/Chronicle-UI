@@ -2,6 +2,10 @@
 """Zero-dependency MCP stdio server for the local DFHack development references."""
 import json
 import sys
+import os
+from pathlib import Path
+import subprocess
+import time
 from dfhack_rpc import Client, ProtocolError
 from schema_index import KINDS, search_structures, inspect_type, search_api
 
@@ -66,6 +70,44 @@ def dfhack_inspect_ui(host='127.0.0.1', port=5000):
     return json.loads(result['text'])
 
 
+def dfhack_launch(game_dir):
+    """Launch the real, visible game process. Window preferences remain game-owned."""
+    root = Path(game_dir).resolve(strict=True)
+    executable = root / ('Dwarf Fortress.exe' if os.name == 'nt' else 'dwarfort')
+    if not executable.is_file():
+        raise ValueError('Dwarf Fortress executable missing')
+    if dfhack_status()['online']:
+        return {'already_running': True}
+    # DFHack allocates its own console on Windows. Inheriting the short-lived
+    # MCP pipe/console or DEVNULL handles can crash Console::init's _fdopen.
+    options = ({'creationflags': subprocess.DETACHED_PROCESS} if os.name == 'nt' else
+               {'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL})
+    process = subprocess.Popen([str(executable)], cwd=root, **options)
+    return {'started': True, 'pid': process.pid, 'game_dir': str(root)}
+
+
+def dfhack_input(action, values=None, host='127.0.0.1', port=5000):
+    """Queue SDL events inside the game through the Modern UI DFHack plugin."""
+    return dfhack_run_command('modern-ui', ['input', action, *(values or [])], host, port)
+
+
+def dfhack_capture(path, host='127.0.0.1', port=5000):
+    target = Path(path)
+    if not target.is_absolute() or target.suffix != '.png' or target.exists():
+        raise ValueError('Use a new absolute .png path')
+    result = dfhack_run_command('modern-ui', ['capture', str(target)], host, port)
+    if result['return_code']:
+        return result
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        if target.is_file() and target.stat().st_size > 0:
+            # Encoder closes the file before the following RPC can finish rendering.
+            dfhack_status(host, port)
+            return {'path': str(target), 'source': 'game SDL renderer; before external Present overlays'}
+        time.sleep(0.05)
+    raise TimeoutError('Game did not render the requested frame within 10 seconds')
+
+
 def tool(name, description, fn, properties, required=()):
     return {'name': name, 'description': description, 'inputSchema': {
         'type': 'object', 'properties': properties, 'required': list(required),
@@ -78,6 +120,13 @@ LIMIT = {'type': 'integer', 'minimum': 1, 'maximum': 200, 'default': 20}
 CONNECTION = {'host': {'type': 'string', 'default': '127.0.0.1'},
               'port': {'type': 'integer', 'minimum': 1, 'maximum': 65535, 'default': 5000}}
 TOOLS = [
+    tool('dfhack_launch', 'Start the visible Dwarf Fortress window (local game directory).',
+         dfhack_launch, {'game_dir': NONEMPTY_STRING}, ['game_dir']),
+    tool('dfhack_input', 'Send native SDL game input via DFHack: move/down/up/keydown/keyup/text/wheel. Coordinates are game logical pixels.',
+         dfhack_input, {'action': {'type': 'string', 'enum': ['move', 'down', 'up', 'keydown', 'keyup', 'text', 'wheel']},
+                        'values': {'type': 'array', 'items': STRING}, **CONNECTION}, ['action']),
+    tool('dfhack_capture', 'Capture the game SDL render target to a new absolute PNG path; excludes external Present overlays.',
+         dfhack_capture, {'path': NONEMPTY_STRING, **CONNECTION}, ['path']),
     tool('df_search_structures', 'Search local DF XML types and globals.',
          search_structures, {'query': NONEMPTY_STRING, 'kind': {'type': 'string', 'enum': sorted(KINDS)}, 'limit': LIMIT}, ['query']),
     tool('df_inspect_type', 'Inspect complete fields, base classes, virtual methods and C++/Lua paths.',

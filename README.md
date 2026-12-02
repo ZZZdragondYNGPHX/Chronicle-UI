@@ -137,6 +137,8 @@ codex mcp add dfhack-gameplay --env PYTHONUTF8=1 -- python -u /absolute/path/to/
 
 Windows 使用实际的 `python.exe` 和脚本绝对路径。也可用 `python tools/dfhack-mcp/call_tool.py dfhack_status` 独立验证 MCP 初始化与调用；`list` 列出工具，`--arguments args.json` 传入 UTF-8 JSON 参数。游戏需已启动并启用本机 DFHack RPC。
 
+可见窗口游玩可使用 `dfhack_launch`（`game_dir` 为游戏目录）、`dfhack_input` 和 `dfhack_capture`，无需桌面自动化。输入经 DFHack RPC 进入 Modern UI 的 SDL 队列；`action` 支持 `move`、`down`、`up`、`keydown`、`keyup`、`text`、`wheel`，`values` 为字符串参数数组。例如 `down` 使用 `["200","100","1"]`（坐标与 SDL 鼠标按钮），`keydown` 使用 `["Escape"]`，`keyup` 释放按键。文本每次最多 31 个 UTF-8 字节。截图 `path` 使用尚不存在的绝对 PNG 路径，读取游戏渲染目标，不读取桌面；截图发生在外部 `SDL_RenderPresent` 覆盖层之前，因此不能凭此证明原版 DFCN 后绘制译文的显示效果。窗口模式遵循游戏自身 `prefs/init.txt` 的 `WINDOWED` 设置。
+
 ## 第三方许可声明
 
 本软件包含 Dear ImGui 与 {fmt}，适用下述 MIT License：

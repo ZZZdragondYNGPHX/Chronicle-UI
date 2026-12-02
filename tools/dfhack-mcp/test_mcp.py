@@ -14,6 +14,37 @@ import server
 
 
 class StaticTests(unittest.TestCase):
+    def test_native_input_routes_through_dfhack(self):
+        with patch.object(server, 'dfhack_run_command', return_value={'return_code': 0}) as run:
+            server.call_tool('dfhack_input', {'action': 'down', 'values': ['200', '100', '1']})
+            run.assert_called_once_with('modern-ui', ['input', 'down', '200', '100', '1'], '127.0.0.1', 5000)
+
+    def test_capture_requires_new_absolute_png(self):
+        for path in ('relative.png', str(Path(__file__).resolve())):
+            with self.assertRaises(ValueError):
+                server.dfhack_capture(path)
+
+    def test_launch_does_not_duplicate_online_game(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / ('Dwarf Fortress.exe' if server.os.name == 'nt' else 'dwarfort')).touch()
+            with patch.object(server, 'dfhack_status', return_value={'online': True}), patch.object(server.subprocess, 'Popen') as start:
+                self.assertTrue(server.dfhack_launch(directory)['already_running'])
+                start.assert_not_called()
+
+    def test_windows_launch_has_independent_console_lifetime(self):
+        if server.os.name != 'nt':
+            self.skipTest('Windows console contract')
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / 'Dwarf Fortress.exe').touch()
+            with patch.object(server, 'dfhack_status', return_value={'online': False}), patch.object(server.subprocess, 'Popen') as start:
+                start.return_value.pid = 42
+                self.assertEqual(server.dfhack_launch(directory)['pid'], 42)
+                self.assertEqual(start.call_args.kwargs['creationflags'], subprocess.DETACHED_PROCESS)
+                self.assertNotIn('stdin', start.call_args.kwargs)
+                self.assertNotIn('stdout', start.call_args.kwargs)
+
     def test_search_and_inspect(self):
         self.assertEqual(search_structures('plotinfost')['results'][0]['name'], 'plotinfost')
         self.assertEqual(search_structures('gps', 'global-object')['results'][0]['name'], 'gps')

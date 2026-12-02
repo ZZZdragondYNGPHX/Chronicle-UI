@@ -27,6 +27,9 @@
 #include <dlfcn.h>
 #endif
 #include <mutex>
+#include <deque>
+#include <cstring>
+#include "lodepng.h"
 
 namespace modern_ui {
 namespace {
@@ -63,6 +66,9 @@ struct State {
     std::mutex control_mutex;
     std::mutex render_mutex;
     std::mutex viewport_mutex;
+    std::mutex automation_mutex;
+    std::deque<SDL_Event> automation_events;
+    std::string capture_path;
     RenderViewportMetrics viewport_metrics;
     std::atomic<uint32_t> sim_speed_event_type{0};
     void* pending_fps_enabler=nullptr;
@@ -451,6 +457,21 @@ struct RendererHook:df::renderer_2d {
         }
         try { drawLocked(this,static_cast<SDL_Window*>(this->window),r); }
         catch(...) { state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release); }
+        // Read the game's own render target; never capture the desktop or other apps.
+        std::string capture;
+        { std::lock_guard<std::mutex> automation(state.automation_mutex); capture.swap(state.capture_path); }
+        if(!capture.empty() && r) {
+            int width=0,height=0;
+            if(SDL_GetRendererOutputSize(r,&width,&height)==0 && width>0 && height>0) {
+                std::vector<unsigned char> pixels(static_cast<size_t>(width)*height*4);
+                if(SDL_RenderReadPixels(r,nullptr,SDL_PIXELFORMAT_RGBA32,pixels.data(),width*4)==0) {
+                    const auto temporary=capture+".tmp";
+                    if(lodepng::encode(temporary,pixels,static_cast<unsigned>(width),static_cast<unsigned>(height))==0) {
+                        std::error_code error; std::filesystem::rename(temporary,capture,error);
+                    }
+                }
+            }
+        }
         // DFHack can clear chains during process teardown; keep the last live one.
         const auto chain=interpose_render.chain?interpose_render.chain:state.saved_render_chain;
         // Other renderer interposes (including DFCN) can call back into our
@@ -577,6 +598,25 @@ bool installRendererHooksLocked(DFHack::color_ostream& out) {
     return true;
 }
 void loopCallback() {
+    // One event per SDL loop preserves key/button down and up across frames.
+    SDL_Event injected{};
+    bool inject=false;
+    {
+        std::lock_guard<std::mutex> automation(state.automation_mutex);
+        if(!state.automation_events.empty()) {
+            injected=state.automation_events.front(); state.automation_events.pop_front(); inject=true;
+        }
+    }
+    if(inject) {
+        injected.common.timestamp=SDL_GetTicks();
+        // All supported input event structs share the timestamp/windowID prefix.
+        injected.key.windowID=state.window?SDL_GetWindowID(state.window):0;
+        if(injected.type==SDL_KEYDOWN || injected.type==SDL_KEYUP)
+            SDL_SetModState(static_cast<SDL_Keymod>(injected.key.keysym.mod));
+        // Route through the same frontend event handler first. DF's native
+        // queue can discard synthetic input before forwarding dfhooks events.
+        if(!inputCallback(&injected)) SDL_PushEvent(&injected);
+    }
     bool need_wake=false;
     {
         std::lock_guard<std::mutex> viewport_lock(state.viewport_mutex);
@@ -643,6 +683,44 @@ void disconnectShim() {
     if(auto unregister=state.register_loop.exchange(nullptr,std::memory_order_acq_rel)) unregister(nullptr);
     if(auto unregister=state.register_sim_update.exchange(nullptr,std::memory_order_acq_rel)) unregister(nullptr);
 }
+}
+bool requestBridgeAutomation(const std::vector<std::string>& args,DFHack::color_ostream& out) {
+    try {
+        if(!state.enabled.load() || !state.register_loop.load()) throw std::runtime_error("Modern UI bridge is not active");
+        if(args[0]=="capture" && args.size()==2) {
+            const std::filesystem::path path(args[1]);
+            if(!path.is_absolute() || path.extension()!=".png" || !std::filesystem::is_directory(path.parent_path()))
+                throw std::runtime_error("capture requires an absolute .png path in an existing directory");
+            std::lock_guard<std::mutex> lock(state.automation_mutex);
+            if(!state.capture_path.empty()) throw std::runtime_error("capture already pending");
+            state.capture_path=args[1]; out.print("Capture queued (game renderer, before external Present overlays).\n"); return true;
+        }
+        if(args.size()<2) throw std::runtime_error("missing input action");
+        const auto integer=[](const std::string& text) { size_t end=0; int value=std::stoi(text,&end); if(end!=text.size()) throw std::runtime_error("invalid integer"); return value; };
+        SDL_Event event{};
+        const auto& action=args[1];
+        if(action=="move" && args.size()==4) {
+            event.type=SDL_MOUSEMOTION; event.motion.x=integer(args[2]); event.motion.y=integer(args[3]);
+        } else if((action=="down" || action=="up") && args.size()==5) {
+            const int button=integer(args[4]); if(button<1 || button>3) throw std::runtime_error("button must be 1..3");
+            event.type=action=="down"?SDL_MOUSEBUTTONDOWN:SDL_MOUSEBUTTONUP;
+            event.button.button=static_cast<Uint8>(button); event.button.state=action=="down"?SDL_PRESSED:SDL_RELEASED;
+            event.button.clicks=1; event.button.x=integer(args[2]); event.button.y=integer(args[3]);
+        } else if((action=="keydown" || action=="keyup") && (args.size()==3 || args.size()==4)) {
+            event.type=action=="keydown"?SDL_KEYDOWN:SDL_KEYUP; event.key.state=action=="keydown"?SDL_PRESSED:SDL_RELEASED;
+            event.key.keysym.sym=SDL_GetKeyFromName(args[2].c_str());
+            if(event.key.keysym.sym==SDLK_UNKNOWN) throw std::runtime_error("unknown SDL key name");
+            event.key.keysym.scancode=SDL_GetScancodeFromKey(event.key.keysym.sym);
+            event.key.keysym.mod=args.size()==4?static_cast<Uint16>(integer(args[3])):0;
+        } else if(action=="text" && args.size()==3 && args[2].size()<SDL_TEXTINPUTEVENT_TEXT_SIZE) {
+            event.type=SDL_TEXTINPUT; std::memcpy(event.text.text,args[2].c_str(),args[2].size()+1);
+        } else if(action=="wheel" && args.size()==3) {
+            event.type=SDL_MOUSEWHEEL; event.wheel.y=integer(args[2]); event.wheel.preciseY=static_cast<float>(event.wheel.y);
+        } else throw std::runtime_error("input: move x y | down/up x y button | keydown/keyup SDL-key [mod] | text UTF8 | wheel amount");
+        std::lock_guard<std::mutex> lock(state.automation_mutex);
+        if(state.automation_events.size()>=128) throw std::runtime_error("input queue full");
+        state.automation_events.push_back(event); out.print("Game input queued.\n"); return true;
+    } catch(const std::exception& error) { out.printerr("modern-ui: {}\n",error.what()); return false; }
 }
 bool initializeBridge(const std::filesystem::path& game_root,const std::filesystem::path& hack_root,DFHack::color_ostream& out) {
     state.unloading.store(false,std::memory_order_release);

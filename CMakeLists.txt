@@ -123,6 +123,7 @@ file(GLOB BACKEND_SOURCES CONFIGURE_DEPENDS src/bridge/*.cpp src/sim/*.cpp src/c
 list(REMOVE_ITEM BACKEND_SOURCES "${CMAKE_SOURCE_DIR}/src/bridge/linux_glibc_compat.cpp")
 add_library(modern_ui_backend STATIC ${BACKEND_SOURCES} src/plugin.cpp)
 target_include_directories(modern_ui_backend PUBLIC include src)
+target_include_directories(modern_ui_backend PRIVATE "${DFHACK_SOURCE_DIR}/depends/lodepng")
 target_include_directories(modern_ui_backend SYSTEM PUBLIC "${DFHACK_SOURCE_DIR}/library/include" "${DFHACK_SOURCE_DIR}/depends/lua/include")
 if(WIN32)
     target_compile_definitions(modern_ui_backend PUBLIC WIN32_BUILD NOMINMAX)

@@ -29,6 +29,8 @@ const char* languageName(modern_ui::UiLanguage language) noexcept {
 command_result command(color_ostream& out,std::vector<std::string>& args) {
     CoreSuspender suspend;
     const std::string action=args.empty()?"status":args[0];
+    if(action=="input" || action=="capture")
+        return modern_ui::requestBridgeAutomation(args,out)?CR_OK:CR_WRONG_USAGE;
     if(action=="status") {
         if(args.size()>2||(args.size()==2&&args[1]!="--json")) return CR_WRONG_USAGE;
         const auto status=modern_ui::bridgeStatus(); const auto& c=status.config; const auto& l=status.localization; const auto& t=status.telemetry;

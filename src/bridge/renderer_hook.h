@@ -25,6 +25,8 @@ void updateBridge(DFHack::color_ostream& out);
 void resetBridgeSimulationState();
 BridgeStatus bridgeStatus();
 bool saveBridgeConfig(const ModConfig& config,DFHack::color_ostream& out);
+// Native game input and renderer capture, queued by DFHack RPC for the SDL thread.
+bool requestBridgeAutomation(const std::vector<std::string>& args,DFHack::color_ostream& out);
 // Unload handshake: ask SDL thread to destroy its frontend before code can unload.
 bool prepareBridgeUnload();
 void shutdownBridge();

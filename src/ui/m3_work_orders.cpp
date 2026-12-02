@@ -517,6 +517,7 @@ void M3WorkOrders::renderQueuePane(float width,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
         if (visible_cards_.empty()) {
             ImGui::Spacing();
+            ImGui::PushTextWrapPos(0.0f);
             ImGui::TextColored(palette.text_secondary,
                                "%s",
                                orders.orders.empty()
@@ -526,6 +527,7 @@ void M3WorkOrders::renderQueuePane(float width,
                                    : uiText(en,
                                             "当前筛选条件下没有匹配的工单。",
                                             "No work orders match the current filter."));
+            ImGui::PopTextWrapPos();
             ImGui::EndChild();
             ImGui::PopStyleColor();
             return;
@@ -832,10 +834,12 @@ void M3WorkOrders::renderDetailPane(float width,
 
         if (sel == nullptr) {
             ImGui::Spacing();
+            ImGui::PushTextWrapPos(0.0f);
             ImGui::TextColored(palette.text_secondary, "%s",
                                uiText(en,
                                       "请从左侧选择一条工单，查看根因诊断、条件依赖与车间绑定配置。",
                                       "Select a work order on the left to inspect blockers, conditions, and workshop bindings."));
+            ImGui::PopTextWrapPos();
             ImGui::EndChild();
             ImGui::PopStyleColor();
             return;

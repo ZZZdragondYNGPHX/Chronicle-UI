@@ -76,14 +76,17 @@ def statistics():
 def search_api(query, scope='all', limit=20):
     roots = {
         'dfhack_cpp': ['reference/dfhack/library', 'reference/dfhack/plugins'],
-        'dfhack_lua': ['reference/dfhack-runtime/lua', 'reference/dfhack-runtime/scripts/gui'],
+        'dfhack_lua': ['reference/dfhack-runtime/lua', 'reference/dfhack-runtime/scripts/gui',
+                       'reference/dfhack/library/lua', 'reference/dfhack/scripts'],
         'g_src': ['reference/g_src'],
     }
     if scope not in ('all', *roots):
         raise ValueError('scope must be all, dfhack_cpp, dfhack_lua, or g_src')
     if not query or not 1 <= limit <= 200:
         raise ValueError('query must be nonempty and limit between 1 and 200')
-    paths = [p for key, values in roots.items() if scope in ('all', key) for p in values]
+    paths = [p for key, values in roots.items() if scope in ('all', key) for p in values if (ROOT / p).exists()]
+    if not paths:
+        return {'total': 0, 'results': [], 'unavailable_scope': scope}
     proc = subprocess.run(['rg', '--json', '--follow', '--fixed-strings', '--ignore-case', '--glob', '!reference/dfhack/library/xml/**', '--', query, *paths],
                           cwd=ROOT, capture_output=True, text=True)
     if proc.returncode not in (0, 1):

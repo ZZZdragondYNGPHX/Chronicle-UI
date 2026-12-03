@@ -31,8 +31,8 @@ import zipfile
 root, platform, build, output = sys.argv[1:]
 root, build, output = Path(root), Path(build), Path(output)
 windows = platform == 'windows-x64'
-plugin = 'modern-ui.plug.dll' if windows else 'modern-ui.plug.so'
-shim = 'dfhooks_modern_ui.dll' if windows else 'libdfhooks_modern_ui.so'
+plugin = 'chronicle-ui.plug.dll' if windows else 'chronicle-ui.plug.so'
+shim = 'dfhooks_chronicle_ui.dll' if windows else 'libdfhooks_chronicle_ui.so'
 installer = 'install_mod.ps1' if windows else 'install_mod.sh'
 
 def artifact(name, subdir):
@@ -48,22 +48,28 @@ def artifact(name, subdir):
 sources = {
     'hack/plugins/' + plugin: artifact(plugin, 'hack/plugins'),
     'hack/' + shim: artifact(shim, 'hack'),
-    'data/modern-ui/i18n/zh_CN_glossary.json': root / 'data/i18n/zh_CN_glossary.json',
+    'data/chronicle-ui/i18n/zh_CN_glossary.json': root / 'data/i18n/zh_CN_glossary.json',
     installer: root / 'scripts' / installer,
     'README.md': root / 'README.md',
 }
-for asset in ('ui_atlas.png', 'ui_atlas.json', 'title_hero.png'):
+for asset in (
+    'ui_atlas.png', 'ui_atlas.json',
+    'buildings_atlas.png', 'buildings_atlas.json',
+    'portraits_atlas.png', 'portraits_atlas.json',
+    'items_zones_atlas.png', 'items_zones_atlas.json',
+    'title_hero.png',
+):
     source = root / 'data/assets' / asset
     if source.is_file():
-        sources['data/modern-ui/assets/' + asset] = source
+        sources['data/chronicle-ui/assets/' + asset] = source
 # Read everything before creating output, so a missing artifact leaves no archive.
 files = {name: path.read_bytes() for name, path in sources.items()}
-files['dfhooks_modern_ui.ini'] = ('hack/' + shim + '\n').encode('utf-8')
+files['dfhooks_chronicle_ui.ini'] = ('hack/' + shim + '\n').encode('utf-8')
 files['SHA256SUMS'] = ''.join(hashlib.sha256(files[name]).hexdigest() + '  ' + name + '\n'
                               for name in sorted(files)).encode('utf-8')
 output.mkdir(parents=True, exist_ok=True)
-destination = output / ('modern-ui-' + platform + ('.zip' if windows else '.tar.gz'))
-with tempfile.TemporaryDirectory(prefix='.modern-ui-package-', dir=output) as temporary:
+destination = output / ('chronicle-ui-' + platform + ('.zip' if windows else '.tar.gz'))
+with tempfile.TemporaryDirectory(prefix='.chronicle-ui-package-', dir=output) as temporary:
     archive = Path(temporary) / destination.name
     if windows:
         with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=9) as bundle:

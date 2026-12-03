@@ -195,7 +195,7 @@ def exercise(client, game, runtime, results):
         lua(client, '''
 local ds=df.global.plotinfo.labor_info.work_details
 for i=#ds-1,0,-1 do local d=ds[i]
-    if d.name=='modern-ui:CARPENTER' or d.name=='modern-ui:MASON' or d.name=='custom:modern-ui:MASON'
+    if d.name=='chronicle-ui:CARPENTER' or d.name=='chronicle-ui:MASON' or d.name=='custom:chronicle-ui:MASON'
         or d.name=='auto:AuditStone' or d.name=='CustomMasons' then
         ds:erase(i);d:delete()
     end
@@ -229,7 +229,7 @@ end
     # colliding multi-labor sibling name without losing its custom remainder.
     lua(client, '''
 local ds=df.global.plotinfo.labor_info.work_details
-local d=df.work_detail:new();d.name='modern-ui:CARPENTER';d.flags.mode=df.work_detail_mode.OnlySelectedDoesThis
+local d=df.work_detail:new();d.name='chronicle-ui:CARPENTER';d.flags.mode=df.work_detail_mode.OnlySelectedDoesThis
 d.allowed_labors.CARPENTER=true;d.allowed_labors.MASON=true;d.allowed_labors.STONECUTTER=true
 d.assigned_units:insert('#',phase2_ids[1]);d.assigned_units:insert('#',phase2_ids[2]);ds:insert('#',d)
 for _,b in ipairs(ds) do if b.name=='Stonecutters' then
@@ -239,10 +239,10 @@ for _,b in ipairs(ds) do if b.name=='Stonecutters' then
     phase2_stonecutters_assigned={};for _,id in ipairs(b.assigned_units) do table.insert(phase2_stonecutters_assigned,id) end
     b.flags.mode=df.work_detail_mode.OnlySelectedDoesThis;b.assigned_units:resize(0)
 end end
-local stone=df.work_detail:new();stone.name='modern-ui:STONECUTTER'
+local stone=df.work_detail:new();stone.name='chronicle-ui:STONECUTTER'
 stone.flags.mode=df.work_detail_mode.OnlySelectedDoesThis;stone.allowed_labors.STONECUTTER=true
 stone.assigned_units:insert('#',phase2_ids[7]);ds:insert('#',stone)
-local s=df.work_detail:new();s.name='modern-ui:MASON';s.flags.mode=df.work_detail_mode.OnlySelectedDoesThis
+local s=df.work_detail:new();s.name='chronicle-ui:MASON';s.flags.mode=df.work_detail_mode.OnlySelectedDoesThis
 s.allowed_labors.MASON=true;s.allowed_labors.BOWYER=true
 s.assigned_units:insert('#',phase2_ids[2]);ds:insert('#',s)
 for _,fixture in ipairs({{'auto:AuditStone',phase2_ids[6]},{'CustomMasons',phase2_ids[7]}}) do
@@ -260,9 +260,9 @@ end
             'Managed CARPENTER split lost peer CARPENTER or MASON')
     require(all(a['labors'][15]==b['labors'][15] and a['labors'][59]==b['labors'][59]
                 for a,b in zip(before_multi['citizens'],multi['citizens'])),'Sibling split changed MASON/BOWYER coverage')
-    require(sum(d['name']=='modern-ui:MASON' for d in multi['work_details'])==1,'Duplicate managed MASON name')
-    require(detail(multi,'modern-ui:MASON')['assigned']==ids[:2],'Managed MASON copied independent grants')
-    require(detail(multi,'custom:modern-ui:MASON')['allowed']==['BOWYER'],'Custom sibling remainder lost')
+    require(sum(d['name']=='chronicle-ui:MASON' for d in multi['work_details'])==1,'Duplicate managed MASON name')
+    require(detail(multi,'chronicle-ui:MASON')['assigned']==ids[:2],'Managed MASON copied independent grants')
+    require(detail(multi,'custom:chronicle-ui:MASON')['allowed']==['BOWYER'],'Custom sibling remainder lost')
     for name in ('auto:AuditStone','CustomMasons'):
         require(detail(multi,name)==detail(before_multi,name),f'Sibling split changed independent detail {name}')
     require(detail(multi,'Stonecutters')['assigned']==ids[:2],'Builtin Stonecutters copied independent grant')
@@ -270,7 +270,7 @@ end
     lua(client, '''
 local ds=df.global.plotinfo.labor_info.work_details
 for i=#ds-1,0,-1 do local d=ds[i]
-    if d.name=='modern-ui:STONECUTTER' then d.assigned_units:resize(0);ds:erase(i);d:delete() end
+    if d.name=='chronicle-ui:STONECUTTER' then d.assigned_units:resize(0);ds:erase(i);d:delete() end
 end
 for _,d in ipairs(df.global.plotinfo.labor_info.work_details) do
     if d.name=='auto:AuditStone' or d.name=='CustomMasons' then d.assigned_units:resize(0) end
@@ -292,29 +292,29 @@ for _,d in ipairs(df.global.plotinfo.labor_info.work_details) do if d.name=='Sto
 end end
 ''')
     results['multi_labor_preservation']={'target_id':ids[0],'peer_id':ids[1],'peer_carpenter':peer['carpenter'],
-        'peer_mason':peer['labors'][15],'managed_mason_name_count':1,'managed_mason_assigned':detail(multi,'modern-ui:MASON')['assigned'],
-        'custom_remainder':detail(multi,'custom:modern-ui:MASON'),'independent_details_unchanged':True,
+        'peer_mason':peer['labors'][15],'managed_mason_name_count':1,'managed_mason_assigned':detail(multi,'chronicle-ui:MASON')['assigned'],
+        'custom_remainder':detail(multi,'custom:chronicle-ui:MASON'),'independent_details_unchanged':True,
         'revoked_ids':[ids[5],ids[6]],'revoked_mason':[citizen(revoked,unit_id)['labors'][15] for unit_id in (ids[5],ids[6])],
         'preserved_mason':[citizen(revoked,unit_id)['labors'][15] for unit_id in ids[:2]],'passed':True}
     clear_carpenter_fixtures()
     lua(client, '''
 local ds=df.global.plotinfo.labor_info.work_details
-for i=1,2 do local d=df.work_detail:new();d.name='modern-ui:CARPENTER'
+for i=1,2 do local d=df.work_detail:new();d.name='chronicle-ui:CARPENTER'
     d.flags.mode=df.work_detail_mode.NobodyDoesThis;d.allowed_labors.CARPENTER=true;d.allowed_labors.MASON=true
     ds:insert('#',d)
 end
 ''')
     recompute(client);refresh();brush(510,215,1);capture('Nobody duplicate-name preservation')
-    nobody=memory(client);sibling=detail(nobody,'modern-ui:MASON')
+    nobody=memory(client);sibling=detail(nobody,'chronicle-ui:MASON')
     require(citizen(nobody,ids[0])['carpenter'],'CARPENTER enable failed for Nobody fixture')
     require(all(not u['labors'][15] for u in nobody['citizens']),'Nobody sibling MASON suppression was lost')
     require(sibling['mode']==2 and not sibling['assigned'],'Empty sibling must remain suppressed')
-    require(sum(d['name']=='modern-ui:CARPENTER' for d in nobody['work_details'])==1,'Duplicate target name survived')
+    require(sum(d['name']=='chronicle-ui:CARPENTER' for d in nobody['work_details'])==1,'Duplicate target name survived')
     recompute(client);require(memory(client)==nobody,'Nobody suppression changed on recompute')
     results['nobody_duplicate_preservation']={'mason_detail':sibling,'managed_carpenter_name_count':1,'passed':True}
     clear_carpenter_fixtures()
     brush(510, 215, 3);capture('CARPENTER brush')
-    state=memory(client);carpenter=detail(state,'modern-ui:CARPENTER')
+    state=memory(client);carpenter=detail(state,'chronicle-ui:CARPENTER')
     require(carpenter['mode']==3,'CARPENTER detail is not OnlySelected')
     require(all(not u['carpenter'] for u in state['citizens'][:3]) and all(u['carpenter'] for u in state['citizens'][3:]),'CARPENTER brush affected wrong citizens')
     results['carpenter_brush']={'unit_ids':ids[:3],'detail':carpenter,'passed':True}
@@ -334,7 +334,7 @@ end end end end
 print(require('json').encode({passed=true}))
 '''))
     results['haulers_split']={'original':haulers,'after':split,'target_id':ids[0],'sibling_labors':sibling_check,'passed':True}
-    sibling_names=['modern-ui:'+name for name in haulers['allowed'] if name!='HAUL_REFUSE']
+    sibling_names=['chronicle-ui:'+name for name in haulers['allowed'] if name!='HAUL_REFUSE']
     require(len(sibling_names)==10 and all(detail(state,name)['mode']==1 for name in sibling_names),
             'Untouched hauling siblings must retain Everybody mode for future citizens')
     migrant=json.loads(lua(client, '''
@@ -371,7 +371,7 @@ d.allowed_labors.MASON=true;d.assigned_units:insert('#',phase2_ids[4]);df.global
         for a,b in zip(before_auto['citizens'],locked['citizens']) if a!=b],
         'detail_names_after':[d['name'] for d in locked['work_details']],
         'work_details_unchanged':before_auto['work_details']==locked['work_details']}
-    require(locked==before_auto and not any(d['name']=='modern-ui:MASON' for d in locked['work_details']),
+    require(locked==before_auto and not any(d['name']=='chronicle-ui:MASON' for d in locked['work_details']),
             'View 2 auto: MASON click changed labor or created a managed detail: '+json.dumps(auto_changes))
     results['auto_expert_lock']={'unit_id':ids[3],'mason_before':True,'mason_after':citizen(locked,ids[3])['labors'][15],
         'managed_mason_created':False,'exact_state_unchanged':True,'passed':True}
@@ -388,7 +388,7 @@ for i=#ds-1,0,-1 do if ds[i].name=='auto:TestMasonry' then local d=ds[i];ds:eras
     results['auto_expert_lock']['unlocked_control_passed']=True
     lua(client, '''
 local ds=df.global.plotinfo.labor_info.work_details
-for i=#ds-1,0,-1 do if ds[i].name=='modern-ui:MASON' then local d=ds[i];ds:erase(i);d:delete() end end
+for i=#ds-1,0,-1 do if ds[i].name=='chronicle-ui:MASON' then local d=ds[i];ds:erase(i);d:delete() end end
 local u=df.unit.find(phase2_ids[5]);local o=df.occupation:new()
 o.id=df.global.occupation_next_id;df.global.occupation_next_id=o.id+1
 o.type=df.occupation_type.SURGEON;o.unit_id=u.id;o.histfig_id=u.hist_figure_id
@@ -397,7 +397,7 @@ df.global.world.occupations.all:insert('#',o);u.occupations:insert('#',o)
 assert(df.occupation.find(o.id)==o)
 -- DIAGNOSE is not enabled for generalists by default. Give this surgeon an
 -- explicit diagnosis assignment so the unlocked-cell probe tests disabling it.
-local d=df.work_detail:new();d.name='modern-ui:DIAGNOSE';d.flags.mode=df.work_detail_mode.OnlySelectedDoesThis
+local d=df.work_detail:new();d.name='chronicle-ui:DIAGNOSE';d.flags.mode=df.work_detail_mode.OnlySelectedDoesThis
 d.allowed_labors.DIAGNOSE=true;d.assigned_units:insert('#',u.id);ds:insert('#',d)
 dfhack.units.setAutomaticProfessions(u)
 ''')
@@ -446,20 +446,20 @@ def run_case(results, work, unit):
     runtime=work/'steamapps/common/Dwarf Fortress';runtime.parent.mkdir(parents=True)
     shutil.copytree(p1.GAME,runtime,symlinks=True);shutil.copytree(p1.HACK/'hack',runtime/'hack',symlinks=True)
     (work/'steamapps/workshop').symlink_to(p1.WORKSHOP,target_is_directory=True)
-    for name in ('dfhooks_dfhack.ini','dfhack-config','hack/plugins','data/modern-ui','prefs','save'):
+    for name in ('dfhooks_dfhack.ini','dfhack-config','hack/plugins','data/chronicle-ui','prefs','save'):
         require((runtime/name).resolve().is_relative_to(work),f'Writable path escapes sandbox: {name}')
     (runtime/'dfhooks_dfhack.ini').write_text('./hack/libdfhooks_dfhack.so\n')
     (runtime/'home').mkdir();(runtime/'prefs').mkdir(exist_ok=True)
     (runtime/'prefs/portable.txt').touch();(runtime/'prefs/world_gen.txt').write_text(p1.POCKET_WORLD)
     config=runtime/'dfhack-config';config.mkdir(exist_ok=True)
-    for name in ('modern-ui.json','modern-ui-glossary.json','remote-server.json'): (config/name).unlink(missing_ok=True)
+    for name in ('chronicle-ui.json','chronicle-ui-glossary.json','remote-server.json'): (config/name).unlink(missing_ok=True)
     with socket.socket() as sock: sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     (config/'remote-server.json').write_text(json.dumps({'allow_remote':False,'port':port})+'\n')
     results.update(rpc_port=port,systemd_unit=unit,runtime=str(runtime))
     results['install_output']=p1.install('--install',work,runtime)
     results['steam_mount_options']=checked(p1.sandbox(work,runtime)+['findmnt','-T',str(p1.STEAM),'-n','-o','OPTIONS']).strip()
     require('ro' in results['steam_mount_options'].split(','),'Steam is writable in sandbox')
-    results['artifact_sha256']={name:hashlib.sha256((ROOT/'build'/name).read_bytes()).hexdigest() for name in ('modern-ui.plug.so','libdfhooks_modern_ui.so','dfhooks_modern_ui.ini')}
+    results['artifact_sha256']={name:hashlib.sha256((ROOT/'build'/name).read_bytes()).hexdigest() for name in ('chronicle-ui.plug.so','libdfhooks_chronicle_ui.so','dfhooks_chronicle_ui.ini')}
     flags=shlex.split(checked(['pkg-config','--cflags','--libs','sdl2']))
     source=work/'downstream.cpp';source.write_text(DOWNSTREAM_MODULE)
     checked(p1.sandbox(work,runtime)+['g++','-shared','-fPIC','-O2','-Wall','-Wextra',str(source),'-o',str(runtime/'hack/libdfhooks_test_downstream.so'),*flags])

@@ -643,7 +643,7 @@ void collectPhase10Lifecycle(Phase10Cache& cache,FortressSnapshot& snapshot,df::
 
 bool executePhase10Command(const UiCommand& command,DFHack::color_ostream& out) {
     if(command.type==CommandType::LifecycleToggleLegacyPassthrough) return setLegacyPassthrough(command.bool_arg,out);
-    auto reject=[&]() {out.printerr("modern-ui: lifecycle command {} rejected: screen, target, or budget is no longer valid.\n",static_cast<int>(command.type));return false;};
+    auto reject=[&]() {out.printerr("chronicle-ui: lifecycle command {} rejected: screen, target, or budget is no longer valid.\n",static_cast<int>(command.type));return false;};
     auto* top=Gui::getCurViewscreen(true); const auto kind=detectPhase10Lifecycle(top); const auto& p=command.phase10;
     if(kind==LifecycleScreenKind::None) return reject();
     if(command.type>=CommandType::LifecycleTitleLoadSave && command.type<=CommandType::LifecycleTitleQuit) {

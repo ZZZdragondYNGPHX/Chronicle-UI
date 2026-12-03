@@ -1,4 +1,4 @@
-#include "dfhooks_modern_ui.h"
+#include "dfhooks_chronicle_ui.h"
 #include <mutex>
 namespace {
 bool (*event_callback)(const SDL_Event*)=nullptr;
@@ -9,15 +9,15 @@ std::mutex callback_mutex;
 std::mutex sim_callback_mutex;
 }
 extern "C" MODERN_UI_SHIM_API const int32_t dfhooks_priority = 200;
-extern "C" MODERN_UI_SHIM_API void modern_ui_register_sdl_event_callback(bool (*cb)(const SDL_Event*)) {
+extern "C" MODERN_UI_SHIM_API void chronicle_ui_register_sdl_event_callback(bool (*cb)(const SDL_Event*)) {
     std::lock_guard<std::mutex> lock(callback_mutex);
     event_callback=cb;
 }
-extern "C" MODERN_UI_SHIM_API void modern_ui_register_sdl_loop_callback(void (*cb)()) {
+extern "C" MODERN_UI_SHIM_API void chronicle_ui_register_sdl_loop_callback(void (*cb)()) {
     std::lock_guard<std::mutex> lock(callback_mutex);
     loop_callback=cb;
 }
-extern "C" MODERN_UI_SHIM_API void modern_ui_register_sim_update_callback(void (*cb)()) {
+extern "C" MODERN_UI_SHIM_API void chronicle_ui_register_sim_update_callback(void (*cb)()) {
     std::lock_guard<std::mutex> lock(sim_callback_mutex);
     sim_update_callback=cb;
 }

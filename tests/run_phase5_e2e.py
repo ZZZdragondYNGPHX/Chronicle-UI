@@ -41,9 +41,9 @@ require, checked, lua, rpc, status = p1.require, p1.checked, p1.lua, p1.rpc, p1.
 advance, wait_for, sandbox = p1.advance, p1.wait_for, p3.sandbox
 DEFAULTS = dict(toggle_hud='F10', toggle_glossary='F9', toggle_labor='Ctrl+1',
                 toggle_orders='Ctrl+2', toggle_military='Ctrl+3', toggle_overlay='Ctrl+4')
-HASH_PATHS = ['build/modern-ui.plug.so','build/libdfhooks_modern_ui.so',
-    'dist/modern-ui-linux-x86_64.tar.gz','dist/modern-ui-windows-x64.zip',
-    'build-win/modern-ui.plug.dll','build-win/dfhooks_modern_ui.dll',
+HASH_PATHS = ['build/chronicle-ui.plug.so','build/libdfhooks_chronicle_ui.so',
+    'dist/chronicle-ui-linux-x86_64.tar.gz','dist/chronicle-ui-windows-x64.zip',
+    'build-win/chronicle-ui.plug.dll','build-win/dfhooks_chronicle_ui.dll',
     'build-win/modern_ui_value_tests.exe','build-win/modern_ui_frontend_tests.exe',
     'cmake/toolchains/windows-x64-clang-cl.cmake','src/bridge/linux_glibc_compat.cpp',
     'README.md','scripts/verify_plugin_abi.py','include/modern_ui/contracts.h',
@@ -105,36 +105,36 @@ def packages(work, results):
     package=ROOT/'scripts/package_release.sh'
     command=['bash',str(package),'--platform','linux-x86_64','--build-dir',str(ROOT/'build'),'--out-dir']
     checked(command+[str(ROOT/'dist')]);checked(command+[str(work/'duplicate')])
-    archive=ROOT/'dist/modern-ui-linux-x86_64.tar.gz'
+    archive=ROOT/'dist/chronicle-ui-linux-x86_64.tar.gz'
     require(sha(archive)==sha(work/'duplicate'/archive.name),'Linux release not byte reproducible')
     release=work/'release';release.mkdir()
     with tarfile.open(archive) as bundle:
         require(all(not Path(x.name).is_absolute() and '..' not in Path(x.name).parts and x.isfile() for x in bundle), 'Unsafe archive member')
         bundle.extractall(release,filter='data')
     checksum=checked(['sha256sum','-c','SHA256SUMS'],cwd=release)
-    require((release/'hack/plugins/modern-ui.plug.so').read_bytes()==(ROOT/'build/modern-ui.plug.so').read_bytes(),'Linux packaged plugin differs')
-    require((release/'hack/libdfhooks_modern_ui.so').read_bytes()==(ROOT/'build/libdfhooks_modern_ui.so').read_bytes(),'Linux packaged shim differs')
+    require((release/'hack/plugins/chronicle-ui.plug.so').read_bytes()==(ROOT/'build/chronicle-ui.plug.so').read_bytes(),'Linux packaged plugin differs')
+    require((release/'hack/libdfhooks_chronicle_ui.so').read_bytes()==(ROOT/'build/libdfhooks_chronicle_ui.so').read_bytes(),'Linux packaged shim differs')
     results['linux_release']={'path':str(archive.relative_to(ROOT)),'sha256':sha(archive),
         'byte_reproducible':True,'checksum_output':checksum.splitlines(),'entries':sorted(str(p.relative_to(release)) for p in release.rglob('*') if p.is_file()),'passed':True}
     windows=ROOT/'build-win'
     command=['bash',str(package),'--platform','windows-x64','--build-dir',str(windows),'--out-dir']
     checked(command+[str(ROOT/'dist')]);checked(command+[str(work/'duplicate')])
-    win_archive=ROOT/'dist/modern-ui-windows-x64.zip'
+    win_archive=ROOT/'dist/chronicle-ui-windows-x64.zip'
     require(sha(win_archive)==sha(work/'duplicate'/win_archive.name),'Windows release not byte reproducible')
     with zipfile.ZipFile(win_archive) as bundle:
-        expected={'hack/plugins/modern-ui.plug.dll','hack/dfhooks_modern_ui.dll','dfhooks_modern_ui.ini',
-                  'data/modern-ui/i18n/zh_CN_glossary.json','install_mod.ps1','README.md','SHA256SUMS'}
+        expected={'hack/plugins/chronicle-ui.plug.dll','hack/dfhooks_chronicle_ui.dll','dfhooks_chronicle_ui.ini',
+                  'data/chronicle-ui/i18n/zh_CN_glossary.json','install_mod.ps1','README.md','SHA256SUMS'}
         require(set(bundle.namelist())==expected,'Windows package entries mismatch')
         sums=bundle.read('SHA256SUMS').decode().splitlines()
         for row in sums:
             digest,name=row.split('  ',1)
             require(hashlib.sha256(bundle.read(name)).hexdigest()==digest,'Windows checksum failed: '+name)
-        require(bundle.read('hack/plugins/modern-ui.plug.dll')==(windows/'modern-ui.plug.dll').read_bytes(),'Windows packaged plugin differs')
-        require(bundle.read('hack/dfhooks_modern_ui.dll')==(windows/'dfhooks_modern_ui.dll').read_bytes(),'Windows packaged shim differs')
+        require(bundle.read('hack/plugins/chronicle-ui.plug.dll')==(windows/'chronicle-ui.plug.dll').read_bytes(),'Windows packaged plugin differs')
+        require(bundle.read('hack/dfhooks_chronicle_ui.dll')==(windows/'dfhooks_chronicle_ui.dll').read_bytes(),'Windows packaged shim differs')
     inspect=['python3',str(ROOT/'scripts/verify_plugin_abi.py'),'--inspect-pe','--expected','2']
-    good=checked(inspect+[str(windows/'modern-ui.plug.dll'),str(ROOT/'reference/win-deps/dfhack/hack/plugins/autobutcher.plug.dll')])
+    good=checked(inspect+[str(windows/'chronicle-ui.plug.dll'),str(ROOT/'reference/win-deps/dfhack/hack/plugins/autobutcher.plug.dll')])
     imports={}
-    for name in ('modern-ui.plug.dll','dfhooks_modern_ui.dll'):
+    for name in ('chronicle-ui.plug.dll','dfhooks_chronicle_ui.dll'):
         output=checked(['llvm-readobj','--coff-imports',str(windows/name)])
         names=re.findall(r'^  Name: (.+)$',output,re.M)
         allowed={'dfhack.dll','lua53.dll','sdl2.dll','kernel32.dll','user32.dll','msvcp140.dll','msvcp140_atomic_wait.dll','shell32.dll','imm32.dll','vcruntime140.dll','vcruntime140_1.dll'}
@@ -162,7 +162,7 @@ def installation(work, runtime, release, results):
     before=tree(runtime)
     install('--install');present=install('--status').splitlines()
     require(len(present)==4 and all(x.startswith('installed ') for x in present),'Release install status failed')
-    config=runtime/'dfhack-config/modern-ui.json';user=b'{"user_fixture":"retained exactly", "ui_scale": 1.25}\n';config.write_bytes(user)
+    config=runtime/'dfhack-config/chronicle-ui.json';user=b'{"user_fixture":"retained exactly", "ui_scale": 1.25}\n';config.write_bytes(user)
     install('--uninstall');absent=install('--status').splitlines()
     require(len(absent)==4 and all(x.startswith('missing ') for x in absent),'Release uninstall status failed')
     require(config.read_bytes()==user,'Uninstall removed or modified user config')
@@ -321,7 +321,7 @@ class Exercise:
         if not status(self.client)['in_dwarfmode_default']:
             lua(self.client,"require('gui').simulateInput(dfhack.gui.getCurViewscreen(true),'LEAVESCREEN')");self.frames(5)
         return {'held':held,'released':released,'passed':True}
-    def config(self): return json.loads((self.runtime/'dfhack-config/modern-ui.json').read_text())
+    def config(self): return json.loads((self.runtime/'dfhack-config/chronicle-ui.json').read_text())
     def memory(self):
         data=Path(f'/proc/{self.results["dwarfort_pid"]}/status').read_text()
         return {name:int(re.search(r'^'+name+r':\s+(\d+)',data,re.M)[1]) for name in ('VmRSS','RssAnon','VmSwap')}
@@ -372,12 +372,12 @@ def exercise(client, game, runtime, results):
     e.key('F9');require(status(client)['glossary_mode']=='lookup','F9 did not restore glossary')
     rejects=[]
     for action,chord in [('toggle_hud','Shift+F1'),('toggle_hud','Ctrl+Shift+F1'),('toggle_orders','F10')]:
-        outcome=client.command('modern-ui',['hotkey',action,chord])
+        outcome=client.command('chronicle-ui',['hotkey',action,chord])
         require(outcome['return_code']!=0 and outcome['text'].strip(),'Invalid hotkey accepted: '+repr(outcome))
         require(status(client)['hotkeys']==DEFAULTS,'Rejected binding mutated config')
         rejects.append({'action':action,'chord':chord,**outcome})
     results['cli_rejections']=rejects
-    for action,chord in [('toggle_hud','F11'),('toggle_orders','Alt+O')]: rpc(client,'modern-ui',['hotkey',action,chord])
+    for action,chord in [('toggle_hud','F11'),('toggle_orders','Alt+O')]: rpc(client,'chronicle-ui',['hotkey',action,chord])
     e.frames(8);saved=e.config()
     require(saved['hotkeys']['toggle_hud']=='F11' and saved['hotkeys']['toggle_orders']=='Alt+O','CLI hotkeys not persisted')
     e.key('F10');require(status(client)['hud_visible'] and '##ModernUiTopBar' in e.windows(),'Old F10 still hides HUD')
@@ -402,9 +402,9 @@ def exercise(client, game, runtime, results):
     e.label('settings','##ModernUiTopBar')
     results['interactive_recording']={'reserved_rejection_visible':True,'downstream_events':observed,'recorded':'F12','recorded_persisted_and_effective':True,'reset_bindings':e.config()['hotkeys'],'passed':True}
     # Disable detaches hooks and destroys frontend; enable reconstructs it from disk.
-    config_before=e.config();rpc(client,'modern-ui',['disable']);p1.base_frames(client,game,count=5)
+    config_before=e.config();rpc(client,'chronicle-ui',['disable']);p1.base_frames(client,game,count=5)
     require(not status(client)['enabled'],'Disable failed')
-    rpc(client,'modern-ui',['enable']);e.frames(20)
+    rpc(client,'chronicle-ui',['enable']);e.frames(20)
     require(status(client)['enabled'] and e.config()==config_before and status(client)['hotkeys']==DEFAULTS and '##ModernUiTopBar' in e.windows(),'Reattach/config recovery failed')
     results['disable_enable']={'config_exact':True,'render_restored':True,'passed':True}
     print('hotkeys, interactive capture, defaults and reattach passed',flush=True)
@@ -415,7 +415,7 @@ def exercise(client, game, runtime, results):
         e.send('resize',width,height,lw,lh);e.frames(15)
         for scale in (.85,1.0,1.25,1.5,2.0):
             e.send('resize',width,height,lw,lh)
-            rpc(client,'modern-ui',['scale',str(scale)]);e.frames(12)
+            rpc(client,'chronicle-ui',['scale',str(scale)]);e.frames(12)
             e.label('settings','##ModernUiTopBar');e.frames(5);ui=e.capture()
             require(ui['window']==[width,height] and ui['display']==[lw,lh],'Requested physical/logical geometry did not take effect: '+repr(ui.get('window'))+repr(ui['display']))
             windows={w['name']:w for w in ui['windows']};top=windows.get('##ModernUiTopBar')
@@ -453,7 +453,7 @@ def exercise(client, game, runtime, results):
     tuples={(tuple(x['window']),tuple(x['display']),x['scale']) for x in results['resolution_scale_matrix']}
     require(len(tuples)==25,'Resolution/scale matrix contains duplicate tuples')
     results['resolution_scale_unique_combinations']=len(tuples)
-    rpc(client,'modern-ui',['scale','1.0']);e.send('resize',1280,800,1280,800);e.frames(20)
+    rpc(client,'chronicle-ui',['scale','1.0']);e.send('resize',1280,800,1280,800);e.frames(20)
     # The spatial fixture changes native terrain while paused. Let original
     # support/building checks settle before the timed continuous benchmark.
     # A collapse announcement can pause the first native tick. Preserve its
@@ -475,8 +475,8 @@ print(require('json').encode(r))"""))
     require(settling['status']['citizens']==250 and settling['status']['hospital_zones']==2 and settling['status']['stockpiles']>=150,'Native settling damaged required fixture')
     # Warm every panel/theme/glossary path once before taking the RSS baseline.
     def cycle(index):
-        rpc(client,'modern-ui',['theme','parchment' if index%2 else 'warm'])
-        rpc(client,'modern-ui',['glossary','original' if index%2 else 'lookup'])
+        rpc(client,'chronicle-ui',['theme','parchment' if index%2 else 'warm'])
+        rpc(client,'chronicle-ui',['glossary','original' if index%2 else 'lookup'])
         e.label('settings','##ModernUiTopBar');require('##ModernUiSettingsDrawer' in e.windows(),'Stress settings absent')
         e.label('settings','##ModernUiTopBar')
         for key,panel in panel_keys:
@@ -491,8 +491,8 @@ print(require('json').encode(r))"""))
             e.frames(6);e.key(key,0x40);require(panel not in e.windows(),'Stress panel failed to close: '+panel)
     # Warm all atlas sizes and both theme command aliases before measuring the plateau.
     for index,scale in enumerate((.85,1.0,1.25,1.5,2.0)):
-        rpc(client,'modern-ui',['scale',str(scale)]);cycle(index)
-    rpc(client,'modern-ui',['scale','1.0']);e.frames(20)
+        rpc(client,'chronicle-ui',['scale',str(scale)]);cycle(index)
+    rpc(client,'chronicle-ui',['scale','1.0']);e.frames(20)
     require(lua(client,'print(df.global.pause_state)')=='false','Native simulation paused during warmup')
     stress={'samples':[],'rounds':24,'round_seconds':31,'minimum_soak_seconds':720,
             'minimum_rendered_frames':8000,'minimum_native_frames':30000,'hook_reattach_rounds':[]}
@@ -513,10 +513,10 @@ print(require('json').encode(r))"""))
     cycles=0
     for index in range(1,25):
         deadline=started+index*31
-        rpc(client,'modern-ui',['scale',str((1.0,1.25,1.5,2.0,.85)[index%5])])
+        rpc(client,'chronicle-ui',['scale',str((1.0,1.25,1.5,2.0,.85)[index%5])])
         if index%4==0:
-            rpc(client,'modern-ui',['disable']);p1.base_frames(client,game,count=5)
-            rpc(client,'modern-ui',['enable']);e.frames(20);stress['hook_reattach_rounds'].append(index)
+            rpc(client,'chronicle-ui',['disable']);p1.base_frames(client,game,count=5)
+            rpc(client,'chronicle-ui',['enable']);e.frames(20);stress['hook_reattach_rounds'].append(index)
         cycle_started=time.monotonic();cycle(index);cycles+=1
         cycle_seconds=time.monotonic()-cycle_started
         while deadline-time.monotonic()>max(8.0,2*cycle_seconds+3.0):
@@ -524,7 +524,7 @@ print(require('json').encode(r))"""))
             cycle_seconds=max(cycle_seconds,time.monotonic()-cycle_started)
         # Compare like-for-like font/texture states. All modules and every atlas
         # size are still exercised above; each timed sample uses the same size.
-        rpc(client,'modern-ui',['scale','1.0']);e.frames(10)
+        rpc(client,'chronicle-ui',['scale','1.0']);e.frames(10)
         while time.monotonic()<deadline:
             e.frames(3)
         value=sample(index)
@@ -607,7 +607,7 @@ def runtime_libraries(work,runtime,results):
             ':'.join(map(str,search)),'--list',str(binary)]
     def inspect(loader,search):
         inspected={}
-        for binary in (runtime/'hack/libdfhack.so',runtime/'hack/plugins/modern-ui.plug.so',runtime/'hack/libdfhooks_modern_ui.so'):
+        for binary in (runtime/'hack/libdfhack.so',runtime/'hack/plugins/chronicle-ui.plug.so',runtime/'hack/libdfhooks_chronicle_ui.so'):
             run=subprocess.run(isolated(loader,search,binary),capture_output=True,text=True,timeout=30)
             inspected[binary.name]={'exit_code':run.returncode,'stdout':run.stdout,'stderr':run.stderr}
         return inspected
@@ -654,7 +654,7 @@ def runtime_libraries(work,runtime,results):
     def versions(binary):
         output=checked(['readelf','-V',str(binary)])
         return {family:max([tuple(map(int,v.split('.'))) for v in re.findall(r'Name: '+family+r'_([0-9.]+)',output)],default=(0,)) for family in ('GLIBC','GLIBCXX','CXXABI')}
-    baseline=versions(runtime/'hack/libdfhack.so');plugin=versions(runtime/'hack/plugins/modern-ui.plug.so')
+    baseline=versions(runtime/'hack/libdfhack.so');plugin=versions(runtime/'hack/plugins/chronicle-ui.plug.so')
     require(all(plugin[k]<=baseline[k] for k in baseline),'Plugin exceeds official symbol baseline')
     results['linux_runtime']={'official_baseline':baseline,'plugin_required':plugin,'plugin_within_official_baseline':True,
         'pure_soldier_passed':pure_pass,'overrides':supplied,'inspection':resolved,
@@ -669,7 +669,7 @@ def run_case(results, work, unit, release):
     shutil.copytree(p1.GAME,runtime,symlinks=True)
     shutil.copytree(p1.HACK/'hack',runtime/'hack',symlinks=True)
     (work/'steamapps/workshop').symlink_to(p1.WORKSHOP,target_is_directory=True)
-    for name in ('dfhooks_dfhack.ini','dfhack-config','hack/plugins','data/modern-ui','prefs','save'):
+    for name in ('dfhooks_dfhack.ini','dfhack-config','hack/plugins','data/chronicle-ui','prefs','save'):
         require((runtime/name).resolve().is_relative_to(work),f'Writable path escapes sandbox: {name}')
     (runtime/'dfhooks_dfhack.ini').write_text('./hack/libdfhooks_dfhack.so\n')
     (runtime/'home').mkdir();(runtime/'prefs').mkdir(exist_ok=True)
@@ -680,7 +680,7 @@ def run_case(results, work, unit, release):
     defaults=re.sub(r'\[WINDOWEDY:[^]]+\]', '[WINDOWEDY:800]', defaults)
     (runtime/'prefs/init.txt').write_text(defaults)
     config=runtime/'dfhack-config';config.mkdir(exist_ok=True)
-    for name in ('modern-ui.json','modern-ui-glossary.json','remote-server.json'): (config/name).unlink(missing_ok=True)
+    for name in ('chronicle-ui.json','chronicle-ui-glossary.json','remote-server.json'): (config/name).unlink(missing_ok=True)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     (config/'remote-server.json').write_text(json.dumps({'allow_remote':False,'port':port})+'\n')
@@ -688,7 +688,7 @@ def run_case(results, work, unit, release):
     installation(work,runtime,release,results)
     results['steam_mount_options']=checked(sandbox(work,runtime)+['findmnt','-T',str(p1.STEAM),'-n','-o','OPTIONS']).strip()
     require('ro' in results['steam_mount_options'].split(','),'Steam is writable in sandbox')
-    results['artifact_sha256']={name:hashlib.sha256((ROOT/'build'/name).read_bytes()).hexdigest() for name in ('modern-ui.plug.so','libdfhooks_modern_ui.so')}
+    results['artifact_sha256']={name:hashlib.sha256((ROOT/'build'/name).read_bytes()).hexdigest() for name in ('chronicle-ui.plug.so','libdfhooks_chronicle_ui.so')}
     loader,library_paths=runtime_libraries(work,runtime,results)
     flags=shlex.split(checked(['pkg-config','--cflags','--libs','sdl2']))
     common=['-std=c++20','-DLINUX_BUILD','-DUSE_FMTLIB','-I'+str(ROOT/'include'),'-I'+str(ROOT/'src'),
@@ -696,7 +696,7 @@ def run_case(results, work, unit, release):
             str(ROOT/'src/bridge/linux_glibc_compat.cpp'),
             *['-Wl,--wrap='+symbol for symbol in ('acosf','atan2f','sqrtf','fmodf','hypotf','__isoc23_sscanf','dlopen','dlsym','dlclose',
               '_ZSt21ios_base_library_initv','_ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE15_M_replace_coldEPcmPKcmm','__cxa_call_terminate')]]
-    debug=checked(['gdb','-nx','-batch','-quiet',str(ROOT/'build/modern-ui.plug.so'),
+    debug=checked(['gdb','-nx','-batch','-quiet',str(ROOT/'build/chronicle-ui.plug.so'),
         '-ex',"p/x &'modern_ui::(anonymous namespace)::state'.frontend",
         '-ex',"p/x & (('modern_ui::UiFrontend'*)0)->impl_",
         '-ex',"p/x & (('modern_ui::UiFrontend::Impl'*)0)->imgui_ctx"])

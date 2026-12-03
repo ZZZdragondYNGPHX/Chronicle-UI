@@ -2,6 +2,7 @@
 
 #include "font_manager.h"
 #include "i18n.h"
+#include "icon_atlas.h"
 #include "modern_ui/contracts.h"
 #include "theme.h"
 
@@ -38,7 +39,8 @@ public:
                 const ThemePalette& palette,
                 std::vector<UiCommand>& out_commands,
                 ImVec2* out_win_pos = nullptr,
-                ImVec2* out_win_size = nullptr);
+                ImVec2* out_win_size = nullptr,
+                const IconAtlas* icons = nullptr);
 
 private:
     enum class StateFilter : uint8_t {
@@ -76,7 +78,9 @@ private:
 
     void renderQuickCreateBar(float scale,
                               const WorkOrdersSnapshot& orders,
+                              const FontManager& fonts,
                               const ThemePalette& palette,
+                              const IconAtlas* icons,
                               std::vector<UiCommand>& out_commands);
 
     void renderQueuePane(float width,
@@ -86,6 +90,7 @@ private:
                          const ModConfig& config,
                          const I18nManager& i18n,
                          const ThemePalette& palette,
+                         const IconAtlas* icons,
                          std::vector<UiCommand>& out_commands);
 
     void renderDetailPane(float width,
@@ -96,6 +101,7 @@ private:
                           const I18nManager& i18n,
                           const FontManager& fonts,
                           const ThemePalette& palette,
+                          const IconAtlas* icons,
                           std::vector<UiCommand>& out_commands);
 
     bool open_ = false;

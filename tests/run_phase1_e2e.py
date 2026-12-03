@@ -328,8 +328,8 @@ def installation_status(expected, work, runtime):
     rows = [line.split(maxsplit=1) for line in text.splitlines()]
     require(len(rows) == 4 and all(row[0] == expected for row in rows), text)
     expected_paths = {str(runtime / name) for name in (
-        'hack/plugins/modern-ui.plug.so', 'hack/libdfhooks_modern_ui.so',
-        'dfhooks_modern_ui.ini', 'data/modern-ui/i18n/zh_CN_glossary.json')}
+        'hack/plugins/chronicle-ui.plug.so', 'hack/libdfhooks_chronicle_ui.so',
+        'dfhooks_chronicle_ui.ini', 'data/chronicle-ui/i18n/zh_CN_glossary.json')}
     require({row[1] for row in rows} == expected_paths, text)
     return text.splitlines()
 
@@ -354,7 +354,7 @@ def verify_peer(client, runtime):
 
 
 def status(client):
-    return json.loads(rpc(client, 'modern-ui', ['status', '--json'])['text'])
+    return json.loads(rpc(client, 'chronicle-ui', ['status', '--json'])['text'])
 
 
 def wait_for(game, label, predicate, timeout=20):
@@ -389,7 +389,7 @@ def base_frames(client, game, count=4):
 
 def consistent_config(client, runtime, expected):
     live = status(client)
-    saved = json.loads((runtime / 'dfhack-config/modern-ui.json').read_text())
+    saved = json.loads((runtime / 'dfhack-config/chronicle-ui.json').read_text())
     for key in CONFIG_KEYS:
         require(live[key] == saved[key], f'Config mismatch {key}: {live} / {saved}')
     for key, value in expected.items():
@@ -476,7 +476,7 @@ end
     results['native_food_stocks']=ingredients
     require(ingredients['FOOD']==0 and ingredients['DRINK']>0 and ingredients['PLANT']+ingredients['MEAT']+ingredients['FISH']>0,str(ingredients))
     require(loaded['food']==60 and loaded['drinks']==60,str(loaded))
-    rpc(client,'modern-ui',['scale','1.5'])
+    rpc(client,'chronicle-ui',['scale','1.5'])
     advance(client,game,count=8)
     lua(client,'phase1_input("capture_arm")')
     advance(client,game,count=4)
@@ -495,7 +495,7 @@ end
     require(labels[0]['pixels']!=labels[1]['pixels'] and labels[0]['sha256']!=labels[1]['sha256'] and labels[0]['brightness_mask_sha256']!=labels[1]['brightness_mask_sha256'],'Chinese labels degraded to identical .notdef boxes')
     for label in labels: del label['pixels']
     pixels['distinct_chinese_glyphs']=True
-    rpc(client,'modern-ui',['scale','1.0'])
+    rpc(client,'chronicle-ui',['scale','1.0'])
     advance(client,game,count=8)
     # Prove downstream delivery with deltas, excluding earlier hotkey exercises.
     def downstream():
@@ -587,11 +587,11 @@ print(require('json').encode({x=target.x,y=target.y,z=target.z,previous_z=z,repo
 
 def run_case(results, work, unit):
     prefix=work/'cmake-install'
-    prefix.mkdir();(prefix/'libdfhooks_modern_ui.so').write_bytes(b'legacy cmake install fixture')
+    prefix.mkdir();(prefix/'libdfhooks_chronicle_ui.so').write_bytes(b'legacy cmake install fixture')
     try:
         results['cmake_install_output']=checked(sandbox(work,prefix)+['--bind',str(ROOT/'build'),str(ROOT/'build'),'cmake','--install',str(ROOT/'build'),'--prefix',str(prefix)])
-        require(not (prefix/'libdfhooks_modern_ui.so').exists(),'CMake install left legacy root shim')
-        require((prefix/'hack/libdfhooks_modern_ui.so').is_file(),'CMake install missing hack shim')
+        require(not (prefix/'libdfhooks_chronicle_ui.so').exists(),'CMake install left legacy root shim')
+        require((prefix/'hack/libdfhooks_chronicle_ui.so').is_file(),'CMake install missing hack shim')
         results['cmake_install_legacy_cleanup_passed']=True
     finally:
         (ROOT/'build/install_manifest.txt').unlink(missing_ok=True)
@@ -601,7 +601,7 @@ def run_case(results, work, unit):
     shutil.copytree(HACK / 'hack', runtime / 'hack', symlinks=True)
     (work / 'steamapps/workshop').symlink_to(WORKSHOP, target_is_directory=True)
     # Refuse to write through any inherited symlink to the real installation.
-    for name in ('dfhooks_dfhack.ini', 'dfhack-config', 'hack/plugins', 'data/modern-ui'):
+    for name in ('dfhooks_dfhack.ini', 'dfhack-config', 'hack/plugins', 'data/chronicle-ui'):
         require((runtime / name).resolve().is_relative_to(work.resolve()),
                 f'Writable runtime path escapes sandbox: {name}')
     (runtime / 'dfhooks_dfhack.ini').write_text('./hack/libdfhooks_dfhack.so\n')
@@ -613,8 +613,8 @@ def run_case(results, work, unit):
     (runtime/'prefs/world_gen.txt').write_text(POCKET_WORLD)
     config_dir = runtime / 'dfhack-config'
     config_dir.mkdir(exist_ok=True)
-    # Verify defaults, independent of the user's saved modern-ui settings.
-    for name in ('modern-ui.json', 'modern-ui-glossary.json'):
+    # Verify defaults, independent of the user's saved chronicle-ui settings.
+    for name in ('chronicle-ui.json', 'chronicle-ui-glossary.json'):
         (config_dir / name).unlink(missing_ok=True)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -631,20 +631,20 @@ def run_case(results, work, unit):
     separate = work/'separate-dfhack'
     (separate/'hack/plugins').mkdir(parents=True)
     install('--install',work,runtime,dfhack=separate)
-    require((runtime/'dfhooks_modern_ui.ini').read_text().strip()==os.path.relpath(separate/'hack/libdfhooks_modern_ui.so',runtime),'Separate DFHack loader path')
-    require((separate/'hack/libdfhooks_modern_ui.so').is_file(),'Separate DFHack shim install')
+    require((runtime/'dfhooks_chronicle_ui.ini').read_text().strip()==os.path.relpath(separate/'hack/libdfhooks_chronicle_ui.so',runtime),'Separate DFHack loader path')
+    require((separate/'hack/libdfhooks_chronicle_ui.so').is_file(),'Separate DFHack shim install')
     install('--uninstall',work,runtime,dfhack=separate)
     results['separate_dfhack_install_passed']=True
-    (runtime/'libdfhooks_modern_ui.so').write_bytes(b'legacy fixture')
+    (runtime/'libdfhooks_chronicle_ui.so').write_bytes(b'legacy fixture')
     results['install_output'] = install('--install', work, runtime)
-    require(not (runtime/'libdfhooks_modern_ui.so').exists(),'Legacy root shim survived migration')
+    require(not (runtime/'libdfhooks_chronicle_ui.so').exists(),'Legacy root shim survived migration')
     results['legacy_shim_migration_passed']=True
     results['installed'] = installation_status('installed', work, runtime)
     results['steam_mount_options'] = checked(sandbox(work, runtime) + [
         'findmnt', '-T', str(STEAM), '-n', '-o', 'OPTIONS']).strip()
     require('ro' in results['steam_mount_options'].split(','), 'Real Steam mount is writable')
     results['artifact_sha256'] = {name: hashlib.sha256((ROOT / 'build' / name).read_bytes()).hexdigest()
-                                  for name in ('modern-ui.plug.so', 'libdfhooks_modern_ui.so', 'dfhooks_modern_ui.ini')}
+                                  for name in ('chronicle-ui.plug.so', 'libdfhooks_chronicle_ui.so', 'dfhooks_chronicle_ui.ini')}
     command = [
         'systemd-run', '--user', '--quiet', '--wait', '--collect', '--pipe',
         '--unit=' + unit, '-p', 'MemoryMax=4G', '-p', 'MemorySwapMax=512M',
@@ -704,12 +704,12 @@ def run_case(results, work, unit):
                     ('glossary', 'original', 'glossary_mode', 'original'), ('glossary', 'lookup', 'glossary_mode', 'lookup'),
                     ('scale', '1.25', 'ui_scale', 1.25), ('scale', '1.0', 'ui_scale', 1.0)):
                 baseline = status(client)['rendered_frames']
-                rpc(client, 'modern-ui', [action, value])
+                rpc(client, 'chronicle-ui', [action, value])
                 advance(client, game, baseline, count=5)
-                results['config_transitions'].append({'command': f'modern-ui {action} {value}',
+                results['config_transitions'].append({'command': f'chronicle-ui {action} {value}',
                                                       **consistent_config(client, runtime, {key: expected})})
             for value in ('slate', 'invalid'):
-                rejected = client.command('modern-ui', ['theme', value])
+                rejected = client.command('chronicle-ui', ['theme', value])
                 require(rejected['return_code'] != 0, f'Unknown theme accepted: {value}: {rejected}')
                 consistent_config(client, runtime, {'theme': 'parchment'})
             # Build and load an input-only module after normal startup is proven.
@@ -758,13 +758,13 @@ def run_case(results, work, unit):
                                                'dimensions': dimensions, **consistent_config(client, runtime, {'hud_visible': True})})
             fortress_case(results,client,game,runtime,work,key)
             results['lifecycle'] = []
-            rpc(client, 'modern-ui', ['disable'])
+            rpc(client, 'chronicle-ui', ['disable'])
             graphics = base_frames(client, game)
             disabled = status(client)
             require(disabled['enabled'] is False, str(disabled))
             graphics += base_frames(client, game)[1:]
             require(status(client)['rendered_frames'] == disabled['rendered_frames'], 'Disabled plugin still renders')
-            rpc(client, 'modern-ui', ['enable'])
+            rpc(client, 'chronicle-ui', ['enable'])
             resumed = advance(client, game, disabled['rendered_frames'], count=10)
             require(resumed['enabled'] is True and resumed['event_shim_connected'] is True, str(resumed))
             results['lifecycle'].append({'disabled_status':disabled,'base_game_frame_timestamps':graphics,
@@ -772,14 +772,14 @@ def run_case(results, work, unit):
             before=status(client)
             require(before['enabled'] is True,'Direct unload must start enabled')
             hooks_before=json.loads(lua(client,'print(phase1_input("hook_state",select(2,df.sizeof(df.global.enabler.renderer))))'))
-            require(all('modern-ui.plug.so' in hooks_before[k] for k in ('render','mouse')),str(hooks_before))
+            require(all('chronicle-ui.plug.so' in hooks_before[k] for k in ('render','mouse')),str(hooks_before))
             record={'enabled_before_first_unload':before,'hooks_before':hooks_before,
-                    'plug_before':rpc(client,'plug',['modern-ui'])['text']}
+                    'plug_before':rpc(client,'plug',['chronicle-ui'])['text']}
             results['lifecycle'].append(record)
-            record['first_unload']=client.command('unload',['modern-ui'])
+            record['first_unload']=client.command('unload',['chronicle-ui'])
             require(record['first_unload']['return_code']!=0,str(record['first_unload']))
-            record['plug_after_first_unload']=rpc(client,'plug',['modern-ui'])['text']
-            require(re.search(r'modern-ui\s+loaded\s+\d+\s+disabled',record['plug_after_first_unload']),str(record))
+            record['plug_after_first_unload']=rpc(client,'plug',['chronicle-ui'])['text']
+            require(re.search(r'chronicle-ui\s+loaded\s+\d+\s+disabled',record['plug_after_first_unload']),str(record))
             # PluginManager forwards the plugin's refusal to its console stream;
             # the RPC response itself only contains the generic "unload failed".
             record['refusal_log']=[line for line in (runtime/'stderr.log').read_text().splitlines()
@@ -788,27 +788,27 @@ def run_case(results, work, unit):
             record['frames_between_unloads']=base_frames(client,game,count=10)
             record['hooks_after_sdl_cleanup']=json.loads(lua(client,'print(phase1_input("hook_state",select(2,df.sizeof(df.global.enabler.renderer))))'))
             require(record['hooks_after_sdl_cleanup']['sdl_loops']>hooks_before['sdl_loops'],'SDL loop did not advance')
-            require(all('modern-ui.plug.so' not in record['hooks_after_sdl_cleanup'][k] for k in ('render','mouse')),str(record))
-            record['second_unload']=rpc(client,'unload',['modern-ui'])
-            record['plug_after']=rpc(client,'plug',['modern-ui'])['text']
-            require(re.search(r'modern-ui\s+unloaded\s+0\s+n/a',record['plug_after']),record['plug_after'])
+            require(all('chronicle-ui.plug.so' not in record['hooks_after_sdl_cleanup'][k] for k in ('render','mouse')),str(record))
+            record['second_unload']=rpc(client,'unload',['chronicle-ui'])
+            record['plug_after']=rpc(client,'plug',['chronicle-ui'])['text']
+            require(re.search(r'chronicle-ui\s+unloaded\s+0\s+n/a',record['plug_after']),record['plug_after'])
             record['frames_after_unload']=base_frames(client,game,count=10)
             lua(client,'phase1_input("key","F9",true);phase1_input("key","F9",true,0,1);phase1_input("key","F9",false)')
             record['frames_after_unloaded_input']=base_frames(client,game)
-            require(json.loads((config_dir/'modern-ui.json').read_text())['glossary_mode']=='lookup','Unloaded callback persisted input')
-            require(client.command('modern-ui',['status','--json'])['return_code']!=0,'Unloaded command still registered')
+            require(json.loads((config_dir/'chronicle-ui.json').read_text())['glossary_mode']=='lookup','Unloaded callback persisted input')
+            require(client.command('chronicle-ui',['status','--json'])['return_code']!=0,'Unloaded command still registered')
         results['shutdown'] = shutdown(port, runtime)
         results['session_exit_code'] = game.wait(timeout=15)
         results['game_exit_code'] = int((work/'game.exit').read_text())
         require(results['game_exit_code'] == 154, f'Expected DFHack die exit 154, got {game.returncode}')
         stopped = True
-        (runtime/'libdfhooks_modern_ui.so').write_bytes(b'legacy uninstall fixture')
+        (runtime/'libdfhooks_chronicle_ui.so').write_bytes(b'legacy uninstall fixture')
         results['uninstall_output'] = install('--uninstall', work, runtime)
-        require(not (runtime/'libdfhooks_modern_ui.so').exists(),'Legacy root shim survived uninstall')
+        require(not (runtime/'libdfhooks_chronicle_ui.so').exists(),'Legacy root shim survived uninstall')
         results['uninstalled'] = installation_status('missing', work, runtime)
-        require((config_dir / 'modern-ui.json').is_file(), 'Uninstall removed user config')
+        require((config_dir / 'chronicle-ui.json').is_file(), 'Uninstall removed user config')
         results['config_retained_after_uninstall'] = True
-        require(results['downstream_hotkeys']['passed'], 'Native chainloader delivered modern hotkeys to priority 0 despite modern-ui priority 200; see downstream_hotkeys')
+        require(results['downstream_hotkeys']['passed'], 'Native chainloader delivered modern hotkeys to priority 0 despite chronicle-ui priority 200; see downstream_hotkeys')
     finally:
         if game is not None and game.poll() is None:
             try:

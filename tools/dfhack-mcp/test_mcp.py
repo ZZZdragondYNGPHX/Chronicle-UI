@@ -17,7 +17,7 @@ class StaticTests(unittest.TestCase):
     def test_native_input_routes_through_dfhack(self):
         with patch.object(server, 'dfhack_run_command', return_value={'return_code': 0}) as run:
             server.call_tool('dfhack_input', {'action': 'down', 'values': ['200', '100', '1']})
-            run.assert_called_once_with('modern-ui', ['input', 'down', '200', '100', '1'], '127.0.0.1', 5000)
+            run.assert_called_once_with('chronicle-ui', ['input', 'down', '200', '100', '1'], '127.0.0.1', 5000)
 
     def test_capture_requires_new_absolute_png(self):
         for path in ('relative.png', str(Path(__file__).resolve())):

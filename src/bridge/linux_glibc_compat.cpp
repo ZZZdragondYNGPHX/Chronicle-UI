@@ -19,6 +19,7 @@ BASE(sqrtf, float, (float));
 BASE(fmodf, float, (float, float));
 BASE(hypotf, float, (float, float));
 BASE(vsscanf, int, (const char*, const char*, va_list));
+BASE(strtol, long, (const char*, char**, int));
 BASE(dlopen, void*, (const char*, int));
 BASE(dlsym, void*, (void*, const char*));
 BASE(dlclose, int, (void*));
@@ -31,6 +32,9 @@ float __wrap_hypotf(float x, float y) { return baseline_hypotf(x, y); }
 void* __wrap_dlopen(const char* name, int flags) { return baseline_dlopen(name, flags); }
 void* __wrap_dlsym(void* handle, const char* name) { return baseline_dlsym(handle, name); }
 int __wrap_dlclose(void* handle) { return baseline_dlclose(handle); }
+long __wrap___isoc23_strtol(const char* nptr, char** endptr, int base) {
+    return baseline_strtol(nptr, endptr, base);
+}
 int __wrap___isoc23_sscanf(const char* input, const char* format, ...) {
     va_list args;
     va_start(args, format);

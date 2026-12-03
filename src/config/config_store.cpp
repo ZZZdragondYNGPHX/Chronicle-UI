@@ -140,7 +140,7 @@ std::string jsonQuote(const std::string& value) {
     }
     return out+'"';
 }
-ConfigStore::ConfigStore(std::filesystem::path root):path_(std::move(root)/"dfhack-config"/"modern-ui.json") {}
+ConfigStore::ConfigStore(std::filesystem::path root):path_(std::move(root)/"dfhack-config"/"chronicle-ui.json") {}
 bool ConfigStore::load(ModConfig& config,std::string& error) const {
     error.clear();
     try {

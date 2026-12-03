@@ -122,7 +122,7 @@ using df::global::game;
 using PF=df::entity_position_flags;
 using PR=df::entity_position_responsibility;
 using BT=df::building_type;
-bool fail(color_ostream& out,const std::string& error) { out.printerr("modern-ui: {}\n",error); return false; }
+bool fail(color_ostream& out,const std::string& error) { out.printerr("chronicle-ui: {}\n",error); return false; }
 template<class T,class V> bool has(const std::vector<T>& v,const V& value) { return std::find(v.begin(),v.end(),value)!=v.end(); }
 template<class T> void insertId(std::vector<T>& v,T value) { if(!has(v,value)) v.insert(std::lower_bound(v.begin(),v.end(),value),value); }
 template<class T> void insertObject(std::vector<T*>& v,T* value) {

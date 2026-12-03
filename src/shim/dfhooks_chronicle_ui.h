@@ -10,9 +10,9 @@
 union SDL_Event;
 extern "C" {
 extern MODERN_UI_SHIM_API const int32_t dfhooks_priority;
-MODERN_UI_SHIM_API void modern_ui_register_sdl_event_callback(bool (*callback)(const SDL_Event*));
-MODERN_UI_SHIM_API void modern_ui_register_sdl_loop_callback(void (*callback)());
-MODERN_UI_SHIM_API void modern_ui_register_sim_update_callback(void (*callback)());
+MODERN_UI_SHIM_API void chronicle_ui_register_sdl_event_callback(bool (*callback)(const SDL_Event*));
+MODERN_UI_SHIM_API void chronicle_ui_register_sdl_loop_callback(void (*callback)());
+MODERN_UI_SHIM_API void chronicle_ui_register_sim_update_callback(void (*callback)());
 MODERN_UI_SHIM_API bool dfhooks_sdl_event(SDL_Event* event);
 MODERN_UI_SHIM_API void dfhooks_sdl_loop();
 MODERN_UI_SHIM_API void dfhooks_update();

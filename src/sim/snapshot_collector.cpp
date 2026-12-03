@@ -107,6 +107,10 @@ void unitCard(SelectedUnitCard& card,df::unit* unit) {
     if(!unit) return;
     card.present=true; card.unit_id=unit->id; card.pos=coord(DFHack::Units::getPosition(unit));
     card.display_name=DF2UTF(DFHack::Translation::translateName(&unit->name));
+    card.race_name=DF2UTF(DFHack::Units::getRaceName(unit));
+    card.sex=static_cast<int8_t>(unit->sex); card.is_animal=DFHack::Units::isAnimal(unit);
+    if(df::global::cur_year && unit->birth_year>=0)
+        card.age_years=std::max(0,*df::global::cur_year-unit->birth_year);
     card.raw_profession=DF2UTF(DFHack::Units::getProfessionName(unit));
     card.current_job=unit->job.current_job?DF2UTF(DFHack::Job::getName(unit->job.current_job)):"Idle";
     card.hungry=unit->counters2.hunger_timer>=50000; card.thirsty=unit->counters2.thirst_timer>=25000;
@@ -199,7 +203,7 @@ void SnapshotCollector::collectLabor() {
         detail.no_modify = wd->flags.bits.no_modify;
         detail.cannot_be_everybody = wd->flags.bits.cannot_be_everybody;
         detail.is_autolabor_managed = wd->name.rfind("auto:", 0) == 0;
-        detail.is_modern_ui_managed = wd->name.rfind("modern-ui:", 0) == 0;
+        detail.is_modern_ui_managed = wd->name.rfind("chronicle-ui:", 0) == 0 || wd->name.rfind("modern-ui:", 0) == 0;
         detail.allowed_labors = wd->allowed_labors;
         detail.assigned_unit_ids = wd->assigned_units;
         std::sort(detail.assigned_unit_ids.begin(), detail.assigned_unit_ids.end());

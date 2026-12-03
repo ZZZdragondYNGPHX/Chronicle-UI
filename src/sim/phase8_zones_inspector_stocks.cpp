@@ -124,7 +124,7 @@ using JT = df::job_type;
 using XY = std::pair<int,int>;
 using Tiles = std::set<XY>;
 bool flux(df::inorganic_raw* raw);
-bool fail(color_ostream& out,const std::string& text) { out.printerr("modern-ui: {}\n",text); return false; }
+bool fail(color_ostream& out,const std::string& text) { out.printerr("chronicle-ui: {}\n",text); return false; }
 template<class T,class U> void eraseValue(std::vector<T>& values, const U& value) { std::erase(values,value); }
 template<class T> void member(std::vector<T>& values, const T& value, bool enabled) {
     eraseValue(values,value);
@@ -1284,7 +1284,7 @@ bool stocksCommand(CommandType type,const Phase8CommandPayload& p,color_ostream&
         }
         changed=true;
     }
-    if(melt_rejected) out.printerr("modern-ui: {} stock items cannot be melted.\n",melt_rejected);
+    if(melt_rejected) out.printerr("chronicle-ui: {} stock items cannot be melted.\n",melt_rejected);
     if(changed) Job::checkDesignationsNow();
     return changed;
 }

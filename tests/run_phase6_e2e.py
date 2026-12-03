@@ -455,7 +455,7 @@ def exercise_phase6(client, game, runtime, work, results):
 
     # Enable emergency debug legacy-passthrough: vanilla top & bottom UI tiles reappear!
     d.send('tile_probe_reset')
-    rpc(client, 'modern-ui', ['legacy-passthrough', 'on'])
+    rpc(client, 'chronicle-ui', ['legacy-passthrough', 'on'])
     d.frames(12)
     passthru_st = status(client)
     probe_passthru = json.loads(d.send('tile_probe_read'))
@@ -468,7 +468,7 @@ def exercise_phase6(client, game, runtime, work, results):
             f'Framebuffer did not show stripped vanilla top/bottom UI difference: top={vanilla_top_diff}, bottom={vanilla_bottom_diff}')
 
     # Turn legacy-passthrough back off & restore HUD (F10):
-    rpc(client, 'modern-ui', ['legacy-passthrough', 'off'])
+    rpc(client, 'chronicle-ui', ['legacy-passthrough', 'off'])
     d.frames(10)
     d.send('tile_probe_reset')
     d.frames(10)
@@ -707,10 +707,10 @@ vs.open=true;vs.active_sheet=df.view_sheet_type.UNIT;vs.active_id=phase2_ids[1]
                                       lambda: autosave_held_under_modal(mid_sav_hashes), 120)
     d.frames(4)
     require(status(client)['map_loaded'], 'Modal wait branch did not keep fortress loaded across subsequent ticks')
-    rpc(client, 'modern-ui', ['disable'])
+    rpc(client, 'chronicle-ui', ['disable'])
     lua(client, "require('gui').simulateInput(dfhack.gui.getCurViewscreen(true),'LEAVESCREEN')")
     p1.base_frames(client, game, count=8)
-    rpc(client, 'modern-ui', ['enable'])
+    rpc(client, 'chronicle-ui', ['enable'])
     d.frames(10)
     after_reenable_st = status(client)
     require(after_reenable_st['in_fortress_mode'] and after_reenable_st['map_loaded'] and after_reenable_st['ui_takeover_active'],
@@ -860,7 +860,7 @@ def run_case(results, work, unit):
     (runtime / 'prefs/init.txt').write_text(defaults)
     config = runtime / 'dfhack-config'
     config.mkdir(exist_ok=True)
-    for name in ('modern-ui.json', 'modern-ui-glossary.json', 'remote-server.json'):
+    for name in ('chronicle-ui.json', 'chronicle-ui-glossary.json', 'remote-server.json'):
         (config / name).unlink(missing_ok=True)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -885,7 +885,7 @@ def run_case(results, work, unit):
         )],
     ]
     debug = checked([
-        'gdb', '-nx', '-batch', '-quiet', str(ROOT / 'build/modern-ui.plug.so'),
+        'gdb', '-nx', '-batch', '-quiet', str(ROOT / 'build/chronicle-ui.plug.so'),
         '-ex', "p/x &'modern_ui::(anonymous namespace)::state'.frontend",
         '-ex', "p/x & (('modern_ui::UiFrontend'*)0)->impl_",
         '-ex', "p/x & (('modern_ui::UiFrontend::Impl'*)0)->imgui_ctx",

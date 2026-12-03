@@ -1,0 +1,487 @@
+{
+  "width": 1536,
+  "height": 1280,
+  "cell_size": 128,
+  "icons": {
+    "desig_mine": {
+      "col": 0,
+      "row": 0
+    },
+    "desig_channel": {
+      "col": 1,
+      "row": 0
+    },
+    "desig_up_stair": {
+      "col": 2,
+      "row": 0
+    },
+    "desig_down_stair": {
+      "col": 3,
+      "row": 0
+    },
+    "desig_up_down_stair": {
+      "col": 4,
+      "row": 0
+    },
+    "desig_ramp": {
+      "col": 5,
+      "row": 0
+    },
+    "desig_chop_trees": {
+      "col": 6,
+      "row": 0
+    },
+    "desig_gather_plants": {
+      "col": 7,
+      "row": 0
+    },
+    "desig_smooth_stone": {
+      "col": 8,
+      "row": 0
+    },
+    "desig_engrave_stone": {
+      "col": 9,
+      "row": 0
+    },
+    "desig_carve_fortification": {
+      "col": 10,
+      "row": 0
+    },
+    "desig_carve_track": {
+      "col": 11,
+      "row": 0
+    },
+    "desig_traffic_high": {
+      "col": 0,
+      "row": 1
+    },
+    "desig_traffic_normal": {
+      "col": 1,
+      "row": 1
+    },
+    "desig_traffic_low": {
+      "col": 2,
+      "row": 1
+    },
+    "desig_traffic_restricted": {
+      "col": 3,
+      "row": 1
+    },
+    "desig_item_forbid": {
+      "col": 4,
+      "row": 1
+    },
+    "desig_item_reclaim": {
+      "col": 5,
+      "row": 1
+    },
+    "desig_item_dump": {
+      "col": 6,
+      "row": 1
+    },
+    "desig_item_undump": {
+      "col": 7,
+      "row": 1
+    },
+    "desig_item_melt": {
+      "col": 8,
+      "row": 1
+    },
+    "desig_item_unmelt": {
+      "col": 9,
+      "row": 1
+    },
+    "desig_item_hide": {
+      "col": 10,
+      "row": 1
+    },
+    "desig_item_unhide": {
+      "col": 11,
+      "row": 1
+    },
+    "desig_erase": {
+      "col": 0,
+      "row": 2
+    },
+    "cons_wall": {
+      "col": 1,
+      "row": 2
+    },
+    "cons_floor": {
+      "col": 2,
+      "row": 2
+    },
+    "cons_ramp": {
+      "col": 3,
+      "row": 2
+    },
+    "cons_up_stair": {
+      "col": 4,
+      "row": 2
+    },
+    "cons_down_stair": {
+      "col": 5,
+      "row": 2
+    },
+    "cons_up_down_stair": {
+      "col": 6,
+      "row": 2
+    },
+    "cons_fortification": {
+      "col": 7,
+      "row": 2
+    },
+    "cons_track_ns": {
+      "col": 8,
+      "row": 2
+    },
+    "cons_track_ew": {
+      "col": 9,
+      "row": 2
+    },
+    "cons_track_nsew": {
+      "col": 10,
+      "row": 2
+    },
+    "cons_track_ne": {
+      "col": 11,
+      "row": 2
+    },
+    "cons_track_nw": {
+      "col": 0,
+      "row": 3
+    },
+    "cons_track_se": {
+      "col": 1,
+      "row": 3
+    },
+    "cons_track_sw": {
+      "col": 2,
+      "row": 3
+    },
+    "cons_track_ramp_ns": {
+      "col": 3,
+      "row": 3
+    },
+    "cons_track_ramp_ew": {
+      "col": 4,
+      "row": 3
+    },
+    "ws_carpenter": {
+      "col": 5,
+      "row": 3
+    },
+    "ws_farmer": {
+      "col": 6,
+      "row": 3
+    },
+    "ws_mason": {
+      "col": 7,
+      "row": 3
+    },
+    "ws_craftsdwarf": {
+      "col": 8,
+      "row": 3
+    },
+    "ws_jeweler": {
+      "col": 9,
+      "row": 3
+    },
+    "ws_metalsmith": {
+      "col": 10,
+      "row": 3
+    },
+    "ws_magma_forge": {
+      "col": 11,
+      "row": 3
+    },
+    "ws_bowyer": {
+      "col": 0,
+      "row": 4
+    },
+    "ws_mechanic": {
+      "col": 1,
+      "row": 4
+    },
+    "ws_siege": {
+      "col": 2,
+      "row": 4
+    },
+    "ws_butcher": {
+      "col": 3,
+      "row": 4
+    },
+    "ws_leatherworks": {
+      "col": 4,
+      "row": 4
+    },
+    "ws_tanner": {
+      "col": 5,
+      "row": 4
+    },
+    "ws_clothier": {
+      "col": 6,
+      "row": 4
+    },
+    "ws_fishery": {
+      "col": 7,
+      "row": 4
+    },
+    "ws_still": {
+      "col": 8,
+      "row": 4
+    },
+    "ws_loom": {
+      "col": 9,
+      "row": 4
+    },
+    "ws_quern": {
+      "col": 10,
+      "row": 4
+    },
+    "ws_kennels": {
+      "col": 11,
+      "row": 4
+    },
+    "ws_kitchen": {
+      "col": 0,
+      "row": 5
+    },
+    "ws_ashery": {
+      "col": 1,
+      "row": 5
+    },
+    "ws_dyer": {
+      "col": 2,
+      "row": 5
+    },
+    "ws_millstone": {
+      "col": 3,
+      "row": 5
+    },
+    "fur_wood": {
+      "col": 4,
+      "row": 5
+    },
+    "fur_smelter": {
+      "col": 5,
+      "row": 5
+    },
+    "fur_glass": {
+      "col": 6,
+      "row": 5
+    },
+    "fur_kiln": {
+      "col": 7,
+      "row": 5
+    },
+    "fur_magma_smelter": {
+      "col": 8,
+      "row": 5
+    },
+    "fur_magma_glass": {
+      "col": 9,
+      "row": 5
+    },
+    "fur_magma_kiln": {
+      "col": 10,
+      "row": 5
+    },
+    "furn_bed": {
+      "col": 11,
+      "row": 5
+    },
+    "furn_table": {
+      "col": 0,
+      "row": 6
+    },
+    "furn_chair": {
+      "col": 1,
+      "row": 6
+    },
+    "furn_cabinet": {
+      "col": 2,
+      "row": 6
+    },
+    "furn_box": {
+      "col": 3,
+      "row": 6
+    },
+    "furn_coffin": {
+      "col": 4,
+      "row": 6
+    },
+    "furn_armor_stand": {
+      "col": 5,
+      "row": 6
+    },
+    "furn_weapon_rack": {
+      "col": 6,
+      "row": 6
+    },
+    "furn_statue": {
+      "col": 7,
+      "row": 6
+    },
+    "furn_well": {
+      "col": 8,
+      "row": 6
+    },
+    "furn_archery_target": {
+      "col": 9,
+      "row": 6
+    },
+    "furn_traction_bench": {
+      "col": 10,
+      "row": 6
+    },
+    "furn_nest_box": {
+      "col": 11,
+      "row": 6
+    },
+    "furn_hive": {
+      "col": 0,
+      "row": 7
+    },
+    "furn_bookcase": {
+      "col": 1,
+      "row": 7
+    },
+    "furn_slab": {
+      "col": 2,
+      "row": 7
+    },
+    "furn_trade_depot": {
+      "col": 3,
+      "row": 7
+    },
+    "door_door": {
+      "col": 4,
+      "row": 7
+    },
+    "door_floodgate": {
+      "col": 5,
+      "row": 7
+    },
+    "door_hatch": {
+      "col": 6,
+      "row": 7
+    },
+    "door_wall_grate": {
+      "col": 7,
+      "row": 7
+    },
+    "door_floor_grate": {
+      "col": 8,
+      "row": 7
+    },
+    "door_vert_bars": {
+      "col": 9,
+      "row": 7
+    },
+    "door_floor_bars": {
+      "col": 10,
+      "row": 7
+    },
+    "door_cage": {
+      "col": 11,
+      "row": 7
+    },
+    "door_chain": {
+      "col": 0,
+      "row": 8
+    },
+    "door_support": {
+      "col": 1,
+      "row": 8
+    },
+    "door_glass_window": {
+      "col": 2,
+      "row": 8
+    },
+    "door_gem_window": {
+      "col": 3,
+      "row": 8
+    },
+    "farm_plot": {
+      "col": 4,
+      "row": 8
+    },
+    "road_dirt": {
+      "col": 5,
+      "row": 8
+    },
+    "road_paved": {
+      "col": 6,
+      "row": 8
+    },
+    "bridge": {
+      "col": 7,
+      "row": 8
+    },
+    "trap_lever": {
+      "col": 8,
+      "row": 8
+    },
+    "trap_pressure_plate": {
+      "col": 9,
+      "row": 8
+    },
+    "trap_cage": {
+      "col": 10,
+      "row": 8
+    },
+    "trap_stone_fall": {
+      "col": 11,
+      "row": 8
+    },
+    "trap_weapon": {
+      "col": 0,
+      "row": 9
+    },
+    "trap_track_stop": {
+      "col": 1,
+      "row": 9
+    },
+    "siege_catapult": {
+      "col": 2,
+      "row": 9
+    },
+    "siege_ballista": {
+      "col": 3,
+      "row": 9
+    },
+    "siege_bolt_thrower": {
+      "col": 4,
+      "row": 9
+    },
+    "mech_gear": {
+      "col": 5,
+      "row": 9
+    },
+    "mech_horiz_axle": {
+      "col": 6,
+      "row": 9
+    },
+    "mech_vert_axle": {
+      "col": 7,
+      "row": 9
+    },
+    "mech_water_wheel": {
+      "col": 8,
+      "row": 9
+    },
+    "mech_windmill": {
+      "col": 9,
+      "row": 9
+    },
+    "mech_screw_pump": {
+      "col": 10,
+      "row": 9
+    },
+    "mech_rollers": {
+      "col": 11,
+      "row": 9
+    }
+  }
+}

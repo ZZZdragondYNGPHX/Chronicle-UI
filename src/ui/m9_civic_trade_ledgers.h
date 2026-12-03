@@ -2,6 +2,7 @@
 
 #include "font_manager.h"
 #include "i18n.h"
+#include "icon_atlas.h"
 #include "modern_ui/contracts.h"
 #include "theme.h"
 
@@ -74,7 +75,8 @@ public:
                 std::vector<UiCommand>& out_commands,
                 ImVec2* out_pos,
                 ImVec2* out_size,
-                int32_t* out_inspect_unit_id = nullptr);
+                int32_t* out_inspect_unit_id = nullptr,
+                const IconAtlas* icons = nullptr);
 
 private:
     enum class TradeSubView : uint8_t {
@@ -103,7 +105,9 @@ private:
                          const FortressSnapshot& snapshot,
                          const ModConfig& config,
                          const I18nManager& i18n,
+                         const FontManager& fonts,
                          const ThemePalette& palette,
+                         const IconAtlas& atlas,
                          std::vector<UiCommand>& out_commands,
                          int32_t* out_inspect_unit_id);
 
@@ -111,7 +115,9 @@ private:
                         const Phase9TradeSnapshot& trade,
                         const ModConfig& config,
                         const I18nManager& i18n,
+                        const FontManager& fonts,
                         const ThemePalette& palette,
+                        const IconAtlas& atlas,
                         std::vector<UiCommand>& out_commands);
 
     void renderTradeHaulView(float scale,
@@ -120,6 +126,7 @@ private:
                              const ModConfig& config,
                              const I18nManager& i18n,
                              const ThemePalette& palette,
+                             const IconAtlas& atlas,
                              std::vector<UiCommand>& out_commands);
 
     void renderTradeBarterView(float scale,
@@ -127,28 +134,36 @@ private:
                                const TradeDepotEntry& depot,
                                const ModConfig& config,
                                const I18nManager& i18n,
+                               const FontManager& fonts,
                                const ThemePalette& palette,
+                               const IconAtlas& atlas,
                                std::vector<UiCommand>& out_commands);
 
     void renderDiplomacyTab(float scale,
                             const Phase9DiplomacySnapshot& dip,
                             const ModConfig& config,
                             const I18nManager& i18n,
+                            const FontManager& fonts,
                             const ThemePalette& palette,
+                            const IconAtlas& atlas,
                             std::vector<UiCommand>& out_commands);
 
     void renderMissionsTab(float scale,
                            const Phase9MissionsSnapshot& mis,
                            const ModConfig& config,
                            const I18nManager& i18n,
+                           const FontManager& fonts,
                            const ThemePalette& palette,
+                           const IconAtlas& atlas,
                            std::vector<UiCommand>& out_commands);
 
     void renderJusticeTab(float scale,
                           const Phase9JusticeSnapshot& jus,
                           const ModConfig& config,
                           const I18nManager& i18n,
+                          const FontManager& fonts,
                           const ThemePalette& palette,
+                          const IconAtlas& atlas,
                           std::vector<UiCommand>& out_commands);
 
     void renderArtifactsTab(float scale,
@@ -156,13 +171,16 @@ private:
                             const ModConfig& config,
                             const I18nManager& i18n,
                             const ThemePalette& palette,
+                            const IconAtlas& atlas,
                             std::vector<UiCommand>& out_commands);
 
     void renderLogsTab(float scale,
                        const Phase9LogsArtifactsSnapshot& la,
                        const ModConfig& config,
                        const I18nManager& i18n,
+                       const FontManager& fonts,
                        const ThemePalette& palette,
+                       const IconAtlas& atlas,
                        std::vector<UiCommand>& out_commands);
 
     void clearBarterSelection() noexcept {

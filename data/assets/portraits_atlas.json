@@ -1,0 +1,135 @@
+{
+  "width": 1280,
+  "height": 640,
+  "cell_size": 160,
+  "icons": {
+    "dwarf_miner_m": {
+      "col": 0,
+      "row": 0
+    },
+    "dwarf_miner_f": {
+      "col": 1,
+      "row": 0
+    },
+    "dwarf_mason_m": {
+      "col": 2,
+      "row": 0
+    },
+    "dwarf_mason_f": {
+      "col": 3,
+      "row": 0
+    },
+    "dwarf_carpenter_m": {
+      "col": 4,
+      "row": 0
+    },
+    "dwarf_carpenter_f": {
+      "col": 5,
+      "row": 0
+    },
+    "dwarf_smith_m": {
+      "col": 6,
+      "row": 0
+    },
+    "dwarf_smith_f": {
+      "col": 7,
+      "row": 0
+    },
+    "dwarf_farmer_m": {
+      "col": 0,
+      "row": 1
+    },
+    "dwarf_farmer_f": {
+      "col": 1,
+      "row": 1
+    },
+    "dwarf_brewer_cook_m": {
+      "col": 2,
+      "row": 1
+    },
+    "dwarf_brewer_cook_f": {
+      "col": 3,
+      "row": 1
+    },
+    "dwarf_craft_jeweler_m": {
+      "col": 4,
+      "row": 1
+    },
+    "dwarf_craft_jeweler_f": {
+      "col": 5,
+      "row": 1
+    },
+    "dwarf_doctor_scholar_m": {
+      "col": 6,
+      "row": 1
+    },
+    "dwarf_doctor_scholar_f": {
+      "col": 7,
+      "row": 1
+    },
+    "dwarf_soldier_melee_m": {
+      "col": 0,
+      "row": 2
+    },
+    "dwarf_soldier_melee_f": {
+      "col": 1,
+      "row": 2
+    },
+    "dwarf_marksman_m": {
+      "col": 2,
+      "row": 2
+    },
+    "dwarf_marksman_f": {
+      "col": 3,
+      "row": 2
+    },
+    "dwarf_noble_m": {
+      "col": 4,
+      "row": 2
+    },
+    "dwarf_noble_f": {
+      "col": 5,
+      "row": 2
+    },
+    "dwarf_child": {
+      "col": 6,
+      "row": 2
+    },
+    "dwarf_baby": {
+      "col": 7,
+      "row": 2
+    },
+    "visitor_human": {
+      "col": 0,
+      "row": 3
+    },
+    "visitor_elf": {
+      "col": 1,
+      "row": 3
+    },
+    "hostile_goblin": {
+      "col": 2,
+      "row": 3
+    },
+    "hostile_beast": {
+      "col": 3,
+      "row": 3
+    },
+    "animal_dog": {
+      "col": 4,
+      "row": 3
+    },
+    "animal_cat": {
+      "col": 5,
+      "row": 3
+    },
+    "animal_livestock": {
+      "col": 6,
+      "row": 3
+    },
+    "animal_fowl_wild": {
+      "col": 7,
+      "row": 3
+    }
+  }
+}

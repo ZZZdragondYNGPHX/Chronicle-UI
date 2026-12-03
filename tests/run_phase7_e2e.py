@@ -80,7 +80,7 @@ INPUT_MODULE = INPUT_MODULE.replace(
         std::vector<std::string> texts;
         { std::lock_guard<std::mutex> lk(pending_text_mtx); texts.swap(pending_texts); }
         if (!texts.empty()) {
-            void* shim = dlopen("./hack/libdfhooks_modern_ui.so", RTLD_NOLOAD | RTLD_LAZY);
+            void* shim = dlopen("./hack/libdfhooks_chronicle_ui.so", RTLD_NOLOAD | RTLD_LAZY);
             using HooksEventFn = bool(*)(SDL_Event*);
             auto hooks_ev = shim ? reinterpret_cast<HooksEventFn>(dlsym(shim, "dfhooks_sdl_event")) : nullptr;
             const Uint32 wid = this->window ? SDL_GetWindowID(static_cast<SDL_Window*>(this->window)) : 0;
@@ -983,7 +983,7 @@ def run_case(results, work, unit):
     (runtime / 'prefs/init.txt').write_text(defaults)
     config = runtime / 'dfhack-config'
     config.mkdir(exist_ok=True)
-    for name in ('modern-ui.json', 'modern-ui-glossary.json', 'remote-server.json'):
+    for name in ('chronicle-ui.json', 'chronicle-ui-glossary.json', 'remote-server.json'):
         (config / name).unlink(missing_ok=True)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -1008,7 +1008,7 @@ def run_case(results, work, unit):
         )],
     ]
     debug = checked([
-        'gdb', '-nx', '-batch', '-quiet', str(ROOT / 'build/modern-ui.plug.so'),
+        'gdb', '-nx', '-batch', '-quiet', str(ROOT / 'build/chronicle-ui.plug.so'),
         '-ex', "p/x &'modern_ui::(anonymous namespace)::state'.frontend",
         '-ex', "p/x & (('modern_ui::UiFrontend'*)0)->impl_",
         '-ex', "p/x & (('modern_ui::UiFrontend::Impl'*)0)->imgui_ctx",

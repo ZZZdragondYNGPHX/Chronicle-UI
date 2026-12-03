@@ -1,10 +1,12 @@
 #include "m7_zones_burrows.h"
 
 #include "bridge/viewport_projector.h"
+#include "m8_inspector_stocks.h"
 #include "modern_widgets.h"
 #include "ui_locale.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -77,50 +79,226 @@ void emitDeconstruct(int32_t building_id, std::vector<UiCommand>& out_commands) 
     out_commands.push_back(std::move(cmd));
 }
 
+const IconAtlas& effectiveAtlas(const IconAtlas* icons) noexcept {
+    static const IconAtlas kFallbackAtlas{};
+    return (icons != nullptr) ? *icons : kFallbackAtlas;
+}
+
+ImU32 withAlphaCol(const ImVec4& c, float a) noexcept {
+    return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, std::clamp(a, 0.0f, 1.0f)));
+}
+
+void flowSameLineIfFits(float item_w, float gap_x, float max_screen_x) {
+    const float next_x = ImGui::GetItemRectMax().x + gap_x;
+    if (next_x + item_w <= max_screen_x) {
+        ImGui::SameLine(0.0f, gap_x);
+    }
+}
+
+// 带 items_zones_atlas 图标的紧凑胶囊筛选按钮（保持 widget_id 精确可定位）
+bool spriteChipButton(const char* widget_id,
+                      ItemZoneSpriteId sprite,
+                      const char* label,
+                      bool selected,
+                      const IconAtlas& icons,
+                      const FontManager& fonts,
+                      const ThemePalette& pal,
+                      float scale,
+                      float fixed_width = 0.0f) {
+    ImFont* font = (fonts.captionFont() != nullptr) ? fonts.captionFont() : ImGui::GetFont();
+    const float font_sz = (font != nullptr) ? font->FontSize : (12.0f * scale);
+    const char* text = (label != nullptr) ? label : "";
+    const bool has_spr = (sprite != ItemZoneSpriteId::Count);
+    const float icon_sz = 14.0f * scale;
+    const float gap = (has_spr && text[0] != '\0') ? (4.0f * scale) : 0.0f;
+    const float pad_x = 7.0f * scale;
+    const ImVec2 txt_sz = (font != nullptr && text[0] != '\0')
+        ? font->CalcTextSizeA(font_sz, FLT_MAX, 0.0f, text)
+        : ImVec2(0.0f, font_sz);
+    const float auto_w = pad_x * 2.0f + (has_spr ? icon_sz : 0.0f) + gap + txt_sz.x;
+    const float chip_w = (fixed_width > 0.0f) ? fixed_width : auto_w;
+    const float chip_h = std::max(22.0f * scale, std::max(icon_sz, txt_sz.y) + 6.0f * scale);
+
+    const bool clicked = ImGui::InvisibleButton(widget_id, ImVec2(chip_w, chip_h));
+    const bool hovered = ImGui::IsItemHovered();
+    const bool held = ImGui::IsItemActive();
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p0 = ImGui::GetItemRectMin();
+    const ImVec2 p1 = ImGui::GetItemRectMax();
+    const float r = std::min(pal.radius_chip, chip_h * 0.25f);
+
+    ImU32 bg = pal.col_surface_high;
+    ImU32 rim = pal.col_outline_subtle;
+    ImU32 fg = pal.col_text_secondary;
+    if (selected) {
+        bg = pal.col_accent_container;
+        rim = pal.col_accent_primary;
+        fg = pal.col_on_accent_container;
+    } else if (held || hovered) {
+        bg = pal.col_surface_highest;
+        rim = pal.col_outline_strong;
+        fg = pal.col_text_primary;
+    }
+
+    dl->AddRectFilled(p0, p1, bg, r);
+    dl->AddRect(p0, p1, rim, r, 0, selected ? 1.35f : 1.0f);
+    if (selected) {
+        const float bar_h = 2.0f * scale;
+        dl->AddRectFilled(ImVec2(p0.x + 1.5f, p1.y - bar_h - 0.5f),
+                          ImVec2(p1.x - 1.5f, p1.y - 0.5f),
+                          pal.col_accent_primary,
+                          0.0f);
+    }
+
+    float cx = p0.x + pad_x;
+    const float cy = (p0.y + p1.y) * 0.5f;
+    if (has_spr) {
+        icons.drawItemZoneIcon(dl, sprite,
+                               ImVec2(cx, cy - icon_sz * 0.5f),
+                               ImVec2(cx + icon_sz, cy + icon_sz * 0.5f),
+                               IM_COL32_WHITE);
+        cx += icon_sz + gap;
+    }
+    if (font != nullptr && text[0] != '\0') {
+        dl->PushClipRect(ImVec2(cx, p0.y), ImVec2(p1.x - pad_x * 0.5f, p1.y), true);
+        dl->AddText(font, font_sz, ImVec2(cx, cy - txt_sz.y * 0.5f), fg, text);
+        dl->PopClipRect();
+    }
+    return clicked;
+}
+
+// 17 大类储藏开关紧凑图文方格（左勾选态指示 + 类别图标 + 标签，保持原标签为 widget_id）
+bool stockpileCategoryTile(const char* widget_id,
+                           ItemZoneSpriteId sprite,
+                           const char* label,
+                           bool enabled,
+                           const IconAtlas& icons,
+                           const FontManager& fonts,
+                           const ThemePalette& pal,
+                           float scale,
+                           float width) {
+    ImFont* font = (fonts.captionFont() != nullptr) ? fonts.captionFont() : ImGui::GetFont();
+    const float font_sz = (font != nullptr) ? font->FontSize : (12.0f * scale);
+    const float tile_h = 26.0f * scale;
+
+    const bool clicked = ImGui::InvisibleButton(widget_id, ImVec2(width, tile_h));
+    const bool hovered = ImGui::IsItemHovered();
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 p0 = ImGui::GetItemRectMin();
+    const ImVec2 p1 = ImGui::GetItemRectMax();
+    const float r = pal.radius_control;
+
+    const ImU32 bg = enabled
+        ? (hovered ? pal.col_surface_highest : withAlphaCol(pal.healthy_container, 0.92f))
+        : (hovered ? pal.col_surface_high : withAlphaCol(pal.surface_container_low, 0.85f));
+    const ImU32 rim = enabled ? pal.col_healthy : (hovered ? pal.col_outline_strong : pal.col_outline_subtle);
+    dl->AddRectFilled(p0, p1, bg, r);
+    if (enabled) {
+        dl->AddRectFilled(p0, ImVec2(p0.x + 3.0f * scale, p1.y), pal.col_healthy, r, ImDrawFlags_RoundCornersLeft);
+    }
+    dl->AddRect(p0, p1, rim, r, 0, enabled ? 1.25f : 1.0f);
+
+    const float cy = (p0.y + p1.y) * 0.5f;
+    const float icon_sz = 16.0f * scale;
+    const float ix = p0.x + 6.0f * scale;
+    icons.drawItemZoneIcon(dl, sprite,
+                           ImVec2(ix, cy - icon_sz * 0.5f),
+                           ImVec2(ix + icon_sz, cy + icon_sz * 0.5f),
+                           enabled ? IM_COL32_WHITE : IM_COL32(255, 255, 255, 130));
+
+    const float dot_r = 3.2f * scale;
+    const float dot_x = p1.x - 7.0f * scale;
+    if (enabled) {
+        dl->AddCircleFilled(ImVec2(dot_x, cy), dot_r, pal.col_healthy, 10);
+    } else {
+        dl->AddCircle(ImVec2(dot_x, cy), dot_r, pal.col_outline_subtle, 10, 1.0f);
+    }
+
+    if (font != nullptr && label != nullptr && label[0] != '\0') {
+        const float tx = ix + icon_sz + 5.0f * scale;
+        const float tx_max = dot_x - dot_r - 3.0f * scale;
+        const ImVec2 tsz = font->CalcTextSizeA(font_sz, FLT_MAX, 0.0f, label);
+        dl->PushClipRect(ImVec2(tx, p0.y), ImVec2(std::max(tx + 4.0f, tx_max), p1.y), true);
+        dl->AddText(font, font_sz, ImVec2(tx, cy - tsz.y * 0.5f),
+                    enabled ? pal.col_text_primary : pal.col_text_secondary, label);
+        dl->PopClipRect();
+    }
+    return clicked;
+}
+
 struct StockpilePresetDef {
     const char* label;
     const char* en_label;
     uint32_t mask;
+    ItemZoneSpriteId sprite;
 };
 
 constexpr StockpilePresetDef kStockpilePresets[] = {
-    {"全类别",   "All",            kStockpileCatAllMask},
-    {"食物酒水", "Food",           kStockpileCatFood},
-    {"原石矿料", "Stone",          kStockpileCatStone},
-    {"原木木材", "Wood",           kStockpileCatWood},
-    {"金属锭砖", "Bars/Blocks",    kStockpileCatBarsBlocks},
-    {"家具设施", "Furniture",      kStockpileCatFurniture},
-    {"武器护甲", "Weapons/Armor",  kStockpileCatWeapons | kStockpileCatArmor | kStockpileCatAmmo},
-    {"成品工艺", "Goods/Gems",     kStockpileCatFinishedGoods | kStockpileCatGems | kStockpileCatCoins | kStockpileCatSheet},
-    {"皮革布匹", "Leather/Cloth",  kStockpileCatLeather | kStockpileCatCloth},
-    {"废料遗骸", "Refuse/Corpses", kStockpileCatRefuse | kStockpileCatCorpses},
+    {"全类别",   "All",            kStockpileCatAllMask,                                                                     ItemZoneSpriteId::ItemContainer},
+    {"食物酒水", "Food",           kStockpileCatFood,                                                                        ItemZoneSpriteId::ItemFoodMeal},
+    {"原石矿料", "Stone",          kStockpileCatStone,                                                                       ItemZoneSpriteId::ItemBoulder},
+    {"原木木材", "Wood",           kStockpileCatWood,                                                                        ItemZoneSpriteId::ItemWood},
+    {"金属锭砖", "Bars/Blocks",    kStockpileCatBarsBlocks,                                                                  ItemZoneSpriteId::ItemBar},
+    {"家具设施", "Furniture",      kStockpileCatFurniture,                                                                   ItemZoneSpriteId::ItemFurniture},
+    {"武器护甲", "Weapons/Armor",  kStockpileCatWeapons | kStockpileCatArmor | kStockpileCatAmmo,                            ItemZoneSpriteId::ItemWeapon},
+    {"成品工艺", "Goods/Gems",     kStockpileCatFinishedGoods | kStockpileCatGems | kStockpileCatCoins | kStockpileCatSheet, ItemZoneSpriteId::ItemCrafts},
+    {"皮革布匹", "Leather/Cloth",  kStockpileCatLeather | kStockpileCatCloth,                                                ItemZoneSpriteId::ItemLeather},
+    {"废料遗骸", "Refuse/Corpses", kStockpileCatRefuse | kStockpileCatCorpses,                                               ItemZoneSpriteId::ItemRefuse},
 };
 
 struct StockpileCategoryDef {
     uint32_t bit;
     const char* label;
     const char* en_label;
+    ItemZoneSpriteId sprite;
 };
 
 constexpr StockpileCategoryDef kStockpileCategories[] = {
-    {kStockpileCatAnimals,       "动物",       "Animals"},
-    {kStockpileCatFood,          "食物",       "Food"},
-    {kStockpileCatFurniture,     "家具",       "Furniture"},
-    {kStockpileCatCorpses,       "尸体",       "Corpses"},
-    {kStockpileCatRefuse,        "废料",       "Refuse"},
-    {kStockpileCatStone,         "石料",       "Stone"},
-    {kStockpileCatAmmo,          "弹药",       "Ammo"},
-    {kStockpileCatCoins,         "钱币",       "Coins"},
-    {kStockpileCatBarsBlocks,    "锭与块",     "Bars/Blocks"},
-    {kStockpileCatGems,          "宝石",       "Gems"},
-    {kStockpileCatFinishedGoods, "成品",       "Finished Goods"},
-    {kStockpileCatLeather,       "皮革",       "Leather"},
-    {kStockpileCatCloth,         "布匹",       "Cloth"},
-    {kStockpileCatWood,          "木材",       "Wood"},
-    {kStockpileCatWeapons,       "武器",       "Weapons"},
-    {kStockpileCatArmor,         "护甲",       "Armor"},
-    {kStockpileCatSheet,         "纸张羊皮纸", "Sheet"},
+    {kStockpileCatAnimals,       "动物",       "Animals",        ItemZoneSpriteId::ItemAnimals},
+    {kStockpileCatFood,          "食物",       "Food",           ItemZoneSpriteId::ItemFoodMeal},
+    {kStockpileCatFurniture,     "家具",       "Furniture",      ItemZoneSpriteId::ItemFurniture},
+    {kStockpileCatCorpses,       "尸体",       "Corpses",        ItemZoneSpriteId::ItemCorpse},
+    {kStockpileCatRefuse,        "废料",       "Refuse",         ItemZoneSpriteId::ItemRefuse},
+    {kStockpileCatStone,         "石料",       "Stone",          ItemZoneSpriteId::ItemBoulder},
+    {kStockpileCatAmmo,          "弹药",       "Ammo",           ItemZoneSpriteId::ItemAmmo},
+    {kStockpileCatCoins,         "钱币",       "Coins",          ItemZoneSpriteId::ItemCoins},
+    {kStockpileCatBarsBlocks,    "锭与块",     "Bars/Blocks",    ItemZoneSpriteId::ItemBar},
+    {kStockpileCatGems,          "宝石",       "Gems",           ItemZoneSpriteId::ItemGem},
+    {kStockpileCatFinishedGoods, "成品",       "Finished Goods", ItemZoneSpriteId::ItemCrafts},
+    {kStockpileCatLeather,       "皮革",       "Leather",        ItemZoneSpriteId::ItemLeather},
+    {kStockpileCatCloth,         "布匹",       "Cloth",          ItemZoneSpriteId::ItemCloth},
+    {kStockpileCatWood,          "木材",       "Wood",           ItemZoneSpriteId::ItemWood},
+    {kStockpileCatWeapons,       "武器",       "Weapons",        ItemZoneSpriteId::ItemWeapon},
+    {kStockpileCatArmor,         "护甲",       "Armor",          ItemZoneSpriteId::ItemArmor},
+    {kStockpileCatSheet,         "纸张羊皮纸", "Sheet",          ItemZoneSpriteId::ItemSheet},
 };
+
+ItemZoneSpriteId stockpilePrimarySprite(uint32_t mask) noexcept {
+    if (mask == 0u || mask == kStockpileCatAllMask) {
+        return ItemZoneSpriteId::ItemContainer;
+    }
+    int bits = 0;
+    ItemZoneSpriteId first_spr = ItemZoneSpriteId::ItemContainer;
+    for (const auto& cat : kStockpileCategories) {
+        if ((mask & cat.bit) != 0u) {
+            if (bits == 0) {
+                first_spr = cat.sprite;
+            }
+            ++bits;
+        }
+    }
+    if (bits == 1) {
+        return first_spr;
+    }
+    for (const auto& pre : kStockpilePresets) {
+        if (pre.mask == mask) {
+            return pre.sprite;
+        }
+    }
+    return first_spr;
+}
 
 constexpr const char* kQualityTierLabelsZh[7] = {
     "普通", "精良", "上乘", "卓越", "杰出", "大师", "神器"
@@ -210,6 +388,20 @@ CivzoneKind civzoneKindFromKey(std::string_view key) noexcept {
     if (key == "FishingArea")    return CivzoneKind::FishingArea;
     if (key == "Dump")           return CivzoneKind::Dump;
     return CivzoneKind::MeetingHall;
+}
+
+ItemZoneSpriteId zoneEntrySprite(const CivzoneDetailEntry& z) noexcept {
+    switch (z.location_kind) {
+        case LocationKind::Hospital:  return ItemZoneSpriteId::ZoneHospital;
+        case LocationKind::Temple:    return ItemZoneSpriteId::ZoneTemple;
+        case LocationKind::InnTavern: return ItemZoneSpriteId::ZoneTavern;
+        case LocationKind::Library:   return ItemZoneSpriteId::ZoneLibrary;
+        case LocationKind::Guildhall: return ItemZoneSpriteId::ZoneGuildhall;
+        case LocationKind::None:
+        default:
+            break;
+    }
+    return itemZoneSpriteForCivzone(civzoneKindFromKey(z.zone_type_key));
 }
 
 const char* locationKindLabel(LocationKind kind, bool en) noexcept {
@@ -696,17 +888,19 @@ bool M7ZonesBurrows::renderDrawer(const ImVec2& display_size,
                                   std::vector<UiCommand>& out_commands,
                                   ImVec2* out_pos,
                                   ImVec2* out_size,
-                                  int32_t* out_inspect_building_id) {
+                                  int32_t* out_inspect_building_id,
+                                  const IconAtlas* icons) {
     if (!drawer_open_) {
         return false;
     }
 
+    const IconAtlas& atlas = effectiveAtlas(icons);
     const bool en = i18n.isEnglishUi();
 
     const float avail_w = std::max(360.0f, display_size.x - 16.0f * scale);
     const float drawer_w = std::min(avail_w, std::max(780.0f * scale, display_size.x * 0.84f));
-    const float max_h = std::max(180.0f * scale, display_size.y - top_bar_h - bottom_reserve - 16.0f * scale);
-    const float drawer_h = std::min(380.0f * scale, max_h);
+    const float avail_h = std::max(180.0f * scale, display_size.y - top_bar_h - bottom_reserve - 16.0f * scale);
+    const float drawer_h = std::min(430.0f * scale, std::min(avail_h, std::max(180.0f * scale, avail_h * 0.65f)));
     const float bottom_y = display_size.y - bottom_reserve - 4.0f * scale;
 
     ImGui::SetNextWindowPos(ImVec2(display_size.x * 0.5f, bottom_y), ImGuiCond_Always, ImVec2(0.5f, 1.0f));
@@ -731,6 +925,14 @@ bool M7ZonesBurrows::renderDrawer(const ImVec2& display_size,
             dl->PopClipRect();
         }
 
+        // 顶栏：标题 + 3 个带图标主 Tab（流式换行，预留右上角关闭按钮防越界）
+        const ImVec2 hdr_start = ImGui::GetCursorPos();
+        const float content_max_x_local = ImGui::GetWindowContentRegionMax().x;
+        const float close_w = 24.0f * scale;
+        const float row0_max_screen_x = wp.x + content_max_x_local - close_w - 6.0f * scale;
+        const float full_max_screen_x = wp.x + content_max_x_local;
+        bool on_first_line = true;
+
         if (fonts.titleFont() != nullptr) {
             ImGui::PushFont(fonts.titleFont());
         }
@@ -741,48 +943,63 @@ bool M7ZonesBurrows::renderDrawer(const ImVec2& display_size,
             ImGui::PopFont();
         }
 
-        auto renderMainTab = [&](const char* label, M7Tab tab) {
-            ImGui::SameLine(0.0f, 6.0f * scale);
-            if (filterChip(label, label, active_tab_ == tab, palette, scale)) {
+        auto renderMainTab = [&](const char* label, M7Tab tab, IconId icon) {
+            const float est_w = ImGui::CalcTextSize(label).x + 38.0f * scale;
+            const float limit_x = on_first_line ? row0_max_screen_x : full_max_screen_x;
+            if (ImGui::GetItemRectMax().x + 6.0f * scale + est_w <= limit_x) {
+                ImGui::SameLine(0.0f, 6.0f * scale);
+            } else {
+                on_first_line = false;
+            }
+            if (filterChip(label, label, active_tab_ == tab, palette, scale, icon, &atlas)) {
                 openTab(tab);
             }
         };
 
-        renderMainTab(uiText(en, "储藏区 [P]", "Stockpiles [P]"), M7Tab::Stockpiles);
-        renderMainTab(uiText(en, "活动区域与场所 [Z]", "Zones & Locations [Z]"), M7Tab::Zones);
-        renderMainTab(uiText(en, "防区与紧急避难 [U]", "Burrows & Alerts [U]"), M7Tab::Burrows);
+        renderMainTab(uiText(en, "储藏区 [P]", "Stockpiles [P]"), M7Tab::Stockpiles, IconId::Stockpile);
+        renderMainTab(uiText(en, "活动区域与场所 [Z]", "Zones & Locations [Z]"), M7Tab::Zones, IconId::Zone);
+        renderMainTab(uiText(en, "防区与紧急避难 [U]", "Burrows & Alerts [U]"), M7Tab::Burrows, IconId::Burrow);
 
         if (hasActiveTool()) {
-            ImGui::SameLine(0.0f, 10.0f * scale);
-            ImGui::TextColored(isEraseBrush(active_tool_) ? palette.crisis : palette.healthy,
-                               uiText(en, "激活画笔: %s", "Active Brush: %s"),
-                               brushToolLabel(active_tool_, new_civzone_kind_, en));
+            char brush_buf[128];
+            std::snprintf(brush_buf, sizeof(brush_buf),
+                          uiText(en, "激活画笔: %s", "Active Brush: %s"),
+                          brushToolLabel(active_tool_, new_civzone_kind_, en));
+            const char* clr_lbl = uiText(en, "清除画笔", "Clear Brush");
+            const float need_w = ImGui::CalcTextSize(brush_buf).x + ImGui::CalcTextSize(clr_lbl).x + 30.0f * scale;
+            const float limit_x = on_first_line ? row0_max_screen_x : full_max_screen_x;
+            if (ImGui::GetItemRectMax().x + 10.0f * scale + need_w <= limit_x) {
+                ImGui::SameLine(0.0f, 10.0f * scale);
+            } else {
+                on_first_line = false;
+            }
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(isEraseBrush(active_tool_) ? palette.crisis : palette.healthy, "%s", brush_buf);
             ImGui::SameLine(0.0f, 6.0f * scale);
-            if (ImGui::SmallButton(uiText(en, "清除画笔", "Clear Brush"))) {
+            if (ImGui::SmallButton(clr_lbl)) {
                 clearActiveTool();
             }
         }
 
-        ImGui::SameLine();
-        const float close_x = ImGui::GetWindowContentRegionMax().x - 24.0f * scale;
-        if (close_x > ImGui::GetCursorPosX()) {
-            ImGui::SetCursorPosX(close_x);
-        }
+        const ImVec2 after_hdr = ImGui::GetCursorPos();
+        ImGui::SetCursorPos(ImVec2(std::max(hdr_start.x, content_max_x_local - close_w), hdr_start.y));
         if (ImGui::SmallButton("×##CloseM7")) {
             closeDrawer();
         }
+        ImGui::SetCursorPos(after_hdr);
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
 
         ImGui::Separator();
 
         switch (active_tab_) {
             case M7Tab::Stockpiles:
-                renderStockpilesTab(scale, snapshot, config, i18n, palette, out_commands);
+                renderStockpilesTab(scale, snapshot, config, i18n, fonts, palette, atlas, out_commands);
                 break;
             case M7Tab::Zones:
-                renderZonesTab(scale, snapshot, config, i18n, palette, out_commands, out_inspect_building_id);
+                renderZonesTab(scale, snapshot, config, i18n, fonts, palette, atlas, out_commands, out_inspect_building_id);
                 break;
             case M7Tab::Burrows:
-                renderBurrowsTab(scale, snapshot, config, i18n, palette, out_commands);
+                renderBurrowsTab(scale, snapshot, config, i18n, fonts, palette, atlas, out_commands);
                 break;
         }
 
@@ -797,57 +1014,69 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
                                          const FortressSnapshot& snapshot,
                                          const ModConfig& config,
                                          const I18nManager& i18n,
+                                         const FontManager& fonts,
                                          const ThemePalette& palette,
+                                         const IconAtlas& icons,
                                          std::vector<UiCommand>& out_commands) {
     const bool en = i18n.isEnglishUi();
     const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
     const auto zb = snapshot.zones_burrows;
+    const float row_max_x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 
-    // 1) 涂刷工具条
+    // 1) 涂刷工具条（支持流式自动换行）
     {
+        const char* lbl = uiText(en, "新建储藏区涂刷", "New Stockpile Brush");
         int pushed = 0;
         pushPillColor(active_tool_ == M7BrushTool::StockpileNew, palette, pushed);
-        if (ImGui::SmallButton(uiText(en, "新建储藏区涂刷", "New Stockpile Brush"))) {
+        if (ImGui::SmallButton(lbl)) {
             active_tool_ = (active_tool_ == M7BrushTool::StockpileNew) ? M7BrushTool::None : M7BrushTool::StockpileNew;
         }
         if (pushed > 0) ImGui::PopStyleColor(pushed);
     }
-    ImGui::SameLine(0.0f, 4.0f * scale);
     {
+        const char* lbl = uiText(en, "扩展选中储藏区", "Extend Selected");
+        flowSameLineIfFits(ImGui::CalcTextSize(lbl).x + 16.0f * scale, 4.0f * scale, row_max_x);
         ImGui::BeginDisabled(selected_stockpile_id_ < 0);
         int pushed = 0;
         pushPillColor(active_tool_ == M7BrushTool::StockpileExtend, palette, pushed);
-        if (ImGui::SmallButton(uiText(en, "扩展选中储藏区", "Extend Selected"))) {
+        if (ImGui::SmallButton(lbl)) {
             active_tool_ = (active_tool_ == M7BrushTool::StockpileExtend) ? M7BrushTool::None : M7BrushTool::StockpileExtend;
         }
         if (pushed > 0) ImGui::PopStyleColor(pushed);
         ImGui::EndDisabled();
     }
-    ImGui::SameLine(0.0f, 4.0f * scale);
     {
+        const char* lbl = uiText(en, "橡皮擦除储藏格", "Erase Tiles");
+        flowSameLineIfFits(ImGui::CalcTextSize(lbl).x + 16.0f * scale, 4.0f * scale, row_max_x);
         int pushed = 0;
         pushPillColor(active_tool_ == M7BrushTool::StockpileErase, palette, pushed);
-        if (ImGui::SmallButton(uiText(en, "橡皮擦除储藏格", "Erase Tiles"))) {
+        if (ImGui::SmallButton(lbl)) {
             active_tool_ = (active_tool_ == M7BrushTool::StockpileErase) ? M7BrushTool::None : M7BrushTool::StockpileErase;
         }
         if (pushed > 0) ImGui::PopStyleColor(pushed);
     }
-    ImGui::SameLine(0.0f, 4.0f * scale);
-    if (ImGui::SmallButton(uiText(en, "清除画笔##SpClearBrush", "Clear Brush##SpClearBrush"))) {
-        clearActiveTool();
+    {
+        const char* lbl = uiText(en, "清除画笔##SpClearBrush", "Clear Brush##SpClearBrush");
+        const char* vis_lbl = uiText(en, "清除画笔", "Clear Brush");
+        flowSameLineIfFits(ImGui::CalcTextSize(vis_lbl).x + 16.0f * scale, 4.0f * scale, row_max_x);
+        if (ImGui::SmallButton(lbl)) {
+            clearActiveTool();
+        }
     }
 
-    // 预设胶囊条（10 种常用预设）
+    // 10 组快捷预设芯片（带对应物品大类图标 + 流式换行）
+    ImGui::AlignTextToFramePadding();
     ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "新建预设:", "Preset:"));
     for (size_t i = 0; i < std::size(kStockpilePresets); ++i) {
-        ImGui::SameLine(0.0f, 3.0f * scale);
-        int pushed = 0;
-        pushPillColor(new_sp_preset_mask_ == kStockpilePresets[i].mask, palette, pushed);
-        if (ImGui::SmallButton(uiText(en, kStockpilePresets[i].label, kStockpilePresets[i].en_label))) {
+        const char* plbl = uiText(en, kStockpilePresets[i].label, kStockpilePresets[i].en_label);
+        const float est_w = ImGui::CalcTextSize(plbl).x + 34.0f * scale;
+        flowSameLineIfFits(est_w, 4.0f * scale, row_max_x);
+        if (spriteChipButton(plbl, kStockpilePresets[i].sprite, plbl,
+                             new_sp_preset_mask_ == kStockpilePresets[i].mask,
+                             icons, fonts, palette, scale)) {
             new_sp_preset_mask_ = kStockpilePresets[i].mask;
             active_tool_ = M7BrushTool::StockpileNew;
         }
-        if (pushed > 0) ImGui::PopStyleColor(pushed);
     }
 
     if (zb == nullptr) {
@@ -859,8 +1088,9 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
     const float avail_w = ImGui::GetContentRegionAvail().x;
     const float left_w = std::clamp(avail_w * 0.34f, 210.0f * scale, 340.0f * scale);
 
-    // 左侧：储藏区列表
+    // 左侧：储藏区列表（主类目图标 + 占用率迷你条）
     if (ImGui::BeginChild("##M7StockpileList", ImVec2(left_w, 0.0f), ImGuiChildFlags_Borders)) {
+        ImDrawList* ldl = ImGui::GetWindowDrawList();
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##M7SpSearch",
                                  uiText(en, "搜索储藏区(中/英/拼音)...", "Search stockpiles..."),
@@ -871,6 +1101,7 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
             ImGui::TextColored(palette.text_secondary, "%s",
                                uiText(en, "当前要塞尚无储藏区", "No stockpiles in fortress"));
         } else {
+            const float list_inner_w = ImGui::GetContentRegionAvail().x;
             for (const auto& sp : zb->stockpiles) {
                 const std::string name = sp.display_name.empty()
                     ? (std::string(uiText(en, "储藏区 #", "Stockpile #")) + std::to_string(sp.stockpile_number))
@@ -880,6 +1111,17 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
                 }
                 ImGui::PushID(sp.building_id);
                 const bool sel = (selected_stockpile_id_ == sp.building_id);
+
+                // 主类目图标 + 可选行
+                const float ic_sz = 16.0f * scale;
+                const ImVec2 ip = ImGui::GetCursorScreenPos();
+                icons.drawItemZoneIcon(ldl, stockpilePrimarySprite(sp.category_mask),
+                                       ImVec2(ip.x, ip.y + 1.0f * scale),
+                                       ImVec2(ip.x + ic_sz, ip.y + 1.0f * scale + ic_sz),
+                                       IM_COL32_WHITE);
+                ImGui::Dummy(ImVec2(ic_sz, ic_sz + 2.0f * scale));
+                ImGui::SameLine(0.0f, 5.0f * scale);
+
                 char row_lbl[160];
                 std::snprintf(row_lbl, sizeof(row_lbl),
                               uiText(en, "%s (%d/%d格 Z:%d)##SpSel", "%s (%d/%d tiles Z:%d)##SpSel"),
@@ -892,12 +1134,40 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
                     sp_draft_synced_ = false;
                     sp_draft_dirty_ = false;
                 }
+
+                // 占用率迷你条
+                const float occ_frac = (sp.total_tiles > 0)
+                    ? std::clamp(static_cast<float>(sp.occupied_tiles) / static_cast<float>(sp.total_tiles), 0.0f, 1.0f)
+                    : 0.0f;
+                const ImU32 occ_col = (occ_frac >= 0.90f) ? palette.col_crisis
+                                    : (occ_frac >= 0.70f) ? palette.col_warning
+                                                          : palette.col_healthy;
+                const ImVec2 gp = ImGui::GetCursorScreenPos();
+                const float bar_w = std::max(60.0f * scale, list_inner_w - 4.0f * scale);
+                const float bar_h = 5.0f * scale;
+                drawProgressGauge(ldl, gp, ImVec2(gp.x + bar_w, gp.y + bar_h), occ_frac, occ_col, palette, scale);
+                ImGui::Dummy(ImVec2(bar_w, bar_h + 2.0f * scale));
+
                 if (ImGui::SmallButton(uiText(en, "定位", "Focus"))) {
                     emitFocus(sp.center_x, sp.center_y, sp.z, out_commands);
                 }
                 ImGui::SameLine(0.0f, 4.0f * scale);
                 if (ImGui::SmallButton(uiText(en, "拆除", "Remove"))) {
                     emitDeconstruct(sp.building_id, out_commands);
+                }
+                if (sp.use_links_only) {
+                    const bool has_in = std::any_of(sp.links.begin(), sp.links.end(), [](const StockpileLinkSummary& lk) {
+                        return lk.mode == StockpileLinkMode::TakeFromPile ||
+                               lk.mode == StockpileLinkMode::TakeFromWorkshop;
+                    });
+                    ImGui::SameLine(0.0f, 6.0f * scale);
+                    const ImVec2 pp = ImGui::GetCursorScreenPos();
+                    ImVec2 psz{};
+                    drawStatusPill(ldl, pp,
+                                   has_in ? uiText(en, "仅链入", "Links Only") : uiText(en, "缺上游链", "No Source"),
+                                   has_in ? palette.col_info : palette.col_warning,
+                                   palette, scale, &psz);
+                    ImGui::Dummy(psz);
                 }
                 ImGui::Separator();
                 ImGui::PopID();
@@ -910,6 +1180,7 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
 
     // 右侧：详情编辑器
     if (ImGui::BeginChild("##M7StockpileDetail", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
+        ImDrawList* ddl = ImGui::GetWindowDrawList();
         const StockpileDetailEntry* sel_sp = nullptr;
         for (const auto& sp : zb->stockpiles) {
             if (sp.building_id == selected_stockpile_id_) {
@@ -924,88 +1195,138 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
         } else {
             syncStockpileDraft(*sel_sp, zb->generation);
 
+            const float det_w = ImGui::GetContentRegionAvail().x;
+            const float det_max_x = ImGui::GetCursorScreenPos().x + det_w;
+
             const std::string sp_disp = sel_sp->display_name.empty()
                 ? (std::string(uiText(en, "储藏区 #", "Stockpile #")) + std::to_string(sel_sp->stockpile_number))
                 : svToStr(i18n.translateTerm(sel_sp->display_name, eff_mode));
+            {
+                const float ic_sz = 18.0f * scale;
+                const ImVec2 ip = ImGui::GetCursorScreenPos();
+                icons.drawItemZoneIcon(ddl, stockpilePrimarySprite(sp_draft_cat_mask_),
+                                       ImVec2(ip.x, ip.y + 1.0f * scale),
+                                       ImVec2(ip.x + ic_sz, ip.y + 1.0f * scale + ic_sz),
+                                       IM_COL32_WHITE);
+                ImGui::Dummy(ImVec2(ic_sz, ic_sz + 2.0f * scale));
+                ImGui::SameLine(0.0f, 6.0f * scale);
+            }
+            ImGui::AlignTextToFramePadding();
             ImGui::TextColored(palette.accent_primary,
                                uiText(en, "%s (共 %d 格 · 已占 %d 格)", "%s (%d tiles · %d used)"),
                                sp_disp.c_str(),
                                static_cast<int>(sel_sp->total_tiles),
                                static_cast<int>(sel_sp->occupied_tiles));
-            ImGui::SameLine(0.0f, 8.0f * scale);
-            if (ImGui::SmallButton(uiText(en, "全选##SpCatAll", "All##SpCatAll"))) {
-                sp_draft_cat_mask_ = kStockpileCatAllMask;
-                sp_draft_dirty_ = true;
+            {
+                const char* all_vis = uiText(en, "全选", "All");
+                flowSameLineIfFits(ImGui::CalcTextSize(all_vis).x + 16.0f * scale, 8.0f * scale, det_max_x);
+                if (ImGui::SmallButton(uiText(en, "全选##SpCatAll", "All##SpCatAll"))) {
+                    sp_draft_cat_mask_ = kStockpileCatAllMask;
+                    sp_draft_dirty_ = true;
+                }
             }
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            if (ImGui::SmallButton(uiText(en, "全清##SpCatNone", "None##SpCatNone"))) {
-                sp_draft_cat_mask_ = 0u;
-                sp_draft_dirty_ = true;
+            {
+                const char* none_vis = uiText(en, "全清", "None");
+                flowSameLineIfFits(ImGui::CalcTextSize(none_vis).x + 16.0f * scale, 4.0f * scale, det_max_x);
+                if (ImGui::SmallButton(uiText(en, "全清##SpCatNone", "None##SpCatNone"))) {
+                    sp_draft_cat_mask_ = 0u;
+                    sp_draft_dirty_ = true;
+                }
             }
-            ImGui::SameLine(0.0f, 8.0f * scale);
-            ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-            if (ImGui::SmallButton(uiText(en, "保存储藏配置", "Save Stockpile"))) {
-                UiCommand cmd{};
-                cmd.type = CommandType::ConfigureStockpile;
-                cmd.phase8.building_id = sel_sp->building_id;
-                cmd.phase8.stockpile_category_mask = sp_draft_cat_mask_;
-                cmd.phase8.allow_organic = sp_draft_organic_;
-                cmd.phase8.allow_inorganic = sp_draft_inorganic_;
-                cmd.phase8.core_quality_mask = sp_draft_core_qual_;
-                cmd.phase8.total_quality_mask = sp_draft_total_qual_;
-                cmd.phase8.max_barrels = std::clamp(sp_draft_barrels_, 0, std::max(0, sel_sp->total_tiles));
-                cmd.phase8.max_bins = std::clamp(sp_draft_bins_, 0, std::max(0, sel_sp->total_tiles));
-                cmd.phase8.max_wheelbarrows = std::clamp(sp_draft_wheelbarrows_, 0, std::max(0, sel_sp->total_tiles));
-                cmd.phase8.use_links_only = sp_draft_links_only_;
-                cmd.phase8.custom_name = sp_draft_name_.data();
-                out_commands.push_back(std::move(cmd));
-                sp_draft_dirty_ = false;
-                synced_sp_gen_ = zb->generation;
+            {
+                const char* save_lbl = uiText(en, "保存储藏配置", "Save Stockpile");
+                flowSameLineIfFits(ImGui::CalcTextSize(save_lbl).x + 16.0f * scale, 8.0f * scale, det_max_x);
+                ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
+                if (ImGui::SmallButton(save_lbl)) {
+                    UiCommand cmd{};
+                    cmd.type = CommandType::ConfigureStockpile;
+                    cmd.phase8.building_id = sel_sp->building_id;
+                    cmd.phase8.stockpile_category_mask = sp_draft_cat_mask_;
+                    cmd.phase8.allow_organic = sp_draft_organic_;
+                    cmd.phase8.allow_inorganic = sp_draft_inorganic_;
+                    cmd.phase8.core_quality_mask = sp_draft_core_qual_;
+                    cmd.phase8.total_quality_mask = sp_draft_total_qual_;
+                    cmd.phase8.max_barrels = std::clamp(sp_draft_barrels_, 0, std::max(0, sel_sp->total_tiles));
+                    cmd.phase8.max_bins = std::clamp(sp_draft_bins_, 0, std::max(0, sel_sp->total_tiles));
+                    cmd.phase8.max_wheelbarrows = std::clamp(sp_draft_wheelbarrows_, 0, std::max(0, sel_sp->total_tiles));
+                    cmd.phase8.use_links_only = sp_draft_links_only_;
+                    cmd.phase8.custom_name = sp_draft_name_.data();
+                    out_commands.push_back(std::move(cmd));
+                    sp_draft_dirty_ = false;
+                    synced_sp_gen_ = zb->generation;
+                }
+                ImGui::PopStyleColor();
             }
-            ImGui::PopStyleColor();
 
-            // 17 大类开关网格
-            const float det_w = ImGui::GetContentRegionAvail().x;
-            const int cat_cols = std::max(3, static_cast<int>(det_w / (94.0f * scale)));
+            // 17 大类开关：紧凑图文网格单元
+            const float cat_gap = 5.0f * scale;
+            const int cat_cols = std::max(2, static_cast<int>((det_w + cat_gap) / (104.0f * scale + cat_gap)));
+            const float cat_tile_w = (det_w - cat_gap * static_cast<float>(cat_cols - 1)) / static_cast<float>(cat_cols);
             for (size_t i = 0; i < std::size(kStockpileCategories); ++i) {
                 if (static_cast<int>(i) % cat_cols != 0) {
-                    ImGui::SameLine(0.0f, 6.0f * scale);
+                    ImGui::SameLine(0.0f, cat_gap);
                 }
-                bool on = (sp_draft_cat_mask_ & kStockpileCategories[i].bit) != 0u;
-                if (ImGui::Checkbox(uiText(en, kStockpileCategories[i].label, kStockpileCategories[i].en_label), &on)) {
-                    if (on) sp_draft_cat_mask_ |= kStockpileCategories[i].bit;
-                    else    sp_draft_cat_mask_ &= ~kStockpileCategories[i].bit;
+                const bool on = (sp_draft_cat_mask_ & kStockpileCategories[i].bit) != 0u;
+                const char* clbl = uiText(en, kStockpileCategories[i].label, kStockpileCategories[i].en_label);
+                if (stockpileCategoryTile(clbl, kStockpileCategories[i].sprite, clbl, on,
+                                          icons, fonts, palette, scale, cat_tile_w)) {
+                    if (on) sp_draft_cat_mask_ &= ~kStockpileCategories[i].bit;
+                    else    sp_draft_cat_mask_ |= kStockpileCategories[i].bit;
                     sp_draft_dirty_ = true;
                 }
             }
 
             ImGui::Separator();
-            // 材质与品质掩码
+            // 材质与仅链入开关（流式换行）
             if (ImGui::Checkbox(uiText(en, "允许有机材料", "Allow Organic"), &sp_draft_organic_)) {
                 sp_draft_dirty_ = true;
             }
-            ImGui::SameLine(0.0f, 10.0f * scale);
-            if (ImGui::Checkbox(uiText(en, "允许无机材料", "Allow Inorganic"), &sp_draft_inorganic_)) {
-                sp_draft_dirty_ = true;
+            {
+                const char* lbl = uiText(en, "允许无机材料", "Allow Inorganic");
+                flowSameLineIfFits(ImGui::CalcTextSize(lbl).x + 28.0f * scale, 10.0f * scale, det_max_x);
+                if (ImGui::Checkbox(lbl, &sp_draft_inorganic_)) {
+                    sp_draft_dirty_ = true;
+                }
             }
-            ImGui::SameLine(0.0f, 10.0f * scale);
-            if (ImGui::Checkbox(uiText(en, "仅接收链接输入", "Take From Links Only"), &sp_draft_links_only_)) {
-                sp_draft_dirty_ = true;
+            {
+                const char* lbl = uiText(en, "仅接收链接输入", "Take From Links Only");
+                flowSameLineIfFits(ImGui::CalcTextSize(lbl).x + 28.0f * scale, 10.0f * scale, det_max_x);
+                if (ImGui::Checkbox(lbl, &sp_draft_links_only_)) {
+                    sp_draft_dirty_ = true;
+                }
+            }
+
+            // 开启仅接收链接输入且无上游供货链时，用 calloutBanner 醒目提示
+            if (sp_draft_links_only_ || sel_sp->use_links_only) {
+                const bool has_upstream_link = std::any_of(
+                    sel_sp->links.begin(), sel_sp->links.end(),
+                    [](const StockpileLinkSummary& lk) {
+                        return lk.mode == StockpileLinkMode::TakeFromPile ||
+                               lk.mode == StockpileLinkMode::TakeFromWorkshop;
+                    });
+                if (!has_upstream_link) {
+                    calloutBanner("##M7SpLinksOnlyWarn",
+                                  AlertSeverity::Warning,
+                                  IconId::AlertWarning,
+                                  uiText(en,
+                                         "已开启「仅接收链接输入」但当前无上游供货链，矮人不会主动搬运物品入库，请在下方添加「取自储藏区/车间」链接。",
+                                         "Take From Links Only is enabled without an upstream link; dwarves will not haul items here until a source link is added below."),
+                                  icons, fonts, palette, scale, nullptr, false, det_w);
+                }
             }
 
             auto renderQualityRow = [&](const char* title, const char* id_prefix, uint8_t& mask) {
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextColored(palette.text_secondary, "%s:", title);
                 for (int q = 0; q < 7; ++q) {
-                    ImGui::SameLine(0.0f, 3.0f * scale);
+                    const char* vis = uiText(en, kQualityTierLabelsZh[q], kQualityTierLabelsEn[q]);
+                    flowSameLineIfFits(ImGui::CalcTextSize(vis).x + 14.0f * scale, 3.0f * scale, det_max_x);
                     const uint8_t bit = static_cast<uint8_t>(1u << q);
                     const bool on = (mask & bit) != 0u;
                     int pushed = 0;
                     pushPillColor(on, palette, pushed);
                     char qlbl[48];
-                    std::snprintf(qlbl, sizeof(qlbl), "%s##%s%d",
-                                  uiText(en, kQualityTierLabelsZh[q], kQualityTierLabelsEn[q]),
-                                  id_prefix, q);
+                    std::snprintf(qlbl, sizeof(qlbl), "%s##%s%d", vis, id_prefix, q);
                     if (ImGui::SmallButton(qlbl)) {
                         mask ^= bit;
                         sp_draft_dirty_ = true;
@@ -1016,33 +1337,78 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
             renderQualityRow(uiText(en, "基础品质", "Core Quality"), "CoreQ", sp_draft_core_qual_);
             renderQualityRow(uiText(en, "整体品质", "Total Quality"), "TotQ", sp_draft_total_qual_);
 
-            // 容器上限
+            // 容器上限（自适应宽度 + 流式换行）
             const int32_t max_tiles = std::max<int32_t>(0, sel_sp->total_tiles);
-            const float slider_w = std::max(72.0f * scale, det_w * 0.20f);
-            ImGui::SetNextItemWidth(slider_w);
-            if (ImGui::SliderInt(uiText(en, "最大木桶", "Max Barrels"), &sp_draft_barrels_, 0, max_tiles)) {
-                sp_draft_dirty_ = true;
+            const float slider_w = std::clamp(det_w * 0.19f, 70.0f * scale, 130.0f * scale);
+            {
+                const char* lbl = uiText(en, "最大木桶", "Max Barrels");
+                ImGui::SetNextItemWidth(slider_w);
+                if (ImGui::SliderInt(lbl, &sp_draft_barrels_, 0, max_tiles)) {
+                    sp_draft_dirty_ = true;
+                }
             }
-            ImGui::SameLine(0.0f, 8.0f * scale);
-            ImGui::SetNextItemWidth(slider_w);
-            if (ImGui::SliderInt(uiText(en, "最大储物箱", "Max Bins"), &sp_draft_bins_, 0, max_tiles)) {
-                sp_draft_dirty_ = true;
+            {
+                const char* lbl = uiText(en, "最大储物箱", "Max Bins");
+                flowSameLineIfFits(slider_w + ImGui::CalcTextSize(lbl).x + 12.0f * scale, 8.0f * scale, det_max_x);
+                ImGui::SetNextItemWidth(slider_w);
+                if (ImGui::SliderInt(lbl, &sp_draft_bins_, 0, max_tiles)) {
+                    sp_draft_dirty_ = true;
+                }
             }
-            ImGui::SameLine(0.0f, 8.0f * scale);
-            ImGui::SetNextItemWidth(slider_w);
-            if (ImGui::SliderInt(uiText(en, "最大独轮车", "Max Wheelbarrows"), &sp_draft_wheelbarrows_, 0, max_tiles)) {
-                sp_draft_dirty_ = true;
+            {
+                const char* lbl = uiText(en, "最大独轮车", "Max Wheelbarrows");
+                flowSameLineIfFits(slider_w + ImGui::CalcTextSize(lbl).x + 12.0f * scale, 8.0f * scale, det_max_x);
+                ImGui::SetNextItemWidth(slider_w);
+                if (ImGui::SliderInt(lbl, &sp_draft_wheelbarrows_, 0, max_tiles)) {
+                    sp_draft_dirty_ = true;
+                }
             }
 
             ImGui::Separator();
-            // 双向供应链链接区
+            // 双向供应链链接区（左侧绘制目标车间/储藏区图标）
             ImGui::TextColored(palette.accent_primary,
                                uiText(en, "供应链链接 (%zu)", "Supply Links (%zu)"),
                                sel_sp->links.size());
             for (size_t i = 0; i < sel_sp->links.size(); ++i) {
                 const auto& lk = sel_sp->links[i];
                 ImGui::PushID(static_cast<int>(i) + 9000);
+
+                const float ic_sz = 16.0f * scale;
+                const ImVec2 ip = ImGui::GetCursorScreenPos();
+                const bool is_ws_link =
+                    (lk.mode == StockpileLinkMode::GiveToWorkshop ||
+                     lk.mode == StockpileLinkMode::TakeFromWorkshop);
+                if (is_ws_link) {
+                    std::string_view raw_type_key{};
+                    for (const auto& ws : zb->linkable_workshops) {
+                        if (ws.building_id == lk.target_building_id) {
+                            raw_type_key = ws.raw_type_key;
+                            break;
+                        }
+                    }
+                    icons.drawBuildingIcon(ddl,
+                                           buildingSpriteForRawTypeName(raw_type_key, lk.target_name),
+                                           ImVec2(ip.x, ip.y + 1.0f * scale),
+                                           ImVec2(ip.x + ic_sz, ip.y + 1.0f * scale + ic_sz),
+                                           IM_COL32_WHITE);
+                } else {
+                    ItemZoneSpriteId sp_spr = ItemZoneSpriteId::ItemContainer;
+                    for (const auto& tp : zb->stockpiles) {
+                        if (tp.building_id == lk.target_building_id) {
+                            sp_spr = stockpilePrimarySprite(tp.category_mask);
+                            break;
+                        }
+                    }
+                    icons.drawItemZoneIcon(ddl, sp_spr,
+                                           ImVec2(ip.x, ip.y + 1.0f * scale),
+                                           ImVec2(ip.x + ic_sz, ip.y + 1.0f * scale + ic_sz),
+                                           IM_COL32_WHITE);
+                }
+                ImGui::Dummy(ImVec2(ic_sz, ic_sz + 2.0f * scale));
+                ImGui::SameLine(0.0f, 5.0f * scale);
+
                 const std::string lk_name = svToStr(i18n.translateTerm(lk.target_name, eff_mode));
+                ImGui::AlignTextToFramePadding();
                 ImGui::Text("[%s] %s", linkModeLabel(lk.mode, en), lk_name.c_str());
                 ImGui::SameLine(0.0f, 6.0f * scale);
                 if (ImGui::SmallButton(uiText(en, "定位", "Focus"))) {
@@ -1061,7 +1427,7 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
                 ImGui::PopID();
             }
 
-            // 建立新链接
+            // 建立新链接（流式换行）
             ImGui::Spacing();
             static constexpr StockpileLinkMode kModes[] = {
                 StockpileLinkMode::GiveToPile,
@@ -1070,18 +1436,22 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
                 StockpileLinkMode::TakeFromWorkshop,
             };
             for (size_t i = 0; i < std::size(kModes); ++i) {
-                if (i > 0) ImGui::SameLine(0.0f, 3.0f * scale);
+                const char* mvis = linkModeLabel(kModes[i], en);
+                if (i > 0) {
+                    flowSameLineIfFits(ImGui::CalcTextSize(mvis).x + 14.0f * scale, 3.0f * scale, det_max_x);
+                }
                 int pushed = 0;
                 pushPillColor(link_create_mode_ == kModes[i], palette, pushed);
                 char mlbl[48];
-                std::snprintf(mlbl, sizeof(mlbl), "%s##LkMode%zu", linkModeLabel(kModes[i], en), i);
+                std::snprintf(mlbl, sizeof(mlbl), "%s##LkMode%zu", mvis, i);
                 if (ImGui::SmallButton(mlbl)) {
                     link_create_mode_ = kModes[i];
                 }
                 if (pushed > 0) ImGui::PopStyleColor(pushed);
             }
-            ImGui::SameLine(0.0f, 6.0f * scale);
-            ImGui::SetNextItemWidth(std::max(120.0f * scale, det_w * 0.30f));
+            const float lq_w = std::clamp(det_w * 0.30f, 120.0f * scale, 220.0f * scale);
+            flowSameLineIfFits(lq_w, 6.0f * scale, det_max_x);
+            ImGui::SetNextItemWidth(lq_w);
             ImGui::InputTextWithHint("##M7LinkTargetSearch",
                                      uiText(en, "搜目标(中/英/拼音)...", "Search target..."),
                                      link_target_search_.data(), link_target_search_.size());
@@ -1103,11 +1473,14 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
                         continue;
                     }
                     ImGui::PushID(20000 + tp.building_id);
-                    if (shown_targets > 0 && (shown_targets % 3) != 0) ImGui::SameLine(0.0f, 4.0f * scale);
                     char btn_lbl[128];
                     std::snprintf(btn_lbl, sizeof(btn_lbl),
                                   uiText(en, "链接: %s##AddSpLk", "Link: %s##AddSpLk"),
                                   tname.c_str());
+                    if (shown_targets > 0) {
+                        flowSameLineIfFits(ImGui::CalcTextSize(btn_lbl, std::strstr(btn_lbl, "##")).x + 16.0f * scale,
+                                           4.0f * scale, det_max_x);
+                    }
                     if (ImGui::SmallButton(btn_lbl)) {
                         UiCommand cmd{};
                         cmd.type = CommandType::SetStockpileLink;
@@ -1133,11 +1506,14 @@ void M7ZonesBurrows::renderStockpilesTab(float scale,
                         continue;
                     }
                     ImGui::PushID(30000 + ws.building_id);
-                    if (shown_targets > 0 && (shown_targets % 3) != 0) ImGui::SameLine(0.0f, 4.0f * scale);
                     char btn_lbl[128];
                     std::snprintf(btn_lbl, sizeof(btn_lbl),
                                   uiText(en, "链接: %s##AddWsLk", "Link: %s##AddWsLk"),
                                   tname.c_str());
+                    if (shown_targets > 0) {
+                        flowSameLineIfFits(ImGui::CalcTextSize(btn_lbl, std::strstr(btn_lbl, "##")).x + 16.0f * scale,
+                                           4.0f * scale, det_max_x);
+                    }
                     if (ImGui::SmallButton(btn_lbl)) {
                         UiCommand cmd{};
                         cmd.type = CommandType::SetStockpileLink;
@@ -1164,59 +1540,73 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                                     const FortressSnapshot& snapshot,
                                     const ModConfig& config,
                                     const I18nManager& i18n,
+                                    const FontManager& fonts,
                                     const ThemePalette& palette,
+                                    const IconAtlas& icons,
                                     std::vector<UiCommand>& out_commands,
                                     int32_t* out_inspect_building_id) {
     const bool en = i18n.isEnglishUi();
     const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
     const auto zb = snapshot.zones_burrows;
+    const float row_max_x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 
-    // 1) 区域涂刷工具条（分组展示全部 23 种 CivzoneKind + 扩展/擦除）
+    // 1) 区域分组标签与扩展/擦除工具条（流式换行）
     static constexpr const char* kGroupTitlesZh[4] = {"起居墓葬", "公共场所", "农牧采集", "军备司法"};
     static constexpr const char* kGroupTitlesEn[4] = {"Living & Tombs", "Locations", "Ranch & Gather", "Military & Justice"};
+    static constexpr IconId kGroupIcons[4] = {IconId::Bed, IconId::Nobles, IconId::Food, IconId::Military};
 
     for (uint8_t g = 0; g < 4; ++g) {
-        if (g > 0) ImGui::SameLine(0.0f, 3.0f * scale);
-        int pushed = 0;
-        pushPillColor(civ_group_ == g, palette, pushed);
-        if (ImGui::SmallButton(uiText(en, kGroupTitlesZh[g], kGroupTitlesEn[g]))) {
+        const char* glbl = uiText(en, kGroupTitlesZh[g], kGroupTitlesEn[g]);
+        if (g > 0) {
+            flowSameLineIfFits(ImGui::CalcTextSize(glbl).x + 38.0f * scale, 4.0f * scale, row_max_x);
+        }
+        if (filterChip(glbl, glbl, civ_group_ == g, palette, scale, kGroupIcons[g], &icons)) {
             civ_group_ = g;
         }
-        if (pushed > 0) ImGui::PopStyleColor(pushed);
     }
-    ImGui::SameLine(0.0f, 8.0f * scale);
     {
+        const char* ext_lbl = uiText(en, "扩展选中区域", "Extend Selected");
+        flowSameLineIfFits(ImGui::CalcTextSize(ext_lbl).x + 16.0f * scale, 8.0f * scale, row_max_x);
         ImGui::BeginDisabled(selected_zone_id_ < 0);
         int pushed = 0;
         pushPillColor(active_tool_ == M7BrushTool::CivzoneExtend, palette, pushed);
-        if (ImGui::SmallButton(uiText(en, "扩展选中区域", "Extend Selected"))) {
+        if (ImGui::SmallButton(ext_lbl)) {
             active_tool_ = (active_tool_ == M7BrushTool::CivzoneExtend) ? M7BrushTool::None : M7BrushTool::CivzoneExtend;
         }
         if (pushed > 0) ImGui::PopStyleColor(pushed);
         ImGui::EndDisabled();
     }
-    ImGui::SameLine(0.0f, 4.0f * scale);
     {
+        const char* ers_lbl = uiText(en, "橡皮擦除区域格", "Erase Tiles");
+        flowSameLineIfFits(ImGui::CalcTextSize(ers_lbl).x + 16.0f * scale, 4.0f * scale, row_max_x);
         int pushed = 0;
         pushPillColor(active_tool_ == M7BrushTool::CivzoneErase, palette, pushed);
-        if (ImGui::SmallButton(uiText(en, "橡皮擦除区域格", "Erase Tiles"))) {
+        if (ImGui::SmallButton(ers_lbl)) {
             active_tool_ = (active_tool_ == M7BrushTool::CivzoneErase) ? M7BrushTool::None : M7BrushTool::CivzoneErase;
         }
         if (pushed > 0) ImGui::PopStyleColor(pushed);
     }
 
-    // 当前分组的活动区域画笔胶囊
+    // 23 种活动区域新建画笔：带 itemZoneSpriteForCivzone 图标的 visualCardTile 紧凑图文方卡网格
+    const ImVec2 card_sz(66.0f * scale, 52.0f * scale);
+    const float card_gap = 5.0f * scale;
     bool first_kind = true;
     for (const auto& def : kCivzoneDefs) {
         if (def.group != civ_group_) {
             continue;
         }
-        if (!first_kind) ImGui::SameLine(0.0f, 3.0f * scale);
+        if (!first_kind) {
+            flowSameLineIfFits(card_sz.x, card_gap, row_max_x);
+        }
         first_kind = false;
         const bool active = (active_tool_ == M7BrushTool::CivzoneNew && new_civzone_kind_ == def.kind);
-        int pushed = 0;
-        pushPillColor(active, palette, pushed);
-        if (ImGui::SmallButton(uiText(en, def.label, def.en_label))) {
+        const char* zlbl = uiText(en, def.label, def.en_label);
+        VisualCardSpec spec{};
+        spec.label = zlbl;
+        spec.item_zone_sprite = itemZoneSpriteForCivzone(def.kind);
+        spec.active = active;
+        spec.size = card_sz;
+        if (visualCardTile(zlbl, spec, icons, fonts, palette, scale)) {
             if (active) {
                 clearActiveTool();
             } else {
@@ -1224,7 +1614,6 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                 active_tool_ = M7BrushTool::CivzoneNew;
             }
         }
-        if (pushed > 0) ImGui::PopStyleColor(pushed);
     }
 
     if (zb == nullptr) {
@@ -1236,8 +1625,9 @@ void M7ZonesBurrows::renderZonesTab(float scale,
     const float avail_w = ImGui::GetContentRegionAvail().x;
     const float left_w = std::clamp(avail_w * 0.34f, 210.0f * scale, 340.0f * scale);
 
-    // 左侧：活动区域列表
+    // 左侧：活动区域列表（区域图标 + 场所徽标）
     if (ImGui::BeginChild("##M7ZoneList", ImVec2(left_w, 0.0f), ImGuiChildFlags_Borders)) {
+        ImDrawList* ldl = ImGui::GetWindowDrawList();
         ImGui::SetNextItemWidth(-1.0f);
         ImGui::InputTextWithHint("##M7ZoneSearch",
                                  uiText(en, "搜索区域(中/英/拼音)...", "Search zones..."),
@@ -1248,6 +1638,8 @@ void M7ZonesBurrows::renderZonesTab(float scale,
             ImGui::TextColored(palette.text_secondary, "%s",
                                uiText(en, "当前要塞尚无活动区域", "No zones in fortress"));
         } else {
+            const ImGuiStyle& st = ImGui::GetStyle();
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(st.ItemSpacing.x, 2.0f * scale));
             for (const auto& z : zb->zones) {
                 const std::string type_tr = svToStr(i18n.translateTerm(z.zone_type_key, eff_mode));
                 const std::string name = z.display_name.empty()
@@ -1262,6 +1654,17 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                 }
                 ImGui::PushID(z.building_id);
                 const bool sel = (selected_zone_id_ == z.building_id);
+
+                // 区域图标
+                const float ic_sz = 14.0f * scale;
+                const ImVec2 ip = ImGui::GetCursorScreenPos();
+                icons.drawItemZoneIcon(ldl, zoneEntrySprite(z),
+                                       ImVec2(ip.x, ip.y + 1.0f * scale),
+                                       ImVec2(ip.x + ic_sz, ip.y + 1.0f * scale + ic_sz),
+                                       IM_COL32_WHITE);
+                ImGui::Dummy(ImVec2(ic_sz, ic_sz + 1.0f * scale));
+                ImGui::SameLine(0.0f, 5.0f * scale);
+
                 char row_lbl[192];
                 if (z.location_kind != LocationKind::None) {
                     std::snprintf(row_lbl, sizeof(row_lbl),
@@ -1277,6 +1680,7 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                     zone_draft_synced_ = false;
                     zone_draft_dirty_ = false;
                 }
+
                 if (ImGui::SmallButton(uiText(en, "定位", "Focus"))) {
                     emitFocus(z.center_x, z.center_y, z.z, out_commands);
                 }
@@ -1290,9 +1694,23 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                 if (ImGui::SmallButton(uiText(en, "拆除", "Remove"))) {
                     emitDeconstruct(z.building_id, out_commands);
                 }
+                if (z.location_kind != LocationKind::None) {
+                    const ImU32 loc_col = (z.location_kind == LocationKind::Hospital)  ? palette.col_crisis
+                                        : (z.location_kind == LocationKind::Temple)    ? palette.col_brass_rim
+                                        : (z.location_kind == LocationKind::InnTavern) ? palette.col_warning
+                                        : (z.location_kind == LocationKind::Library)   ? palette.col_info
+                                                                                       : palette.col_healthy;
+                    const char* loc_badge = locationKindLabel(z.location_kind, en);
+                    ImGui::SameLine(0.0f, 4.0f * scale);
+                    const ImVec2 bp = ImGui::GetCursorScreenPos();
+                    ImVec2 psz{};
+                    drawStatusPill(ldl, bp, loc_badge, loc_col, palette, scale, &psz);
+                    ImGui::Dummy(ImVec2(psz.x, std::min(psz.y, ImGui::GetFrameHeight())));
+                }
                 ImGui::Separator();
                 ImGui::PopID();
             }
+            ImGui::PopStyleVar();
         }
     }
     ImGui::EndChild();
@@ -1301,6 +1719,7 @@ void M7ZonesBurrows::renderZonesTab(float scale,
 
     // 右侧：活动区域详情配置器
     if (ImGui::BeginChild("##M7ZoneDetail", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
+        ImDrawList* ddl = ImGui::GetWindowDrawList();
         const CivzoneDetailEntry* sel_z = nullptr;
         for (const auto& z : zb->zones) {
             if (z.building_id == selected_zone_id_) {
@@ -1315,21 +1734,38 @@ void M7ZonesBurrows::renderZonesTab(float scale,
         } else {
             syncZoneDraft(*sel_z, snapshot.military, zb->generation);
 
+            const float det_w = ImGui::GetContentRegionAvail().x;
+            const float det_max_x = ImGui::GetCursorScreenPos().x + det_w;
+
             const std::string type_tr = svToStr(i18n.translateTerm(sel_z->zone_type_key, eff_mode));
             const std::string z_disp = sel_z->display_name.empty()
                 ? type_tr
                 : svToStr(i18n.translateTerm(sel_z->display_name, eff_mode));
+            {
+                const float ic_sz = 18.0f * scale;
+                const ImVec2 ip = ImGui::GetCursorScreenPos();
+                icons.drawItemZoneIcon(ddl, zoneEntrySprite(*sel_z),
+                                       ImVec2(ip.x, ip.y + 1.0f * scale),
+                                       ImVec2(ip.x + ic_sz, ip.y + 1.0f * scale + ic_sz),
+                                       IM_COL32_WHITE);
+                ImGui::Dummy(ImVec2(ic_sz, ic_sz + 2.0f * scale));
+                ImGui::SameLine(0.0f, 6.0f * scale);
+            }
+            ImGui::AlignTextToFramePadding();
             ImGui::TextColored(palette.accent_primary,
                                uiText(en, "%s (%s · %d格 · 家具 %d)", "%s (%s · %d tiles · %d furniture)"),
                                z_disp.c_str(),
                                type_tr.c_str(),
                                static_cast<int>(sel_z->total_tiles),
                                static_cast<int>(sel_z->room_furniture_count));
-            ImGui::SameLine(0.0f, 10.0f * scale);
-            if (ImGui::Checkbox(uiText(en, "启用区域", "Active"), &zone_draft_active_)) {
-                emitConfigureCivzone(*sel_z, out_commands);
-                zone_draft_dirty_ = false;
-                synced_zone_gen_ = zb->generation;
+            {
+                const char* act_lbl = uiText(en, "启用区域", "Active");
+                flowSameLineIfFits(ImGui::CalcTextSize(act_lbl).x + 28.0f * scale, 10.0f * scale, det_max_x);
+                if (ImGui::Checkbox(act_lbl, &zone_draft_active_)) {
+                    emitConfigureCivzone(*sel_z, out_commands);
+                    zone_draft_dirty_ = false;
+                    synced_zone_gen_ = zb->generation;
+                }
             }
 
             // 墓室 / 水塘 / 采果专属开关
@@ -1339,8 +1775,9 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                     zone_draft_dirty_ = false;
                     synced_zone_gen_ = zb->generation;
                 }
-                ImGui::SameLine(0.0f, 10.0f * scale);
-                if (ImGui::Checkbox(uiText(en, "允许安葬宠物", "Allow Pets"), &zone_draft_tomb_pets_)) {
+                const char* pet_lbl = uiText(en, "允许安葬宠物", "Allow Pets");
+                flowSameLineIfFits(ImGui::CalcTextSize(pet_lbl).x + 28.0f * scale, 10.0f * scale, det_max_x);
+                if (ImGui::Checkbox(pet_lbl, &zone_draft_tomb_pets_)) {
                     emitConfigureCivzone(*sel_z, out_commands);
                     zone_draft_dirty_ = false;
                     synced_zone_gen_ = zb->generation;
@@ -1359,14 +1796,16 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                     zone_draft_dirty_ = false;
                     synced_zone_gen_ = zb->generation;
                 }
-                ImGui::SameLine(0.0f, 8.0f * scale);
-                if (ImGui::Checkbox(uiText(en, "采集灌木", "Gather Shrubs"), &zone_draft_gather_shrubs_)) {
+                const char* shr_lbl = uiText(en, "采集灌木", "Gather Shrubs");
+                flowSameLineIfFits(ImGui::CalcTextSize(shr_lbl).x + 28.0f * scale, 8.0f * scale, det_max_x);
+                if (ImGui::Checkbox(shr_lbl, &zone_draft_gather_shrubs_)) {
                     emitConfigureCivzone(*sel_z, out_commands);
                     zone_draft_dirty_ = false;
                     synced_zone_gen_ = zb->generation;
                 }
-                ImGui::SameLine(0.0f, 8.0f * scale);
-                if (ImGui::Checkbox(uiText(en, "拾取落果", "Gather Fallen"), &zone_draft_gather_fallen_)) {
+                const char* fal_lbl = uiText(en, "拾取落果", "Gather Fallen");
+                flowSameLineIfFits(ImGui::CalcTextSize(fal_lbl).x + 28.0f * scale, 8.0f * scale, det_max_x);
+                if (ImGui::Checkbox(fal_lbl, &zone_draft_gather_fallen_)) {
                     emitConfigureCivzone(*sel_z, out_commands);
                     zone_draft_dirty_ = false;
                     synced_zone_gen_ = zb->generation;
@@ -1407,11 +1846,14 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                         continue;
                     }
                     ImGui::PushID(40000 + c.unit_id);
-                    if (shown > 0 && (shown % 3) != 0) ImGui::SameLine(0.0f, 4.0f * scale);
                     char clbl[128];
                     std::snprintf(clbl, sizeof(clbl),
                                   uiText(en, "指派归属: %s (%s)##AssignOwn", "Assign: %s (%s)##AssignOwn"),
                                   c.display_name.c_str(), prof_tr.c_str());
+                    if (shown > 0) {
+                        flowSameLineIfFits(ImGui::CalcTextSize(clbl, std::strstr(clbl, "##")).x + 16.0f * scale,
+                                           4.0f * scale, det_max_x);
+                    }
                     if (ImGui::SmallButton(clbl)) {
                         UiCommand cmd{};
                         cmd.type = CommandType::SetRoomOwner;
@@ -1454,11 +1896,14 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                         LocationKind::Guildhall,
                     };
                     for (size_t i = 0; i < std::size(kLocKinds); ++i) {
-                        if (i > 0) ImGui::SameLine(0.0f, 3.0f * scale);
+                        const char* lvis = locationKindLabel(kLocKinds[i], en);
+                        if (i > 0) {
+                            flowSameLineIfFits(ImGui::CalcTextSize(lvis).x + 14.0f * scale, 3.0f * scale, det_max_x);
+                        }
                         int pushed = 0;
                         pushPillColor(attach_loc_kind_ == kLocKinds[i], palette, pushed);
                         char llbl[48];
-                        std::snprintf(llbl, sizeof(llbl), "%s##LocKind%zu", locationKindLabel(kLocKinds[i], en), i);
+                        std::snprintf(llbl, sizeof(llbl), "%s##LocKind%zu", lvis, i);
                         if (ImGui::SmallButton(llbl)) {
                             attach_loc_kind_ = kLocKinds[i];
                             attach_existing_loc_id_ = -1;
@@ -1467,7 +1912,8 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                     }
 
                     // 选择新建或挂载已有场所
-                    ImGui::SetNextItemWidth(std::min(220.0f * scale, ImGui::GetContentRegionAvail().x * 0.45f));
+                    const float combo_w = std::min(220.0f * scale, det_w * 0.45f);
+                    ImGui::SetNextItemWidth(combo_w);
                     std::string loc_preview = uiText(en, "新建场所", "New Location");
                     for (const auto& loc : zb->locations) {
                         if (loc.location_id == attach_existing_loc_id_ && loc.kind == attach_loc_kind_) {
@@ -1491,8 +1937,9 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                     }
 
                     if (attach_existing_loc_id_ == -1 && attach_loc_kind_ == LocationKind::Temple) {
-                        ImGui::SameLine(0.0f, 6.0f * scale);
-                        ImGui::SetNextItemWidth(std::min(180.0f * scale, ImGui::GetContentRegionAvail().x * 0.35f));
+                        const float sub_w = std::min(180.0f * scale, det_w * 0.35f);
+                        flowSameLineIfFits(sub_w, 6.0f * scale, det_max_x);
+                        ImGui::SetNextItemWidth(sub_w);
                         const char* deity_preview = uiText(en, "泛神殿(无特定神明)", "No Specific Deity");
                         if (attach_deity_idx_ >= 0 && static_cast<size_t>(attach_deity_idx_) < zb->deities.size()) {
                             deity_preview = zb->deities[static_cast<size_t>(attach_deity_idx_)].display_name.c_str();
@@ -1511,8 +1958,9 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                             ImGui::EndCombo();
                         }
                     } else if (attach_existing_loc_id_ == -1 && attach_loc_kind_ == LocationKind::Guildhall) {
-                        ImGui::SameLine(0.0f, 6.0f * scale);
-                        ImGui::SetNextItemWidth(std::min(180.0f * scale, ImGui::GetContentRegionAvail().x * 0.35f));
+                        const float sub_w = std::min(180.0f * scale, det_w * 0.35f);
+                        flowSameLineIfFits(sub_w, 6.0f * scale, det_max_x);
+                        ImGui::SetNextItemWidth(sub_w);
                         std::string prof_preview = uiText(en, "选择行会职业", "Select Guild Profession");
                         for (const auto& gp : zb->guild_professions) {
                             if (gp.profession_id == attach_guild_prof_id_) {
@@ -1537,8 +1985,9 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                         }
                     }
 
-                    ImGui::SameLine(0.0f, 6.0f * scale);
-                    if (ImGui::SmallButton(uiText(en, "应用场所挂载", "Apply Location"))) {
+                    const char* apply_loc = uiText(en, "应用场所挂载", "Apply Location");
+                    flowSameLineIfFits(ImGui::CalcTextSize(apply_loc).x + 16.0f * scale, 6.0f * scale, det_max_x);
+                    if (ImGui::SmallButton(apply_loc)) {
                         UiCommand cmd{};
                         cmd.type = CommandType::AttachCivzoneLocation;
                         cmd.phase8.building_id = sel_z->building_id;
@@ -1558,22 +2007,26 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                 }
             }
 
-            // 医院医疗物资配额卡
+            // 医院医疗物资配额卡（7 项医疗补给配对应物品图标 + 进度条卡片 + 缺口高亮）
             if (sel_z->location_kind == LocationKind::Hospital) {
                 ImGui::Separator();
-                const auto roles=sel_z->hospital_medical_roles;
+                const auto roles = sel_z->hospital_medical_roles;
                 const char* appointed = uiText(en, "已任命", "Assigned");
                 const char* missing = uiText(en, "缺员", "Missing");
-                ImGui::TextColored(roles==0x7u ? palette.healthy : palette.warning,
+                ImGui::TextColored(roles == 0x7u ? palette.healthy : palette.warning,
                                    uiText(en, "医院岗位: 诊断 %s · 手术 %s · 接骨 %s",
                                               "Hospital Staff: Diag. %s · Surg. %s · Bone %s"),
-                                   roles&0x1u ? appointed : missing,
-                                   roles&0x2u ? appointed : missing,
-                                   roles&0x4u ? appointed : missing);
-                if(roles!=0x7u) {
-                    ImGui::TextWrapped("%s", uiText(en,
-                        "请在原版医院场所人员页任命医生或对应专科人员；首席医疗矮人不等同于医院岗位。",
-                        "Assign doctors or specialists in the vanilla Hospital location staff screen; Chief Medical Dwarf alone does not fill hospital roles."));
+                                   roles & 0x1u ? appointed : missing,
+                                   roles & 0x2u ? appointed : missing,
+                                   roles & 0x4u ? appointed : missing);
+                if (roles != 0x7u) {
+                    calloutBanner("##M7HospStaffWarn",
+                                  AlertSeverity::Warning,
+                                  IconId::Wounded,
+                                  uiText(en,
+                                         "请在原版医院场所人员页任命医生或对应专科人员；首席医疗矮人不等同于医院岗位。",
+                                         "Assign doctors or specialists in the vanilla Hospital location staff screen; Chief Medical Dwarf alone does not fill hospital roles."),
+                                  icons, fonts, palette, scale, nullptr, false, det_w);
                 }
                 ImGui::TextColored(palette.accent_primary,
                                    uiText(en, "医院设施: 病床 %d · 手术台 %d · 牵引床 %d · 医疗箱 %d",
@@ -1583,27 +2036,91 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                                    static_cast<int>(sel_z->hospital_traction_benches),
                                    static_cast<int>(sel_z->hospital_containers));
 
-                auto quotaRow = [&](const char* label, const char* id, int32_t cur_raw, int32_t unit_scale, int32_t& draft) {
-                    const int32_t cur_units = (unit_scale > 1) ? (cur_raw / unit_scale) : cur_raw;
-                    ImGui::AlignTextToFramePadding();
-                    ImGui::TextColored(cur_raw < draft * unit_scale ? palette.warning : palette.healthy,
-                                       uiText(en, "%s (现有 %d)", "%s (Have %d)"),
-                                       label, static_cast<int>(cur_units));
-                    ImGui::SameLine(145.0f * scale);
-                    ImGui::SetNextItemWidth(92.0f * scale);
-                    if (ImGui::InputInt(id, &draft, 1, 5)) {
-                        draft = std::clamp(draft, 0, 999);
+                struct HospSupplyCardDef {
+                    const char* label;
+                    const char* id;
+                    ItemZoneSpriteId sprite;
+                    int32_t cur_raw;
+                    int32_t unit_scale;
+                    int32_t* draft;
+                };
+                const HospSupplyCardDef supplies[7] = {
+                    {uiText(en, "夹板",       "Splints"),         "##HospSplint", ItemZoneSpriteId::ItemSplint,    sel_z->count_splints,    1,     &zone_draft_splints_},
+                    {uiText(en, "缝合线[轴]", "Thread [spools]"), "##HospThread", ItemZoneSpriteId::ItemThread,    sel_z->count_thread_raw, 15000, &zone_draft_thread_},
+                    {uiText(en, "布匹[匹]",   "Cloth [bolts]"),   "##HospCloth",  ItemZoneSpriteId::ItemCloth,     sel_z->count_cloth_raw,  10000, &zone_draft_cloth_},
+                    {uiText(en, "拐杖",       "Crutches"),        "##HospCrutch", ItemZoneSpriteId::ItemCrutch,    sel_z->count_crutches,   1,     &zone_draft_crutches_},
+                    {uiText(en, "石膏粉[袋]", "Plaster [bags]"),  "##HospPowder", ItemZoneSpriteId::ItemPlaster,   sel_z->count_powder_raw, 150,   &zone_draft_powder_},
+                    {uiText(en, "水桶",       "Buckets"),         "##HospBucket", ItemZoneSpriteId::ItemContainer, sel_z->count_buckets,    1,     &zone_draft_buckets_},
+                    {uiText(en, "肥皂[块]",   "Soap [bars]"),     "##HospSoap",   ItemZoneSpriteId::ItemSoap,      sel_z->count_soap_raw,   150,   &zone_draft_soap_},
+                };
+
+                const float card_gap = 6.0f * scale;
+                const int hcols = (det_w >= 430.0f * scale) ? 2 : 1;
+                const float card_w = (det_w - card_gap * static_cast<float>(hcols - 1)) / static_cast<float>(hcols);
+                const float card_h = 54.0f * scale;
+                const float input_w = 88.0f * scale;
+
+                for (int si = 0; si < 7; ++si) {
+                    const auto& sup = supplies[si];
+                    if (si % hcols != 0) {
+                        ImGui::SameLine(0.0f, card_gap);
+                    }
+                    const int32_t cur_units = (sup.unit_scale > 1) ? (sup.cur_raw / sup.unit_scale) : sup.cur_raw;
+                    const int64_t target_raw = static_cast<int64_t>(*sup.draft) * static_cast<int64_t>(sup.unit_scale);
+                    const bool is_short = (static_cast<int64_t>(sup.cur_raw) < target_raw);
+                    const bool is_zero_short = (is_short && sup.cur_raw <= 0);
+                    const ImU32 st_col = is_zero_short ? palette.col_crisis
+                                       : is_short      ? palette.col_warning
+                                                       : palette.col_healthy;
+                    const ImVec4 txt_col = is_zero_short ? palette.crisis
+                                         : is_short      ? palette.warning
+                                                         : palette.healthy;
+                    const float frac = (target_raw > 0)
+                        ? std::clamp(static_cast<float>(sup.cur_raw) / static_cast<float>(target_raw), 0.0f, 1.0f)
+                        : 1.0f;
+
+                    const ImVec2 p0 = ImGui::GetCursorScreenPos();
+                    const ImVec2 p1(p0.x + card_w, p0.y + card_h);
+                    drawCardSection(ddl, p0, p1, palette, scale, false);
+                    if (is_short) {
+                        ddl->AddRectFilled(p0, p1,
+                                           withAlphaCol(is_zero_short ? palette.crisis_container : palette.warning_container, 0.50f),
+                                           palette.radius_card);
+                        ddl->AddRect(p0, p1, withAlphaCol(txt_col, 0.72f), palette.radius_card, 0, 1.1f);
+                    }
+                    ddl->AddRectFilled(p0, ImVec2(p0.x + 3.5f * scale, p1.y),
+                                       st_col, palette.radius_card, ImDrawFlags_RoundCornersLeft);
+
+                    const float ic_sz = 20.0f * scale;
+                    const ImVec2 ip0(p0.x + 9.0f * scale, p0.y + (card_h - ic_sz) * 0.5f);
+                    icons.drawItemZoneIcon(ddl, sup.sprite, ip0, ImVec2(ip0.x + ic_sz, ip0.y + ic_sz), IM_COL32_WHITE);
+
+                    const float mid_x = ip0.x + ic_sz + 7.0f * scale;
+                    const float right_x = p1.x - input_w - 7.0f * scale;
+                    const float gauge_x1 = std::max(mid_x + 36.0f * scale, right_x - 8.0f * scale);
+
+                    ImGui::BeginGroup();
+                    ImGui::SetCursorScreenPos(ImVec2(mid_x, p0.y + 6.0f * scale));
+                    ImGui::TextColored(txt_col, uiText(en, "%s %d/%d", "%s %d/%d"),
+                                       sup.label, static_cast<int>(cur_units), static_cast<int>(*sup.draft));
+
+                    drawProgressGauge(ddl,
+                                      ImVec2(mid_x, p0.y + 32.0f * scale),
+                                      ImVec2(gauge_x1, p0.y + 41.0f * scale),
+                                      frac, st_col, palette, scale);
+
+                    ImGui::SetCursorScreenPos(ImVec2(right_x, p0.y + (card_h - ImGui::GetFrameHeight()) * 0.5f));
+                    ImGui::SetNextItemWidth(input_w);
+                    if (ImGui::InputInt(sup.id, sup.draft, 1, 5)) {
+                        *sup.draft = std::clamp(*sup.draft, 0, 999);
                         zone_draft_dirty_ = true;
                     }
-                };
-                quotaRow(uiText(en, "夹板",       "Splints"),         "##HospSplint", sel_z->count_splints, 1,     zone_draft_splints_);
-                quotaRow(uiText(en, "缝合线[轴]", "Thread [spools]"), "##HospThread", sel_z->count_thread_raw, 15000, zone_draft_thread_);
-                quotaRow(uiText(en, "布匹[匹]",   "Cloth [bolts]"),   "##HospCloth",  sel_z->count_cloth_raw,  10000, zone_draft_cloth_);
-                quotaRow(uiText(en, "拐杖",       "Crutches"),        "##HospCrutch", sel_z->count_crutches,   1,     zone_draft_crutches_);
-                quotaRow(uiText(en, "石膏粉[袋]", "Plaster [bags]"),  "##HospPowder", sel_z->count_powder_raw, 150,   zone_draft_powder_);
-                quotaRow(uiText(en, "水桶",       "Buckets"),         "##HospBucket", sel_z->count_buckets,    1,     zone_draft_buckets_);
-                quotaRow(uiText(en, "肥皂[块]",   "Soap [bars]"),     "##HospSoap",   sel_z->count_soap_raw,   150,   zone_draft_soap_);
+                    ImGui::SetCursorScreenPos(ImVec2(p0.x, p1.y));
+                    ImGui::Dummy(ImVec2(card_w, 0.0f));
+                    ImGui::EndGroup();
+                }
 
+                ImGui::Spacing();
                 ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
                 if (ImGui::SmallButton(uiText(en, "保存医院配额", "Save Hospital Quotas"))) {
                     emitConfigureCivzone(*sel_z, out_commands);
@@ -1613,7 +2130,7 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                 ImGui::PopStyleColor();
             }
 
-            // 牧场/陷坑生物指派列表
+            // 牧场/陷坑生物指派列表（每只动物前置微型动物肖像）
             const bool is_pen = isKeyOneOf(sel_z->zone_type_key, "Pen", "PenPasture");
             const bool is_pond = isKeyOneOf(sel_z->zone_type_key, "Pond", "PitPond");
             if (is_pen || is_pond) {
@@ -1645,6 +2162,18 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                         continue;
                     }
                     ImGui::PushID(50000 + a.unit_id);
+
+                    const float port_sz = 18.0f * scale;
+                    const ImVec2 pp = ImGui::GetCursorScreenPos();
+                    const float py_off = std::max(0.0f, (ImGui::GetFrameHeight() - port_sz) * 0.5f);
+                    icons.drawPortrait(ddl,
+                                       portraitForUnit(a.race_name, "", a.is_male ? 1 : 0, true, a.is_adult ? 5 : 0),
+                                       ImVec2(pp.x, pp.y + py_off),
+                                       ImVec2(pp.x + port_sz, pp.y + py_off + port_sz),
+                                       IM_COL32_WHITE);
+                    ImGui::Dummy(ImVec2(port_sz, ImGui::GetFrameHeight()));
+                    ImGui::SameLine(0.0f, 5.0f * scale);
+
                     char albl[256];
                     if (a.unit_missing) {
                         std::snprintf(albl, sizeof(albl),
@@ -1707,35 +2236,50 @@ void M7ZonesBurrows::renderZonesTab(float scale,
                         ImGui::PushID(60000 + sq.squad_id);
                         ImGui::AlignTextToFramePadding();
                         ImGui::TextUnformatted(sq.name.c_str());
-                        ImGui::SameLine(0.0f, 8.0f * scale);
-                        if (ImGui::Checkbox(uiText(en, "住宿", "Sleep"), &draft.sleep)) {
-                            zone_draft_dirty_ = true;
+                        {
+                            const char* lbl = uiText(en, "住宿", "Sleep");
+                            flowSameLineIfFits(ImGui::CalcTextSize(lbl).x + 28.0f * scale, 8.0f * scale, det_max_x);
+                            if (ImGui::Checkbox(lbl, &draft.sleep)) {
+                                zone_draft_dirty_ = true;
+                            }
                         }
-                        ImGui::SameLine(0.0f, 6.0f * scale);
-                        if (ImGui::Checkbox(uiText(en, "训练", "Train"), &draft.train)) {
-                            zone_draft_dirty_ = true;
+                        {
+                            const char* lbl = uiText(en, "训练", "Train");
+                            flowSameLineIfFits(ImGui::CalcTextSize(lbl).x + 28.0f * scale, 6.0f * scale, det_max_x);
+                            if (ImGui::Checkbox(lbl, &draft.train)) {
+                                zone_draft_dirty_ = true;
+                            }
                         }
-                        ImGui::SameLine(0.0f, 6.0f * scale);
-                        if (ImGui::Checkbox(uiText(en, "个人装备柜", "Indiv. Equip"), &draft.indiv_eq)) {
-                            zone_draft_dirty_ = true;
+                        {
+                            const char* lbl = uiText(en, "个人装备柜", "Indiv. Equip");
+                            flowSameLineIfFits(ImGui::CalcTextSize(lbl).x + 28.0f * scale, 6.0f * scale, det_max_x);
+                            if (ImGui::Checkbox(lbl, &draft.indiv_eq)) {
+                                zone_draft_dirty_ = true;
+                            }
                         }
-                        ImGui::SameLine(0.0f, 6.0f * scale);
-                        if (ImGui::Checkbox(uiText(en, "军团补给箱", "Squad Equip"), &draft.squad_eq)) {
-                            zone_draft_dirty_ = true;
+                        {
+                            const char* lbl = uiText(en, "军团补给箱", "Squad Equip");
+                            flowSameLineIfFits(ImGui::CalcTextSize(lbl).x + 28.0f * scale, 6.0f * scale, det_max_x);
+                            if (ImGui::Checkbox(lbl, &draft.squad_eq)) {
+                                zone_draft_dirty_ = true;
+                            }
                         }
-                        ImGui::SameLine(0.0f, 8.0f * scale);
-                        if (ImGui::SmallButton(uiText(en, "应用", "Apply"))) {
-                            UiCommand cmd{};
-                            cmd.type = CommandType::SetBarracksSquad;
-                            cmd.phase8.building_id = sel_z->building_id;
-                            cmd.phase8.squad_id = sq.squad_id;
-                            cmd.phase8.squad_sleep = draft.sleep;
-                            cmd.phase8.squad_train = draft.train;
-                            cmd.phase8.squad_indiv_eq = draft.indiv_eq;
-                            cmd.phase8.squad_squad_eq = draft.squad_eq;
-                            out_commands.push_back(std::move(cmd));
-                            zone_draft_dirty_ = false;
-                            synced_zone_gen_ = zb->generation;
+                        {
+                            const char* lbl = uiText(en, "应用", "Apply");
+                            flowSameLineIfFits(ImGui::CalcTextSize(lbl).x + 16.0f * scale, 8.0f * scale, det_max_x);
+                            if (ImGui::SmallButton(lbl)) {
+                                UiCommand cmd{};
+                                cmd.type = CommandType::SetBarracksSquad;
+                                cmd.phase8.building_id = sel_z->building_id;
+                                cmd.phase8.squad_id = sq.squad_id;
+                                cmd.phase8.squad_sleep = draft.sleep;
+                                cmd.phase8.squad_train = draft.train;
+                                cmd.phase8.squad_indiv_eq = draft.indiv_eq;
+                                cmd.phase8.squad_squad_eq = draft.squad_eq;
+                                out_commands.push_back(std::move(cmd));
+                                zone_draft_dirty_ = false;
+                                synced_zone_gen_ = zb->generation;
+                            }
                         }
                         ImGui::PopID();
                     }
@@ -1750,21 +2294,37 @@ void M7ZonesBurrows::renderBurrowsTab(float scale,
                                       const FortressSnapshot& snapshot,
                                       const ModConfig& config,
                                       const I18nManager& i18n,
+                                      const FontManager& fonts,
                                       const ThemePalette& palette,
+                                      const IconAtlas& icons,
                                       std::vector<UiCommand>& out_commands) {
+    (void)fonts;
     const bool en = i18n.isEnglishUi();
     const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
     const auto zb = snapshot.zones_burrows;
+    const float row_max_x = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
 
-    // 顶部战备横幅 + 新建防区栏
+    // 顶部战备横幅 + 新建防区栏（支持流式换行）
     const int32_t emergency_cnt = (zb != nullptr) ? zb->active_emergency_burrow_count : 0;
+    {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const float ic_sz = 16.0f * scale;
+        const ImVec2 ip = ImGui::GetCursorScreenPos();
+        icons.drawIcon(dl, IconId::Burrow,
+                       ImVec2(ip.x, ip.y + 2.0f * scale),
+                       ImVec2(ip.x + ic_sz, ip.y + 2.0f * scale + ic_sz),
+                       emergency_cnt > 0 ? palette.col_warning : palette.col_healthy);
+        ImGui::Dummy(ImVec2(ic_sz, ic_sz + 4.0f * scale));
+        ImGui::SameLine(0.0f, 5.0f * scale);
+    }
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(emergency_cnt > 0 ? palette.warning : palette.healthy,
                        uiText(en, "战备状态: 当前激活限行防区 %d 个", "Readiness: %d active burrow alert(s)"),
                        static_cast<int>(emergency_cnt));
 
-    ImGui::SameLine(0.0f, 12.0f * scale);
-    ImGui::SetNextItemWidth(std::min(200.0f * scale, ImGui::GetContentRegionAvail().x * 0.35f));
+    const float new_w = std::clamp(ImGui::GetContentRegionAvail().x * 0.32f, 140.0f * scale, 210.0f * scale);
+    flowSameLineIfFits(new_w + 80.0f * scale, 12.0f * scale, row_max_x);
+    ImGui::SetNextItemWidth(new_w);
     ImGui::InputTextWithHint("##M7NewBurrowName",
                              uiText(en, "输入新防区名称...", "New burrow name..."),
                              new_burrow_name_.data(), new_burrow_name_.size());
@@ -1786,17 +2346,30 @@ void M7ZonesBurrows::renderBurrowsTab(float scale,
     const float avail_w = ImGui::GetContentRegionAvail().x;
     const float left_w = std::clamp(avail_w * 0.38f, 230.0f * scale, 380.0f * scale);
 
-    // 左侧：防区列表与一键紧急避难限行开关
+    // 左侧：防区列表（IconId::Burrow + 紧急限行/已暂停彩色状态药丸）
     if (ImGui::BeginChild("##M7BurrowList", ImVec2(left_w, 0.0f), ImGuiChildFlags_Borders)) {
+        ImDrawList* ldl = ImGui::GetWindowDrawList();
         if (zb->burrows.empty()) {
             ImGui::TextColored(palette.text_secondary, "%s",
                                uiText(en, "尚未创建防区，可在上方输入名称新建防区。",
                                           "No burrows yet. Enter a name above to create one."));
         } else {
+            const float list_max_x = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
             for (const auto& b : zb->burrows) {
                 ImGui::PushID(b.burrow_id);
                 const bool sel = (selected_burrow_id_ == b.burrow_id);
                 const std::string bname = b.display_name.empty() ? b.raw_name : b.display_name;
+
+                // 防区图标
+                const float ic_sz = 16.0f * scale;
+                const ImVec2 ip = ImGui::GetCursorScreenPos();
+                icons.drawIcon(ldl, IconId::Burrow,
+                               ImVec2(ip.x, ip.y + 1.0f * scale),
+                               ImVec2(ip.x + ic_sz, ip.y + 1.0f * scale + ic_sz),
+                               b.paused ? palette.col_text_secondary : palette.col_crisis);
+                ImGui::Dummy(ImVec2(ic_sz, ic_sz + 2.0f * scale));
+                ImGui::SameLine(0.0f, 5.0f * scale);
+
                 char blbl[160];
                 std::snprintf(blbl, sizeof(blbl),
                               uiText(en, "%s (%d格 · %zu人 · %s)##BurSel", "%s (%d tiles · %zu citizens · %s)##BurSel"),
@@ -1810,9 +2383,22 @@ void M7ZonesBurrows::renderBurrowsTab(float scale,
                     burrow_draft_dirty_ = false;
                 }
 
+                // 彩色状态药丸
+                {
+                    const ImVec2 pp = ImGui::GetCursorScreenPos();
+                    ImVec2 psz{};
+                    drawStatusPill(ldl, pp,
+                                   b.paused ? uiText(en, "已暂停", "Paused") : uiText(en, "紧急限行", "Restricted"),
+                                   b.paused ? palette.col_info : palette.col_crisis,
+                                   palette, scale, &psz);
+                    ImGui::Dummy(psz);
+                }
+
                 if (b.paused) {
+                    const char* act_lbl = uiText(en, "紧急避难激活(限行)", "Activate Alert");
+                    flowSameLineIfFits(ImGui::CalcTextSize(act_lbl).x + 16.0f * scale, 5.0f * scale, list_max_x);
                     ImGui::PushStyleColor(ImGuiCol_Border, palette.warning);
-                    if (ImGui::SmallButton(uiText(en, "紧急避难激活(限行)", "Activate Alert"))) {
+                    if (ImGui::SmallButton(act_lbl)) {
                         UiCommand cmd{};
                         cmd.type = CommandType::SetBurrowPaused;
                         cmd.phase8.burrow_id = b.burrow_id;
@@ -1821,8 +2407,10 @@ void M7ZonesBurrows::renderBurrowsTab(float scale,
                     }
                     ImGui::PopStyleColor();
                 } else {
+                    const char* pau_lbl = uiText(en, "解除限行(暂停)", "Pause Alert");
+                    flowSameLineIfFits(ImGui::CalcTextSize(pau_lbl).x + 16.0f * scale, 5.0f * scale, list_max_x);
                     ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-                    if (ImGui::SmallButton(uiText(en, "解除限行(暂停)", "Pause Alert"))) {
+                    if (ImGui::SmallButton(pau_lbl)) {
                         UiCommand cmd{};
                         cmd.type = CommandType::SetBurrowPaused;
                         cmd.phase8.burrow_id = b.burrow_id;
@@ -1831,9 +2419,12 @@ void M7ZonesBurrows::renderBurrowsTab(float scale,
                     }
                     ImGui::PopStyleColor();
                 }
-                ImGui::SameLine(0.0f, 4.0f * scale);
-                if (ImGui::SmallButton(uiText(en, "定位中心", "Focus Center"))) {
-                    emitFocus(b.center_x, b.center_y, b.center_z, out_commands);
+                {
+                    const char* foc_lbl = uiText(en, "定位中心", "Focus Center");
+                    flowSameLineIfFits(ImGui::CalcTextSize(foc_lbl).x + 16.0f * scale, 4.0f * scale, list_max_x);
+                    if (ImGui::SmallButton(foc_lbl)) {
+                        emitFocus(b.center_x, b.center_y, b.center_z, out_commands);
+                    }
                 }
                 ImGui::Separator();
                 ImGui::PopID();
@@ -1844,8 +2435,9 @@ void M7ZonesBurrows::renderBurrowsTab(float scale,
 
     ImGui::SameLine(0.0f, 8.0f * scale);
 
-    // 右侧：防区编辑、地图画笔与市民分配
+    // 右侧：防区编辑、地图画笔与市民分配（带微型头像）
     if (ImGui::BeginChild("##M7BurrowDetail", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders)) {
+        ImDrawList* ddl = ImGui::GetWindowDrawList();
         const BurrowDetailEntry* sel_b = nullptr;
         for (const auto& b : zb->burrows) {
             if (b.burrow_id == selected_burrow_id_) {
@@ -1860,83 +2452,103 @@ void M7ZonesBurrows::renderBurrowsTab(float scale,
         } else {
             syncBurrowDraft(*sel_b, zb->generation);
 
-            // 防区编辑与删除
-            ImGui::SetNextItemWidth(std::min(200.0f * scale, ImGui::GetContentRegionAvail().x * 0.40f));
+            const float det_w = ImGui::GetContentRegionAvail().x;
+            const float det_max_x = ImGui::GetCursorScreenPos().x + det_w;
+
+            // 防区编辑与删除（流式换行）
+            ImGui::SetNextItemWidth(std::min(200.0f * scale, det_w * 0.40f));
             if (ImGui::InputText("##M7BurrowEditName", burrow_draft_name_.data(), burrow_draft_name_.size())) {
                 burrow_draft_dirty_ = true;
             }
-            ImGui::SameLine(0.0f, 6.0f * scale);
-            if (ImGui::Checkbox(uiText(en, "仅限防区内车间", "Limit Workshops"), &burrow_draft_limit_ws_)) {
-                burrow_draft_dirty_ = true;
-            }
-            ImGui::SameLine(0.0f, 6.0f * scale);
-            if (ImGui::SmallButton(uiText(en, "保存防区设置", "Save Burrow"))) {
-                UiCommand cmd{};
-                cmd.type = CommandType::RenameBurrow;
-                cmd.phase8.burrow_id = sel_b->burrow_id;
-                cmd.phase8.custom_name = burrow_draft_name_.data();
-                cmd.phase8.limit_workshops = burrow_draft_limit_ws_;
-                out_commands.push_back(std::move(cmd));
-                burrow_draft_dirty_ = false;
-                synced_burrow_gen_ = zb->generation;
-            }
-            ImGui::SameLine(0.0f, 6.0f * scale);
-            ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
-            if (ImGui::SmallButton(uiText(en, "删除防区", "Delete Burrow"))) {
-                UiCommand cmd{};
-                cmd.type = CommandType::DeleteBurrow;
-                cmd.phase8.burrow_id = sel_b->burrow_id;
-                out_commands.push_back(std::move(cmd));
-                if (active_tool_ == M7BrushTool::BurrowPaint || active_tool_ == M7BrushTool::BurrowErase) {
-                    clearActiveTool();
+            {
+                const char* lim_lbl = uiText(en, "仅限防区内车间", "Limit Workshops");
+                flowSameLineIfFits(ImGui::CalcTextSize(lim_lbl).x + 28.0f * scale, 6.0f * scale, det_max_x);
+                if (ImGui::Checkbox(lim_lbl, &burrow_draft_limit_ws_)) {
+                    burrow_draft_dirty_ = true;
                 }
             }
-            ImGui::PopStyleColor();
+            {
+                const char* sav_lbl = uiText(en, "保存防区设置", "Save Burrow");
+                flowSameLineIfFits(ImGui::CalcTextSize(sav_lbl).x + 16.0f * scale, 6.0f * scale, det_max_x);
+                if (ImGui::SmallButton(sav_lbl)) {
+                    UiCommand cmd{};
+                    cmd.type = CommandType::RenameBurrow;
+                    cmd.phase8.burrow_id = sel_b->burrow_id;
+                    cmd.phase8.custom_name = burrow_draft_name_.data();
+                    cmd.phase8.limit_workshops = burrow_draft_limit_ws_;
+                    out_commands.push_back(std::move(cmd));
+                    burrow_draft_dirty_ = false;
+                    synced_burrow_gen_ = zb->generation;
+                }
+            }
+            {
+                const char* del_lbl = uiText(en, "删除防区", "Delete Burrow");
+                flowSameLineIfFits(ImGui::CalcTextSize(del_lbl).x + 16.0f * scale, 6.0f * scale, det_max_x);
+                ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
+                if (ImGui::SmallButton(del_lbl)) {
+                    UiCommand cmd{};
+                    cmd.type = CommandType::DeleteBurrow;
+                    cmd.phase8.burrow_id = sel_b->burrow_id;
+                    out_commands.push_back(std::move(cmd));
+                    if (active_tool_ == M7BrushTool::BurrowPaint || active_tool_ == M7BrushTool::BurrowErase) {
+                        clearActiveTool();
+                    }
+                }
+                ImGui::PopStyleColor();
+            }
 
-            // 地图防区画笔
+            // 地图防区画笔（流式换行）
             ImGui::Spacing();
             {
+                const char* lbl = uiText(en, "涂刷防区地块", "Paint Burrow Tiles");
                 int pushed = 0;
                 pushPillColor(active_tool_ == M7BrushTool::BurrowPaint, palette, pushed);
-                if (ImGui::SmallButton(uiText(en, "涂刷防区地块", "Paint Burrow Tiles"))) {
+                if (ImGui::SmallButton(lbl)) {
                     active_tool_ = (active_tool_ == M7BrushTool::BurrowPaint) ? M7BrushTool::None : M7BrushTool::BurrowPaint;
                 }
                 if (pushed > 0) ImGui::PopStyleColor(pushed);
             }
-            ImGui::SameLine(0.0f, 4.0f * scale);
             {
+                const char* lbl = uiText(en, "擦除防区地块", "Erase Burrow Tiles");
+                flowSameLineIfFits(ImGui::CalcTextSize(lbl).x + 16.0f * scale, 4.0f * scale, det_max_x);
                 int pushed = 0;
                 pushPillColor(active_tool_ == M7BrushTool::BurrowErase, palette, pushed);
-                if (ImGui::SmallButton(uiText(en, "擦除防区地块", "Erase Burrow Tiles"))) {
+                if (ImGui::SmallButton(lbl)) {
                     active_tool_ = (active_tool_ == M7BrushTool::BurrowErase) ? M7BrushTool::None : M7BrushTool::BurrowErase;
                 }
                 if (pushed > 0) ImGui::PopStyleColor(pushed);
             }
-            ImGui::SameLine(0.0f, 4.0f * scale);
-            if (ImGui::SmallButton(uiText(en, "清除画笔##BurClearBrush", "Clear Brush##BurClearBrush"))) {
-                clearActiveTool();
+            {
+                const char* vis = uiText(en, "清除画笔", "Clear Brush");
+                flowSameLineIfFits(ImGui::CalcTextSize(vis).x + 16.0f * scale, 4.0f * scale, det_max_x);
+                if (ImGui::SmallButton(uiText(en, "清除画笔##BurClearBrush", "Clear Brush##BurClearBrush"))) {
+                    clearActiveTool();
+                }
             }
 
             ImGui::Separator();
-            // 市民分配列表
+            // 市民分配列表（每行配微型肖像）
             size_t eligible_burrow_citizens = 0;
             for (const auto& c : zb->citizens) {
                 if (c.can_assign_burrow) {
                     ++eligible_burrow_citizens;
                 }
             }
+            ImGui::AlignTextToFramePadding();
             ImGui::TextColored(palette.accent_primary,
                                uiText(en, "防区市民分配 (已指派 %zu / %zu)", "Burrow Citizens (%zu / %zu assigned)"),
                                sel_b->assigned_unit_ids.size(), eligible_burrow_citizens);
-            ImGui::SameLine(0.0f, 8.0f * scale);
-            ImGui::SetNextItemWidth(std::min(220.0f * scale, ImGui::GetContentRegionAvail().x));
+            const float cq_w = std::min(220.0f * scale, det_w * 0.45f);
+            flowSameLineIfFits(cq_w, 8.0f * scale, det_max_x);
+            ImGui::SetNextItemWidth(cq_w);
             ImGui::InputTextWithHint("##M7BurrowCitSearch",
                                      uiText(en, "搜索市民(中/英/拼音)...", "Search citizens..."),
                                      burrow_citizen_search_.data(), burrow_citizen_search_.size());
             const std::string_view cq(burrow_citizen_search_.data());
 
-            const float det_w = ImGui::GetContentRegionAvail().x;
-            const int cols = std::max(2, static_cast<int>(det_w / (180.0f * scale)));
+            const float col_gap = 8.0f * scale;
+            const int cols = std::max(1, static_cast<int>((det_w + col_gap) / (200.0f * scale + col_gap)));
+            const float col_w = (det_w - col_gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
             int idx = 0;
             for (const auto& c : zb->citizens) {
                 bool assigned = std::find(sel_b->assigned_unit_ids.begin(),
@@ -1952,8 +2564,21 @@ void M7ZonesBurrows::renderBurrowsTab(float scale,
                     !matchesTextOrPinyin(c.raw_profession, cq)) {
                     continue;
                 }
-                if (idx % cols != 0) ImGui::SameLine(0.0f, 8.0f * scale);
+                if (idx % cols != 0) {
+                    ImGui::SameLine(0.0f, col_gap);
+                }
                 ImGui::PushID(70000 + c.unit_id);
+                const ImVec2 cell_start = ImGui::GetCursorScreenPos();
+                ImGui::BeginGroup();
+                const float port_sz = 18.0f * scale;
+                const float py_off = std::max(0.0f, (ImGui::GetFrameHeight() - port_sz) * 0.5f);
+                icons.drawPortrait(ddl,
+                                   portraitForUnit("Dwarf", c.raw_profession, (c.unit_id & 1) ? 1 : 0, false, c.is_adult ? 30 : 5),
+                                   ImVec2(cell_start.x, cell_start.y + py_off),
+                                   ImVec2(cell_start.x + port_sz, cell_start.y + py_off + port_sz),
+                                   IM_COL32_WHITE);
+                ImGui::Dummy(ImVec2(port_sz, ImGui::GetFrameHeight()));
+                ImGui::SameLine(0.0f, 5.0f * scale);
                 char clbl[128];
                 std::snprintf(clbl, sizeof(clbl), "%s (%s)##BurCit", c.display_name.c_str(), prof_tr.c_str());
                 if (ImGui::Checkbox(clbl, &assigned)) {
@@ -1964,6 +2589,12 @@ void M7ZonesBurrows::renderBurrowsTab(float scale,
                     cmd.phase8.enable_flag = assigned;
                     out_commands.push_back(std::move(cmd));
                 }
+                ImGui::SameLine(0.0f, 0.0f);
+                const float used_w = ImGui::GetCursorScreenPos().x - cell_start.x;
+                if (used_w < col_w) {
+                    ImGui::Dummy(ImVec2(col_w - used_w, 0.0f));
+                }
+                ImGui::EndGroup();
                 ImGui::PopID();
                 ++idx;
             }

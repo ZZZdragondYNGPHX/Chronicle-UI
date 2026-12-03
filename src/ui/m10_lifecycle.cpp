@@ -4,6 +4,7 @@
 #include "ui_locale.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -354,12 +355,223 @@ void emitLegacyPassthrough(std::vector<UiCommand>& out_commands) {
     out_commands.push_back(std::move(cmd));
 }
 
+bool containsIcase(std::string_view haystack, std::string_view needle) noexcept {
+    if (needle.empty() || needle.size() > haystack.size()) {
+        return false;
+    }
+    for (size_t i = 0; i + needle.size() <= haystack.size(); ++i) {
+        bool ok = true;
+        for (size_t j = 0; j < needle.size(); ++j) {
+            if (std::tolower(static_cast<unsigned char>(haystack[i + j])) !=
+                std::tolower(static_cast<unsigned char>(needle[j]))) {
+                ok = false;
+                break;
+            }
+        }
+        if (ok) {
+            return true;
+        }
+    }
+    return false;
+}
+
+int8_t animalSexCode(std::string_view sex_label) noexcept {
+    if (sex_label == "female" || sex_label == "F" || sex_label == "f") {
+        return 0;
+    }
+    return 1;
+}
+
+std::string_view professionHintForEmbarkSkill(std::string_view key, std::string_view caption) noexcept {
+    auto match = [&](std::string_view needle) noexcept {
+        return containsIcase(key, needle) || containsIcase(caption, needle);
+    };
+    if (match("MINING") || match("MINER")) return "miner";
+    if (match("MASON") || match("STONE") || match("ENGRAV") || match("ARCHITECT") ||
+        match("MECHANIC") || match("SIEGE") || match("PUMP")) {
+        return "mason";
+    }
+    if (match("CARPENTER") || match("WOODCUT") || match("WOOD_CUT") ||
+        match("BOWYER") || match("WOODCRAFT")) {
+        return "carpenter";
+    }
+    if (match("SMITH") || match("FORGE") || match("SMELT") || match("METAL") ||
+        match("FURNACE") || match("GLASS") || match("WOOD_BURNING") || match("SOAP") || match("KILN")) {
+        return "smith";
+    }
+    if (match("BREW") || match("COOK") || match("BUTCHER") || match("FISH") ||
+        match("CHEESE") || match("MILK") || match("MILL") || match("PROCESSPLANTS") || match("THRESH")) {
+        return "brewer";
+    }
+    if (match("BONECARV") || match("CARV")) {
+        return "craft";
+    }
+    if (match("DIAGNOS") || match("SURG") || match("SET_BONE") || match("BONE_DOC") ||
+        match("BONE DOC") || match("BONE_SET") || match("BONE SET") || match("SUTUR") ||
+        match("WOUND") || match("DRESS_WOUND") || match("SCHOLAR") || match("WRITING") ||
+        match("READING") || match("TEACH") || match("MEDIC") || match("DOCTOR")) {
+        return "doctor";
+    }
+    if (match("ORGANIZ") || match("RECORD") || match("APPRAIS") || match("NEGOTIAT") ||
+        match("PERSUA") || match("LEADER") || match("CONSOL") || match("PACIF") || match("JUDG")) {
+        return "noble";
+    }
+    if (match("CROSSBOW") || match("BOW") || match("MARKSMAN") || match("ARCHER") ||
+        match("BLOWGUN") || match("AMBUSH") || match("TRACK")) {
+        return "marksman";
+    }
+    if (match("AXE") || match("SWORD") || match("HAMMER") || match("MACE") ||
+        match("SPEAR") || match("PIKE") || match("WHIP") || match("SHIELD") ||
+        match("ARMOR") || match("DODG") || match("FIGHT") || match("WRESTL") ||
+        match("MELEE") || match("TACTIC") || match("DISCIPLINE") || match("SOLDIER")) {
+        return "soldier";
+    }
+    if (match("GEM") || match("JEWEL") || match("CRAFT") || match("CARV") ||
+        match("WEAV") || match("CLOTH") || match("LEATHER") || match("TANNER") ||
+        match("TANNING") || match("DYER") || match("DYE") || match("POTTER") ||
+        match("GLAZ") || match("WAX") || match("PAPER") || match("BOOK")) {
+        return "craft";
+    }
+    if (match("PLANT") || match("FARM") || match("HERBAL") || match("ANIMAL") ||
+        match("SHEAR") || match("BEEKEEP") || match("GELD") || match("GROW")) {
+        return "farmer";
+    }
+    return !key.empty() ? key : caption;
+}
+
+PortraitSpriteId portraitForEmbarkDwarf(
+    const EmbarkDwarfEntry& d,
+    const std::unordered_map<int32_t, const EmbarkSkillDefEntry*>& skill_defs,
+    const I18nManager& i18n,
+    GlossaryMode eff_mode,
+    std::string* out_top_skill_label = nullptr,
+    int32_t* out_top_rating = nullptr) {
+    int32_t best_id = -1;
+    int32_t best_rating = -1;
+    for (const auto& [sk_id, rating] : d.skills) {
+        if (rating > best_rating) {
+            best_rating = rating;
+            best_id = sk_id;
+        }
+    }
+    if (out_top_rating != nullptr) {
+        *out_top_rating = std::max<int32_t>(0, best_rating);
+    }
+    const int8_t sex = static_cast<int8_t>(std::abs(d.index) % 2);
+    if (best_id >= 0 && best_rating > 0) {
+        if (auto it = skill_defs.find(best_id); it != skill_defs.end() && it->second != nullptr) {
+            const EmbarkSkillDefEntry& sd = *it->second;
+            if (out_top_skill_label != nullptr) {
+                const std::string_view src = !sd.caption.empty() ? std::string_view(sd.caption) : std::string_view(sd.key);
+                *out_top_skill_label = svToStr(i18n.translateTerm(src, eff_mode));
+            }
+            const std::string_view hint = professionHintForEmbarkSkill(sd.key, sd.caption);
+            return portraitForUnit("Dwarf", hint, sex, false, 30);
+        }
+    }
+    if (out_top_skill_label != nullptr) {
+        out_top_skill_label->clear();
+    }
+    return portraitForUnit("Dwarf", "farmer", sex, false, 30);
+}
+
+ItemZoneSpriteId itemZoneSpriteForSupply(std::string_view cat_key, std::string_view raw_name) noexcept {
+    if (cat_key == "DiggingImplements" || cat_key == "Weapons" || cat_key == "TrainingWeapons") {
+        return ItemZoneSpriteId::ItemWeapon;
+    }
+    if (cat_key == "Ammo") return ItemZoneSpriteId::ItemAmmo;
+    if (cat_key == "Shields") return ItemZoneSpriteId::ItemShield;
+    if (cat_key == "Tools" || cat_key == "Anvils" || cat_key == "MetalBars") return ItemZoneSpriteId::ItemBar;
+    if (cat_key == "Wood") return ItemZoneSpriteId::ItemWood;
+    if (cat_key == "Stone") return ItemZoneSpriteId::ItemBoulder;
+    if (cat_key == "StoneBlocks") return ItemZoneSpriteId::ItemBlocks;
+    if (cat_key == "Leather") return ItemZoneSpriteId::ItemLeather;
+    if (cat_key == "ClothPlant" || cat_key == "ClothSilk" || cat_key == "ClothYarn") return ItemZoneSpriteId::ItemCloth;
+    if (cat_key == "ThreadPlant" || cat_key == "ThreadSilk" || cat_key == "ThreadYarn" ||
+        cat_key == "RopesPlant" || cat_key == "RopesSilk" || cat_key == "RopesYarn") {
+        return ItemZoneSpriteId::ItemThread;
+    }
+    if (cat_key == "BagsPlant" || cat_key == "BagsLeather" || cat_key == "BagsSilk" || cat_key == "BagsYarn" ||
+        cat_key == "Barrels" || cat_key == "Buckets" || cat_key == "Cages" || cat_key == "CupsMugsGoblets") {
+        return ItemZoneSpriteId::ItemContainer;
+    }
+    if (cat_key == "Quivers") return ItemZoneSpriteId::SlotQuiver;
+    if (cat_key == "Backpacks") return ItemZoneSpriteId::SlotPack;
+    if (cat_key == "FlasksWaterskins") return ItemZoneSpriteId::SlotFlask;
+    if (cat_key == "Drinks") return ItemZoneSpriteId::ItemDrinkBarrel;
+    if (cat_key == "Meat" || cat_key == "Fish") return ItemZoneSpriteId::ItemMeatFish;
+    if (cat_key == "Plants" || cat_key == "FruitsNuts" || cat_key == "GardenVegetables") return ItemZoneSpriteId::ItemPlant;
+    if (cat_key == "Seeds") return ItemZoneSpriteId::ItemSeeds;
+    if (cat_key == "Cheese" || cat_key == "Eggs") return ItemZoneSpriteId::ItemCheeseEgg;
+    if (cat_key == "Powders" || cat_key == "Extracts") return ItemZoneSpriteId::ItemPlaster;
+    if (cat_key == "Splints") return ItemZoneSpriteId::ItemSplint;
+    if (cat_key == "Crutches") return ItemZoneSpriteId::ItemCrutch;
+    if (cat_key == "Sand") return ItemZoneSpriteId::ZoneSand;
+    if (cat_key == "Clay") return ItemZoneSpriteId::ZoneClay;
+    if (cat_key == "Glass") return ItemZoneSpriteId::ItemGem;
+    if (cat_key == "Parchment") return ItemZoneSpriteId::ItemSheet;
+    if (containsIcase(raw_name, "pick") || containsIcase(raw_name, "axe")) return ItemZoneSpriteId::ItemWeapon;
+    if (containsIcase(raw_name, "ale") || containsIcase(raw_name, "wine") || containsIcase(raw_name, "beer")) return ItemZoneSpriteId::ItemDrinkBarrel;
+    if (containsIcase(raw_name, "seed") || containsIcase(raw_name, "spawn")) return ItemZoneSpriteId::ItemSeeds;
+    if (containsIcase(raw_name, "anvil") || containsIcase(raw_name, "bar")) return ItemZoneSpriteId::ItemBar;
+    return ItemZoneSpriteId::ItemCrafts;
+}
+
+void drawSemanticBadge(ImDrawList* dl,
+                       ImVec2 pos,
+                       const char* text,
+                       ImU32 accent_col,
+                       IconId ui_icon,
+                       ItemZoneSpriteId iz_sprite,
+                       const IconAtlas& icons,
+                       const ThemePalette& palette,
+                       float scale,
+                       ImVec2* out_size = nullptr) {
+    const char* txt = (text != nullptr) ? text : "";
+    const bool has_icon = (ui_icon != IconId::Count || iz_sprite != ItemZoneSpriteId::Count);
+    const float icon_sz = 14.0f * scale;
+    const float gap = (has_icon && txt[0] != '\0') ? (4.0f * scale) : 0.0f;
+    const float pad_x = 7.0f * scale;
+    const float pad_y = 3.0f * scale;
+    const ImVec2 tsz = ImGui::CalcTextSize(txt);
+    const float w = pad_x * 2.0f + (has_icon ? icon_sz : 0.0f) + gap + tsz.x;
+    const float h = std::max(icon_sz, tsz.y) + pad_y * 2.0f;
+    const ImVec2 p1(pos.x + w, pos.y + h);
+    const float r = std::min(palette.radius_chip, h * 0.25f);
+
+    const ImVec4 ac = ImGui::ColorConvertU32ToFloat4(accent_col);
+    const ImU32 bg = ImGui::ColorConvertFloat4ToU32(ImVec4(
+        palette.surface_container_high.x * 0.80f + ac.x * 0.20f,
+        palette.surface_container_high.y * 0.80f + ac.y * 0.20f,
+        palette.surface_container_high.z * 0.80f + ac.z * 0.20f,
+        0.96f));
+    dl->AddRectFilled(pos, p1, bg, r);
+    dl->AddRect(pos, p1, accent_col, r, 0, 1.0f);
+
+    float cx = pos.x + pad_x;
+    const float cy = (pos.y + p1.y) * 0.5f;
+    if (iz_sprite != ItemZoneSpriteId::Count) {
+        icons.drawItemZoneIcon(dl, iz_sprite, ImVec2(cx, cy - icon_sz * 0.5f), ImVec2(cx + icon_sz, cy + icon_sz * 0.5f));
+        cx += icon_sz + gap;
+    } else if (ui_icon != IconId::Count) {
+        icons.drawIcon(dl, ui_icon, ImVec2(cx, cy - icon_sz * 0.5f), ImVec2(cx + icon_sz, cy + icon_sz * 0.5f), accent_col);
+        cx += icon_sz + gap;
+    }
+    if (txt[0] != '\0') {
+        dl->AddText(ImVec2(cx, cy - tsz.y * 0.5f), palette.col_text_primary, txt);
+    }
+    if (out_size != nullptr) {
+        *out_size = ImVec2(w, h);
+    }
+}
+
 void renderSiteSelectScreenImpl(const ImVec2& display_size,
                                 float scale,
                                 const Phase10SiteSelectSnapshot& site,
                                 bool en,
                                 const FontManager& fonts,
                                 const ThemePalette& palette,
+                                const IconAtlas& icons,
                                 int32_t& site_drag_last_x,
                                 int32_t& site_drag_last_y,
                                 std::vector<UiCommand>& out_commands);
@@ -471,10 +683,10 @@ void M10Lifecycle::render(const ImVec2& display_size,
                 break;
             case LifecycleScreenKind::ChooseStartSite:
                 renderSiteSelectScreenImpl(display_size, scale, lc->site_select, i18n.isEnglishUi(),
-                                           fonts, palette, site_drag_last_x_, site_drag_last_y_, out_commands);
+                                           fonts, palette, icons, site_drag_last_x_, site_drag_last_y_, out_commands);
                 break;
             case LifecycleScreenKind::SetupDwarfGame:
-                renderEmbarkSetupScreen(display_size, scale, lc->embark_setup, config, i18n, fonts, palette, out_commands);
+                renderEmbarkSetupScreen(display_size, scale, lc->embark_setup, config, i18n, fonts, palette, icons, out_commands);
                 break;
             case LifecycleScreenKind::None:
             default: {
@@ -552,7 +764,7 @@ void M10Lifecycle::renderTitleScreen(const ImVec2& display_size,
             }
             drawStatusPill(ImGui::GetWindowDrawList(),
                            pill_pos,
-                           uiText(en, "现代界面 v2.0", "Modern UI v2.0"),
+                           uiText(en, "编年史界面 v2.2", "Chronicle UI v2.2"),
                            palette.col_accent_primary,
                            palette,
                            scale,
@@ -1233,13 +1445,14 @@ void renderSiteSelectScreenImpl(const ImVec2& display_size,
                                 bool en,
                                 const FontManager& fonts,
                                 const ThemePalette& palette,
+                                const IconAtlas& icons,
                                 int32_t& site_drag_last_x,
                                 int32_t& site_drag_last_y,
                                 std::vector<UiCommand>& out_commands) {
     (void)display_size;
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float gap = std::min(14.0f * scale, avail.x * 0.018f);
-    const float side_w = std::clamp(360.0f * scale, 290.0f, std::max(290.0f, avail.x * 0.44f));
+    const float side_w = std::clamp(376.0f * scale, 296.0f, std::max(296.0f, avail.x * 0.45f));
     const float map_pane_w = std::max(240.0f, avail.x - side_w - gap);
 
     const int32_t max_dim = std::clamp(site.max_embark_dim, 1, 16);
@@ -1394,7 +1607,7 @@ void renderSiteSelectScreenImpl(const ImVec2& display_size,
 
     ImGui::SameLine(0.0f, gap);
 
-    // 右侧：可滚动信息与控制浮岛 + 底部固定操作栏
+    // 右侧：可滚动选址情报卡（地貌与风险徽章区 + 出发设置）+ 底部固定操作栏
     drawChildFloatingIsland(ImVec2(side_w, avail.y), palette, scale);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 12.0f * scale));
@@ -1411,12 +1624,24 @@ void renderSiteSelectScreenImpl(const ImVec2& display_size,
         const float fh = ImGui::GetFrameHeight();
         const float sp = ImGui::GetStyle().ItemSpacing.y;
         const float reason_h = can_confirm ? 0.0f : (ImGui::GetTextLineHeightWithSpacing() * 2.1f + sp);
-        const float primary_h = fh + 6.0f * scale;
+        const float primary_h = fh + 8.0f * scale;
         const float footer_h = reason_h + primary_h + sp + fh + 14.0f * scale;
         const float info_h = std::max(80.0f, ImGui::GetContentRegionAvail().y - footer_h - sp);
 
-        // 上半：可滚动地形气候、地块尺寸与文明选择
+        // 上半：可滚动选址情报卡（地貌与风险徽章区 + 出发设置）
         if (ImGui::BeginChild("##M10SiteInfoScroll", ImVec2(0.0f, info_h), ImGuiChildFlags_None)) {
+            {
+                const float isz = 18.0f * scale;
+                const ImVec2 ip0 = ImGui::GetCursorScreenPos();
+                const float th = (fonts.titleFont() != nullptr) ? fonts.titleFont()->FontSize : ImGui::GetTextLineHeight();
+                icons.drawIcon(ImGui::GetWindowDrawList(),
+                               IconId::Missions,
+                               ImVec2(ip0.x, ip0.y + std::max(0.0f, (th - isz) * 0.5f)),
+                               ImVec2(ip0.x + isz, ip0.y + std::max(0.0f, (th - isz) * 0.5f) + isz),
+                               palette.col_accent_primary);
+                ImGui::Dummy(ImVec2(isz, th));
+                ImGui::SameLine(0.0f, 6.0f * scale);
+            }
             if (fonts.titleFont() != nullptr) {
                 ImGui::PushFont(fonts.titleFont());
             }
@@ -1428,18 +1653,28 @@ void renderSiteSelectScreenImpl(const ImVec2& display_size,
                 ImGui::PopFont();
             }
 
-            // 河流 / 海洋 / 山脉状态胶囊
+            // 1) 地貌与风险徽章区卡片（带语义图标胶囊，主次分明）
             {
                 ImDrawList* dl = ImGui::GetWindowDrawList();
-                const float max_x = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+                const float cw = std::max(120.0f, ImGui::GetContentRegionAvail().x);
+                const ImVec2 cp0 = ImGui::GetCursorScreenPos();
+                dl->ChannelsSplit(2);
+                dl->ChannelsSetCurrent(1);
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+                ImGui::Indent(8.0f * scale);
+
+                ImGui::TextColored(palette.accent_primary, "%s", uiText(en, "地形与风险徽章", "Terrain & Risk Badges"));
+
+                const float max_x = cp0.x + cw - 8.0f * scale;
                 ImVec2 cursor = ImGui::GetCursorScreenPos();
                 const float start_x = cursor.x;
                 float line_h = 0.0f;
                 float total_h = 0.0f;
                 bool first = true;
-                auto addPill = [&](const char* txt, ImU32 col) {
-                    const ImVec2 est = ImGui::CalcTextSize(txt);
-                    const float est_w = est.x + 14.0f * scale;
+
+                auto addBadge = [&](const char* txt, ImU32 col, IconId ui_ic, ItemZoneSpriteId iz_sp) {
+                    const bool has_ic = (ui_ic != IconId::Count || iz_sp != ItemZoneSpriteId::Count);
+                    const float est_w = ImGui::CalcTextSize(txt).x + 14.0f * scale + (has_ic ? 18.0f * scale : 0.0f);
                     if (!first && cursor.x + est_w > max_x) {
                         cursor.x = start_x;
                         cursor.y += line_h + 4.0f * scale;
@@ -1448,249 +1683,305 @@ void renderSiteSelectScreenImpl(const ImVec2& display_size,
                     }
                     first = false;
                     ImVec2 sz{};
-                    drawStatusPill(dl, cursor, txt, col, palette, scale, &sz);
-                    cursor.x += sz.x + 6.0f * scale;
+                    drawSemanticBadge(dl, cursor, txt, col, ui_ic, iz_sp, icons, palette, scale, &sz);
+                    cursor.x += sz.x + 5.0f * scale;
                     line_h = std::max(line_h, sz.y);
                 };
+
+                // 地表形态
                 if (site.is_ocean) {
-                    addPill(uiText(en, "海洋", "Ocean"), palette.col_crisis);
+                    addBadge(uiText(en, "海洋", "Ocean"), palette.col_crisis, IconId::AlertCrisis, ItemZoneSpriteId::Count);
                 } else {
-                    addPill(uiText(en, "陆地", "Land"), palette.col_healthy);
+                    addBadge(uiText(en, "陆地", "Land"), palette.col_healthy, IconId::Count, ItemZoneSpriteId::ItemPlant);
                 }
                 if (site.has_river) {
-                    addPill(uiText(en, "河流", "River"), palette.col_info);
+                    addBadge(uiText(en, "河流", "River"), palette.col_info, IconId::Count, ItemZoneSpriteId::ZoneWaterSource);
                 }
                 if (site.is_mountain) {
-                    addPill(uiText(en, "山脉", "Mountain"), palette.col_accent_primary);
+                    addBadge(uiText(en, "山脉", "Mountain"), palette.col_accent_primary, IconId::Count, ItemZoneSpriteId::ItemOreEconomic);
                 }
                 if (site.has_site_overlap) {
-                    addPill(uiText(en, "据点重叠", "Site Overlap"), palette.col_crisis);
+                    addBadge(uiText(en, "据点重叠", "Site Overlap"), palette.col_crisis, IconId::AlertCrisis, ItemZoneSpriteId::Count);
                 }
-                total_h += line_h;
-                ImGui::Dummy(ImVec2(1.0f, total_h + 4.0f * scale));
-            }
 
-            ImGui::Separator();
-            ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "气候与地形摘要", "Climate & Terrain"));
-            if (ImGui::BeginTable("##M10SiteClimateTable", 2, ImGuiTableFlags_SizingStretchSame)) {
-                auto row = [&](const char* k1, int32_t v1, const char* k2, int32_t v2) {
-                    ImGui::TableNextRow();
-                    ImGui::TableNextColumn();
-                    ImGui::Text("%s: %d", k1, static_cast<int>(v1));
-                    ImGui::TableNextColumn();
-                    if (k2 != nullptr) {
-                        ImGui::Text("%s: %d", k2, static_cast<int>(v2));
-                    }
-                };
-                row(uiText(en, "海拔", "Elevation"), site.elevation, uiText(en, "温度", "Temp"), site.temperature);
-                row(uiText(en, "降水", "Rainfall"), site.rainfall, uiText(en, "排水", "Drainage"), site.drainage);
-                row(uiText(en, "火山", "Volcanism"), site.volcanism, uiText(en, "野性", "Savagery"), site.savagery);
-                row(uiText(en, "邪恶", "Evil"), site.evilness, nullptr, 0);
-                ImGui::EndTable();
-            }
+                // 温度语义徽章
+                {
+                    char temp_buf[48];
+                    const bool is_cold = (site.temperature < 40);
+                    const bool is_hot = (site.temperature > 68);
+                    std::snprintf(temp_buf, sizeof(temp_buf),
+                                  uiText(en, "%s %d", "%s %d"),
+                                  is_cold ? uiText(en, "低温", "Cold")
+                                          : (is_hot ? uiText(en, "高温", "Hot") : uiText(en, "温和", "Mild")),
+                                  static_cast<int>(site.temperature));
+                    addBadge(temp_buf,
+                             is_cold ? palette.col_info : (is_hot ? palette.col_warning : palette.col_healthy),
+                             is_cold ? IconId::SeasonWinter : (is_hot ? IconId::SeasonSummer : IconId::SeasonSpring),
+                             ItemZoneSpriteId::Count);
+                }
 
-            // 警告徽章（解析 df::warn_flag 位掩码 + 据点重叠 + 纯山地禁用）
-            if (site.warn_flags != 0 || site.has_site_overlap || pure_mountain_blocked) {
-                ImGui::Spacing();
-                ImGui::TextColored(palette.warning, "%s", uiText(en, "选址警告", "Site Warnings"));
-                if (site.has_site_overlap) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, palette.crisis);
-                    ImGui::TextWrapped("%s", uiText(en,
-                                                    "与已有据点重叠，无法在此建寨",
-                                                    "Overlaps an existing site; cannot embark here"));
-                    ImGui::PopStyleColor();
+                // 矿藏/火山/地表植被摘要徽章
+                if (site.volcanism >= 60) {
+                    char vbuf[48];
+                    std::snprintf(vbuf, sizeof(vbuf), uiText(en, "火山 %d", "Volcanism %d"), static_cast<int>(site.volcanism));
+                    addBadge(vbuf, palette.col_warning, IconId::Count, ItemZoneSpriteId::ItemOreEconomic);
                 }
-                if (pure_mountain_blocked) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, palette.crisis);
-                    ImGui::TextWrapped("%s", uiText(en,
-                                                    "纯山地区域不可作为着陆点",
-                                                    "Pure mountain tiles cannot be selected for embark"));
-                    ImGui::PopStyleColor();
+                if (site.rainfall >= 55) {
+                    char rbuf[48];
+                    std::snprintf(rbuf, sizeof(rbuf), uiText(en, "丰沛植被", "Lush Flora"));
+                    addBadge(rbuf, palette.col_healthy, IconId::Count, ItemZoneSpriteId::ItemPlant);
                 }
+                if (site.savagery >= 66) {
+                    char sbuf[48];
+                    std::snprintf(sbuf, sizeof(sbuf), uiText(en, "野性 %d", "Savage %d"), static_cast<int>(site.savagery));
+                    addBadge(sbuf, palette.col_warning, IconId::AlertWarning, ItemZoneSpriteId::Count);
+                }
+                if (site.evilness >= 66) {
+                    char ebuf[48];
+                    std::snprintf(ebuf, sizeof(ebuf), uiText(en, "邪恶 %d", "Evil %d"), static_cast<int>(site.evilness));
+                    addBadge(ebuf, palette.col_crisis, IconId::AlertCrisis, ItemZoneSpriteId::Count);
+                }
+
+                // 含水层与环境警告位掩码徽章
                 if (site.warn_flags != 0) {
                     struct WarnDef {
                         uint16_t mask;
                         const char* zh;
                         const char* en;
                         bool severe;
+                        IconId ui_ic;
+                        ItemZoneSpriteId iz_sp;
                     };
                     static constexpr WarnDef kWarnDefs[] = {
-                        {0x0002u, "轻度含水层", "Light Aquifer", false},
-                        {0x0004u, "重度含水层", "Heavy Aquifer", true},
-                        {0x0008u, "含盐水层",   "Saline Water", false},
-                        {0x0010u, "地块面积偏大", "Large Embark Area", false},
-                        {0x0020u, "地块面积偏小", "Small Embark Area", false},
-                        {0x0040u, "衰落文明",   "Dying Civilization", true},
-                        {0x0080u, "野性险境",   "Savage Surroundings", false},
-                        {0x0100u, "邪恶腐化",   "Evil Surroundings", true},
-                        {0x0200u, "亡灵复苏",   "Reanimating Biome", true},
-                        {0x0001u, "存在环境警告", "Site Warning", false},
+                        {0x0002u, "轻度含水层", "Light Aquifer",       false, IconId::Count,        ItemZoneSpriteId::ZoneWaterSource},
+                        {0x0004u, "重度含水层", "Heavy Aquifer",       true,  IconId::Count,        ItemZoneSpriteId::ZoneWaterSource},
+                        {0x0008u, "含盐水层",   "Saline Water",        false, IconId::Count,        ItemZoneSpriteId::ZoneWaterSource},
+                        {0x0010u, "地块面积偏大", "Large Embark Area", false, IconId::AlertWarning, ItemZoneSpriteId::Count},
+                        {0x0020u, "地块面积偏小", "Small Embark Area", false, IconId::AlertWarning, ItemZoneSpriteId::Count},
+                        {0x0040u, "衰落文明",   "Dying Civilization",  true,  IconId::AlertCrisis,  ItemZoneSpriteId::Count},
+                        {0x0080u, "野性险境",   "Savage Surroundings", false, IconId::AlertWarning, ItemZoneSpriteId::Count},
+                        {0x0100u, "邪恶腐化",   "Evil Surroundings",   true,  IconId::AlertCrisis,  ItemZoneSpriteId::Count},
+                        {0x0200u, "亡灵复苏",   "Reanimating Biome",   true,  IconId::AlertCrisis,  ItemZoneSpriteId::Count},
+                        {0x0001u, "存在环境警告", "Site Warning",      false, IconId::AlertWarning, ItemZoneSpriteId::Count},
                     };
-                    ImDrawList* dl = ImGui::GetWindowDrawList();
-                    const float max_x = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-                    ImVec2 cursor = ImGui::GetCursorScreenPos();
-                    const float start_x = cursor.x;
-                    float line_h = 0.0f;
-                    float total_h = 0.0f;
-                    bool first = true;
                     for (const auto& wd : kWarnDefs) {
                         if ((site.warn_flags & wd.mask) == 0) {
                             continue;
                         }
-                        const char* warn_txt = uiText(en, wd.zh, wd.en);
-                        const float est_w = ImGui::CalcTextSize(warn_txt).x + 14.0f * scale;
-                        if (!first && cursor.x + est_w > max_x) {
-                            cursor.x = start_x;
-                            cursor.y += line_h + 4.0f * scale;
-                            total_h += line_h + 4.0f * scale;
-                            line_h = 0.0f;
-                        }
-                        first = false;
-                        ImVec2 sz{};
-                        drawStatusPill(dl, cursor, warn_txt, wd.severe ? palette.col_crisis : palette.col_warning, palette, scale, &sz);
-                        cursor.x += sz.x + 6.0f * scale;
-                        line_h = std::max(line_h, sz.y);
+                        addBadge(uiText(en, wd.zh, wd.en),
+                                 wd.severe ? palette.col_crisis : palette.col_warning,
+                                 wd.ui_ic,
+                                 wd.iz_sp);
                     }
-                    total_h += line_h;
-                    ImGui::Dummy(ImVec2(1.0f, total_h + 4.0f * scale));
                 }
+
+                total_h += line_h;
+                ImGui::Dummy(ImVec2(1.0f, total_h + 4.0f * scale));
+
+                // 统计邻近据点数量 + 气候地形详细参数表
+                int nearby_sites = 0;
+                for (const auto& marker : site.sites) {
+                    if (std::abs(marker.x - site.region_x) <= 12 && std::abs(marker.y - site.region_y) <= 12) {
+                        ++nearby_sites;
+                    }
+                }
+                if (ImGui::BeginTable("##M10SiteClimateTable", 2, ImGuiTableFlags_SizingStretchSame)) {
+                    auto row = [&](const char* k1, int32_t v1, const char* k2, int32_t v2) {
+                        ImGui::TableNextRow();
+                        ImGui::TableNextColumn();
+                        ImGui::TextColored(palette.text_secondary, "%s:", k1);
+                        ImGui::SameLine(0.0f, 4.0f * scale);
+                        ImGui::TextColored(palette.text_primary, "%d", static_cast<int>(v1));
+                        ImGui::TableNextColumn();
+                        if (k2 != nullptr) {
+                            ImGui::TextColored(palette.text_secondary, "%s:", k2);
+                            ImGui::SameLine(0.0f, 4.0f * scale);
+                            ImGui::TextColored(palette.text_primary, "%d", static_cast<int>(v2));
+                        }
+                    };
+                    row(uiText(en, "海拔", "Elevation"), site.elevation, uiText(en, "温度", "Temp"), site.temperature);
+                    row(uiText(en, "降水", "Rainfall"), site.rainfall, uiText(en, "排水", "Drainage"), site.drainage);
+                    row(uiText(en, "火山", "Volcanism"), site.volcanism, uiText(en, "野性", "Savagery"), site.savagery);
+                    row(uiText(en, "邪恶", "Evil"), site.evilness, uiText(en, "邻近据点", "Nearby Sites"), nearby_sites);
+                    ImGui::EndTable();
+                }
+
+                if (site.has_site_overlap || pure_mountain_blocked) {
+                    ImGui::Spacing();
+                    calloutBanner("##M10SiteBlockBanner",
+                                  AlertSeverity::Crisis,
+                                  IconId::AlertCrisis,
+                                  site.has_site_overlap
+                                      ? uiText(en, "与已有据点重叠，无法在此建寨", "Overlaps an existing site; cannot embark here")
+                                      : uiText(en, "纯山地区域不可作为着陆点", "Pure mountain tiles cannot be selected for embark"),
+                                  icons,
+                                  fonts,
+                                  palette,
+                                  scale,
+                                  nullptr,
+                                  false,
+                                  std::max(100.0f, cw - 16.0f * scale));
+                }
+
+                ImGui::Unindent(8.0f * scale);
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+                const ImVec2 cp1(cp0.x + cw, ImGui::GetCursorScreenPos().y);
+                dl->ChannelsSetCurrent(0);
+                drawCardSection(dl, cp0, cp1, palette, scale, false);
+                dl->ChannelsMerge();
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
             }
 
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
-
-            // 出发地块尺寸控制
-            auto emitSize = [&](int16_t nw, int16_t nh) {
-                UiCommand cmd{};
-                cmd.type = CommandType::LifecycleSiteSetLocation;
-                cmd.phase10.region_x = site.region_x;
-                cmd.phase10.region_y = site.region_y;
-                cmd.phase10.embark_w = static_cast<int16_t>(std::clamp<int>(nw, 1, max_dim));
-                cmd.phase10.embark_h = static_cast<int16_t>(std::clamp<int>(nh, 1, max_dim));
-                out_commands.push_back(std::move(cmd));
-            };
-
-            ImGui::TextColored(palette.text_secondary,
-                               uiText(en,
-                                      "出发地块尺寸: %d × %d (上限 %d×%d)",
-                                      "Embark Size: %d × %d (Max %d×%d)"),
-                               static_cast<int>(cur_w),
-                               static_cast<int>(cur_h),
-                               static_cast<int>(max_dim),
-                               static_cast<int>(max_dim));
-
-            ImGui::BeginDisabled(site.setting_up_embark);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(uiText(en, "宽", "W"));
-            ImGui::SameLine();
-            ImGui::BeginDisabled(cur_w <= 1);
-            if (ImGui::Button("-##EmbarkWDec")) {
-                emitSize(static_cast<int16_t>(cur_w - 1), cur_h);
-            }
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            ImGui::Text("%d", static_cast<int>(cur_w));
-            ImGui::SameLine();
-            ImGui::BeginDisabled(cur_w >= max_dim);
-            if (ImGui::Button("+##EmbarkWInc")) {
-                emitSize(static_cast<int16_t>(cur_w + 1), cur_h);
-            }
-            ImGui::EndDisabled();
-
-            ImGui::SameLine(0.0f, 12.0f * scale);
-            ImGui::TextUnformatted(uiText(en, "高", "H"));
-            ImGui::SameLine();
-            ImGui::BeginDisabled(cur_h <= 1);
-            if (ImGui::Button("-##EmbarkHDec")) {
-                emitSize(cur_w, static_cast<int16_t>(cur_h - 1));
-            }
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            ImGui::Text("%d", static_cast<int>(cur_h));
-            ImGui::SameLine();
-            ImGui::BeginDisabled(cur_h >= max_dim);
-            if (ImGui::Button("+##EmbarkHInc")) {
-                emitSize(cur_w, static_cast<int16_t>(cur_h + 1));
-            }
-            ImGui::EndDisabled();
-
-            // 快捷尺寸预设 2×2 / 3×3 / 4×4 / 6×6
+            // 2) 出发设置卡片（地块尺寸 + 母国文明）
             {
-                const float max_x = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-                static constexpr int16_t kPresets[] = {2, 3, 4, 6};
-                for (size_t i = 0; i < 4; ++i) {
-                    char pbuf[32];
-                    std::snprintf(pbuf, sizeof(pbuf), "%d×%d##SitePreset%d",
-                                  static_cast<int>(kPresets[i]),
-                                  static_cast<int>(kPresets[i]),
-                                  static_cast<int>(kPresets[i]));
-                    ImGui::BeginDisabled(kPresets[i] > max_dim);
-                    if (renderFilterPill(pbuf,
-                                         cur_w == kPresets[i] && cur_h == kPresets[i],
-                                         palette,
-                                         scale,
-                                         i == 0,
-                                         max_x)) {
-                        emitSize(kPresets[i], kPresets[i]);
-                    }
-                    ImGui::EndDisabled();
-                }
-            }
-            ImGui::EndDisabled();
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const float cw = std::max(120.0f, ImGui::GetContentRegionAvail().x);
+                const ImVec2 cp0 = ImGui::GetCursorScreenPos();
+                dl->ChannelsSplit(2);
+                dl->ChannelsSetCurrent(1);
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+                ImGui::Indent(8.0f * scale);
 
-            ImGui::Spacing();
-            ImGui::Separator();
-            ImGui::Spacing();
+                ImGui::TextColored(palette.accent_primary, "%s", uiText(en, "出发设置", "Embark Settings"));
 
-            // 母国文明选择
-            ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "母国文明", "Civilization"));
-            if (site.start_civs.empty()) {
-                ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "无可选母国文明", "No available civilizations"));
-            } else {
-                const EmbarkStartCivEntry* cur_civ = &site.start_civs.front();
-                for (const auto& civ : site.start_civs) {
-                    if (civ.index == site.selected_civ_index) {
-                        cur_civ = &civ;
-                        break;
-                    }
-                }
-                ImGui::SetNextItemWidth(-1.0f);
+                auto emitSize = [&](int16_t nw, int16_t nh) {
+                    UiCommand cmd{};
+                    cmd.type = CommandType::LifecycleSiteSetLocation;
+                    cmd.phase10.region_x = site.region_x;
+                    cmd.phase10.region_y = site.region_y;
+                    cmd.phase10.embark_w = static_cast<int16_t>(std::clamp<int>(nw, 1, max_dim));
+                    cmd.phase10.embark_h = static_cast<int16_t>(std::clamp<int>(nh, 1, max_dim));
+                    out_commands.push_back(std::move(cmd));
+                };
+
+                ImGui::TextColored(palette.text_secondary,
+                                   uiText(en,
+                                          "出发地块尺寸: %d × %d (上限 %d×%d)",
+                                          "Embark Size: %d × %d (Max %d×%d)"),
+                                   static_cast<int>(cur_w),
+                                   static_cast<int>(cur_h),
+                                   static_cast<int>(max_dim),
+                                   static_cast<int>(max_dim));
+
                 ImGui::BeginDisabled(site.setting_up_embark);
-                if (ImGui::BeginCombo("##M10SiteCivCombo", cur_civ->name.c_str())) {
-                    for (const auto& civ : site.start_civs) {
-                        ImGui::PushID(civ.index);
-                        const bool is_sel = (civ.index == site.selected_civ_index);
-                        char cbuf[160];
-                        std::snprintf(cbuf,
-                                      sizeof(cbuf),
-                                      uiText(en, "%s (人口 %d · 据点 %d)##CivOpt", "%s (Pop %d · Sites %d)##CivOpt"),
-                                      civ.name.c_str(),
-                                      static_cast<int>(civ.population),
-                                      static_cast<int>(civ.site_count));
-                        if (ImGui::Selectable(cbuf, is_sel)) {
-                            UiCommand cmd{};
-                            cmd.type = CommandType::LifecycleSiteSelectCiv;
-                            cmd.phase10.civ_index = civ.index;
-                            out_commands.push_back(std::move(cmd));
-                        }
-                        if (is_sel) {
-                            ImGui::SetItemDefaultFocus();
-                        }
-                        ImGui::PopID();
-                    }
-                    ImGui::EndCombo();
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(uiText(en, "宽", "W"));
+                ImGui::SameLine();
+                ImGui::BeginDisabled(cur_w <= 1);
+                if (ImGui::Button("-##EmbarkWDec")) {
+                    emitSize(static_cast<int16_t>(cur_w - 1), cur_h);
                 }
                 ImGui::EndDisabled();
-                ImGui::TextColored(palette.text_secondary,
-                                   uiText(en, "人口: %d  ·  据点数: %d", "Population: %d  ·  Sites: %d"),
-                                   static_cast<int>(cur_civ->population),
-                                   static_cast<int>(cur_civ->site_count));
+                ImGui::SameLine();
+                ImGui::Text("%d", static_cast<int>(cur_w));
+                ImGui::SameLine();
+                ImGui::BeginDisabled(cur_w >= max_dim);
+                if (ImGui::Button("+##EmbarkWInc")) {
+                    emitSize(static_cast<int16_t>(cur_w + 1), cur_h);
+                }
+                ImGui::EndDisabled();
+
+                ImGui::SameLine(0.0f, 12.0f * scale);
+                ImGui::TextUnformatted(uiText(en, "高", "H"));
+                ImGui::SameLine();
+                ImGui::BeginDisabled(cur_h <= 1);
+                if (ImGui::Button("-##EmbarkHDec")) {
+                    emitSize(cur_w, static_cast<int16_t>(cur_h - 1));
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ImGui::Text("%d", static_cast<int>(cur_h));
+                ImGui::SameLine();
+                ImGui::BeginDisabled(cur_h >= max_dim);
+                if (ImGui::Button("+##EmbarkHInc")) {
+                    emitSize(cur_w, static_cast<int16_t>(cur_h + 1));
+                }
+                ImGui::EndDisabled();
+
+                // 快捷尺寸预设 2×2 / 3×3 / 4×4 / 6×6
+                {
+                    const float max_x = cp0.x + cw - 8.0f * scale;
+                    static constexpr int16_t kPresets[] = {2, 3, 4, 6};
+                    for (size_t i = 0; i < 4; ++i) {
+                        char pbuf[32];
+                        std::snprintf(pbuf, sizeof(pbuf), "%d×%d##SitePreset%d",
+                                      static_cast<int>(kPresets[i]),
+                                      static_cast<int>(kPresets[i]),
+                                      static_cast<int>(kPresets[i]));
+                        ImGui::BeginDisabled(kPresets[i] > max_dim);
+                        if (renderFilterPill(pbuf,
+                                             cur_w == kPresets[i] && cur_h == kPresets[i],
+                                             palette,
+                                             scale,
+                                             i == 0,
+                                             max_x)) {
+                            emitSize(kPresets[i], kPresets[i]);
+                        }
+                        ImGui::EndDisabled();
+                    }
+                }
+                ImGui::EndDisabled();
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                // 母国文明选择
+                ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "母国文明", "Civilization"));
+                if (site.start_civs.empty()) {
+                    ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "无可选母国文明", "No available civilizations"));
+                } else {
+                    const EmbarkStartCivEntry* cur_civ = &site.start_civs.front();
+                    for (const auto& civ : site.start_civs) {
+                        if (civ.index == site.selected_civ_index) {
+                            cur_civ = &civ;
+                            break;
+                        }
+                    }
+                    ImGui::SetNextItemWidth(std::max(100.0f, cw - 16.0f * scale));
+                    ImGui::BeginDisabled(site.setting_up_embark);
+                    if (ImGui::BeginCombo("##M10SiteCivCombo", cur_civ->name.c_str())) {
+                        for (const auto& civ : site.start_civs) {
+                            ImGui::PushID(civ.index);
+                            const bool is_sel = (civ.index == site.selected_civ_index);
+                            char cbuf[160];
+                            std::snprintf(cbuf,
+                                          sizeof(cbuf),
+                                          uiText(en, "%s (人口 %d · 据点 %d)##CivOpt", "%s (Pop %d · Sites %d)##CivOpt"),
+                                          civ.name.c_str(),
+                                          static_cast<int>(civ.population),
+                                          static_cast<int>(civ.site_count));
+                            if (ImGui::Selectable(cbuf, is_sel)) {
+                                UiCommand cmd{};
+                                cmd.type = CommandType::LifecycleSiteSelectCiv;
+                                cmd.phase10.civ_index = civ.index;
+                                out_commands.push_back(std::move(cmd));
+                            }
+                            if (is_sel) {
+                                ImGui::SetItemDefaultFocus();
+                            }
+                            ImGui::PopID();
+                        }
+                        ImGui::EndCombo();
+                    }
+                    ImGui::EndDisabled();
+                    ImGui::TextColored(palette.text_secondary,
+                                       uiText(en, "人口: %d  ·  据点数: %d", "Population: %d  ·  Sites: %d"),
+                                       static_cast<int>(cur_civ->population),
+                                       static_cast<int>(cur_civ->site_count));
+                }
+
+                ImGui::Unindent(8.0f * scale);
+                ImGui::Dummy(ImVec2(0.0f, 6.0f * scale));
+                const ImVec2 cp1(cp0.x + cw, ImGui::GetCursorScreenPos().y);
+                dl->ChannelsSetCurrent(0);
+                drawCardSection(dl, cp0, cp1, palette, scale, false);
+                dl->ChannelsMerge();
             }
         }
         ImGui::EndChild();
 
-        // 下半：底部固定操作栏
+        // 下半：底部固定操作栏（火漆主按钮）
         ImGui::Separator();
         if (ImGui::BeginChild("##M10SiteFooter",
                               ImVec2(0.0f, 0.0f),
@@ -1711,17 +2002,21 @@ void renderSiteSelectScreenImpl(const ImVec2& display_size,
                 ImGui::PopStyleColor();
             }
 
-            ImGui::BeginDisabled(!can_confirm);
-            ImGui::PushStyleColor(ImGuiCol_Button, palette.healthy_container);
-            ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-            if (ImGui::Button(uiText(en, "确认选址 · 整备出发##M10SiteConfirm", "Embark Here · Prepare##M10SiteConfirm"),
-                              ImVec2(-1.0f, primary_h))) {
+            const float full_w = std::max(120.0f, ImGui::GetContentRegionAvail().x);
+            if (renderM10IconAction(uiText(en, "确认选址 · 整备出发##M10SiteConfirm", "Embark Here · Prepare##M10SiteConfirm"),
+                                    IconId::Play,
+                                    can_confirm,
+                                    true,
+                                    palette.col_seal_bg,
+                                    icons,
+                                    fonts,
+                                    palette,
+                                    scale,
+                                    ImVec2(full_w, primary_h))) {
                 UiCommand cmd{};
                 cmd.type = CommandType::LifecycleSiteConfirmEmbark;
                 out_commands.push_back(std::move(cmd));
             }
-            ImGui::PopStyleColor(2);
-            ImGui::EndDisabled();
 
             const float half_w = std::max(60.0f, (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f);
             if (ImGui::Button(uiText(en, "返回标题##M10SiteBack", "Back to Title##M10SiteBack"), ImVec2(half_w, 0.0f))) {
@@ -1743,16 +2038,6 @@ void renderSiteSelectScreenImpl(const ImVec2& display_size,
 
 } // namespace
 
-void M10Lifecycle::renderSiteSelectScreen(const ImVec2& display_size,
-                                          float scale,
-                                          const Phase10SiteSelectSnapshot& site,
-                                          const FontManager& fonts,
-                                          const ThemePalette& palette,
-                                          std::vector<UiCommand>& out_commands) {
-    renderSiteSelectScreenImpl(display_size, scale, site, false,
-                               fonts, palette, site_drag_last_x_, site_drag_last_y_, out_commands);
-}
-
 void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
                                            float scale,
                                            const Phase10EmbarkSetupSnapshot& embark,
@@ -1760,6 +2045,7 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
                                            const I18nManager& i18n,
                                            const FontManager& fonts,
                                            const ThemePalette& palette,
+                                           const IconAtlas& icons,
                                            std::vector<UiCommand>& out_commands) {
     (void)display_size;
     const bool en = i18n.isEnglishUi();
@@ -1805,19 +2091,24 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
             const float body_h = std::max(100.0f, ImGui::GetContentRegionAvail().y - footer_h);
             if (ImGui::BeginChild("##M10EmbarkGuideBody", ImVec2(0.0f, body_h), ImGuiChildFlags_None)) {
                 const float btn_h = ImGui::GetFrameHeight() + 10.0f * scale;
-                ImGui::BeginDisabled(embark.preparing_embark);
+                const float btn_w = std::max(120.0f, ImGui::GetContentRegionAvail().x);
 
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.healthy_container);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-                if (ImGui::Button(uiText(en,
-                                         "快速启程（默认配置）##M10EmbarkQuickStart",
-                                         "Play Now (Default Setup)##M10EmbarkQuickStart"),
-                                  ImVec2(-1.0f, btn_h))) {
+                if (renderM10IconAction(uiText(en,
+                                               "快速启程（默认配置）##M10EmbarkQuickStart",
+                                               "Play Now (Default Setup)##M10EmbarkQuickStart"),
+                                        IconId::Play,
+                                        !embark.preparing_embark,
+                                        true,
+                                        palette.col_seal_bg,
+                                        icons,
+                                        fonts,
+                                        palette,
+                                        scale,
+                                        ImVec2(btn_w, btn_h))) {
                     UiCommand cmd{};
                     cmd.type = CommandType::LifecycleEmbarkQuickStart;
                     out_commands.push_back(std::move(cmd));
                 }
-                ImGui::PopStyleColor(2);
                 ImGui::TextColored(palette.text_secondary, "%s",
                                    uiText(en,
                                           "使用原版推荐的七矮人技能与基础物资，直接开始建设要塞",
@@ -1825,23 +2116,26 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
                 ImGui::Spacing();
                 ImGui::Spacing();
 
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.accent_container);
-                ImGui::PushStyleColor(ImGuiCol_Text, palette.on_accent_container);
-                if (ImGui::Button(uiText(en,
-                                         "精心筹备（自定义队伍与补给）##M10EmbarkCustom",
-                                         "Prepare Carefully (Custom Crew & Supplies)##M10EmbarkCustom"),
-                                  ImVec2(-1.0f, btn_h))) {
+                if (renderM10IconAction(uiText(en,
+                                               "精心筹备（自定义队伍与补给）##M10EmbarkCustom",
+                                               "Prepare Carefully (Custom Crew & Supplies)##M10EmbarkCustom"),
+                                        IconId::Orders,
+                                        !embark.preparing_embark,
+                                        false,
+                                        0,
+                                        icons,
+                                        fonts,
+                                        palette,
+                                        scale,
+                                        ImVec2(btn_w, btn_h))) {
                     UiCommand cmd{};
                     cmd.type = CommandType::LifecycleEmbarkEnterCustom;
                     out_commands.push_back(std::move(cmd));
                 }
-                ImGui::PopStyleColor(2);
                 ImGui::TextColored(palette.text_secondary, "%s",
                                    uiText(en,
                                           "自定义七名矮人的技能专精、采购补给原料并挑选随行牲畜",
                                           "Customize skills for all seven dwarves, choose supplies, and select livestock."));
-
-                ImGui::EndDisabled();
             }
             ImGui::EndChild();
 
@@ -1888,9 +2182,18 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
                           ImVec2(bench_w, bench_h),
                           ImGuiChildFlags_AlwaysUseWindowPadding,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
-        // 顶部信息条（窄屏/2.0x 自动换行）
+        // 顶部信息条：清晰大字「剩余预算」KPI 卡片 + 技能点/异议 + 命名与预设 + 3 个带图标分栏 Tab
         const float top_max_x = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
         {
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float hdr_w = std::max(140.0f, ImGui::GetContentRegionAvail().x);
+            const ImVec2 hdr_p0 = ImGui::GetCursorScreenPos();
+            dl->ChannelsSplit(2);
+            dl->ChannelsSetCurrent(1);
+            ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
+            ImGui::Indent(8.0f * scale);
+
+            // 标题 + 大字预算 KPI + 技能点 KPI（流式换行）
             if (fonts.titleFont() != nullptr) {
                 ImGui::PushFont(fonts.titleFont());
             }
@@ -1899,24 +2202,57 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
                 ImGui::PopFont();
             }
 
-            // 预算、技能点、异议徽章
-            ImGui::SameLine(0.0f, 12.0f * scale);
+            // 剩余预算大字 KPI 块（含 ItemCoins 图标与大号标题字）
+            char pts_buf[64];
+            std::snprintf(pts_buf, sizeof(pts_buf),
+                          uiText(en, "剩余预算: %d 点", "Points Left: %d"),
+                          static_cast<int>(embark.points_remaining));
             const ImVec4 pts_col = (embark.points_remaining < 0)
                 ? palette.crisis
                 : (embark.points_remaining > 0 ? palette.accent_primary : palette.healthy);
-            ImGui::TextColored(pts_col,
-                               uiText(en, "剩余预算: %d 点", "Points Left: %d"),
-                               static_cast<int>(embark.points_remaining));
-            ImGui::SameLine(0.0f, 12.0f * scale);
-            ImGui::TextColored(embark.total_skill_picks_left > 0 ? palette.info : palette.healthy,
-                               uiText(en, "剩余技能点: %d", "Skill Picks Left: %d"),
-                               static_cast<int>(embark.total_skill_picks_left));
+            const float coin_sz = 20.0f * scale;
+            const float pts_est_w = coin_sz + 8.0f * scale + ImGui::CalcTextSize(pts_buf).x * 1.25f + 16.0f * scale;
+            if (ImGui::GetItemRectMax().x + 12.0f * scale + pts_est_w <= top_max_x - 8.0f * scale) {
+                ImGui::SameLine(0.0f, 12.0f * scale);
+            }
+            {
+                const ImVec2 kp0 = ImGui::GetCursorScreenPos();
+                const float th = (fonts.titleFont() != nullptr) ? fonts.titleFont()->FontSize : ImGui::GetTextLineHeight();
+                const float cy = kp0.y + std::max(0.0f, (th - coin_sz) * 0.5f);
+                icons.drawItemZoneIcon(dl, ItemZoneSpriteId::ItemCoins, ImVec2(kp0.x, cy), ImVec2(kp0.x + coin_sz, cy + coin_sz));
+                ImGui::Dummy(ImVec2(coin_sz, th));
+                ImGui::SameLine(0.0f, 5.0f * scale);
+                if (fonts.titleFont() != nullptr) {
+                    ImGui::PushFont(fonts.titleFont());
+                }
+                ImGui::TextColored(pts_col, "%s", pts_buf);
+                if (fonts.titleFont() != nullptr) {
+                    ImGui::PopFont();
+                }
+            }
+
+            char sp_buf[64];
+            std::snprintf(sp_buf, sizeof(sp_buf),
+                          uiText(en, "剩余技能点: %d", "Skill Picks Left: %d"),
+                          static_cast<int>(embark.total_skill_picks_left));
+            if (ImGui::GetItemRectMax().x + 12.0f * scale + ImGui::CalcTextSize(sp_buf).x + 8.0f * scale <= top_max_x - 8.0f * scale) {
+                ImGui::SameLine(0.0f, 12.0f * scale);
+            }
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(embark.total_skill_picks_left > 0 ? palette.info : palette.healthy, "%s", sp_buf);
 
             if (!embark.objections.empty()) {
-                ImGui::SameLine(0.0f, 12.0f * scale);
-                ImGui::TextColored(palette.warning,
-                                   uiText(en, "出发提醒 (%zu)", "Embark Warnings (%zu)"),
-                                   embark.objections.size());
+                char obj_buf[64];
+                std::snprintf(obj_buf, sizeof(obj_buf),
+                              uiText(en, "出发提醒 (%zu)", "Embark Warnings (%zu)"),
+                              embark.objections.size());
+                if (ImGui::GetItemRectMax().x + 10.0f * scale + ImGui::CalcTextSize(obj_buf).x + 20.0f * scale <= top_max_x - 8.0f * scale) {
+                    ImGui::SameLine(0.0f, 10.0f * scale);
+                }
+                ImVec2 osz{};
+                drawSemanticBadge(dl, ImGui::GetCursorScreenPos(), obj_buf, palette.col_warning,
+                                  IconId::AlertWarning, ItemZoneSpriteId::Count, icons, palette, scale, &osz);
+                ImGui::Dummy(osz);
                 if (ImGui::IsItemHovered()) {
                     ImGui::BeginTooltip();
                     for (const auto& obj : embark.objections) {
@@ -1928,7 +2264,8 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
             }
 
             // 要塞名、远征队名与出发预设（自动换行防截断）
-            const float input_w = std::clamp(140.0f * scale, 110.0f, 220.0f);
+            const float input_w = std::clamp(136.0f * scale, 104.0f, 210.0f);
+            const float inner_max_x = top_max_x - 8.0f * scale;
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(uiText(en, "要塞名", "Fortress"));
             ImGui::SameLine();
@@ -1937,7 +2274,7 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
 
             const char* group_lbl = uiText(en, "远征队名", "Group");
             const float group_need = ImGui::CalcTextSize(group_lbl).x + input_w + 24.0f * scale;
-            if (ImGui::GetItemRectMax().x + group_need <= top_max_x) {
+            if (ImGui::GetItemRectMax().x + group_need <= inner_max_x) {
                 ImGui::SameLine(0.0f, 10.0f * scale);
             }
             ImGui::AlignTextToFramePadding();
@@ -1948,7 +2285,7 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
 
             const char* save_names_txt = uiText(en, "保存名称", "Save Names");
             const float save_btn_w = ImGui::CalcTextSize(save_names_txt).x + ImGui::GetStyle().FramePadding.x * 2.0f + 8.0f * scale;
-            if (ImGui::GetItemRectMax().x + save_btn_w <= top_max_x) {
+            if (ImGui::GetItemRectMax().x + save_btn_w <= inner_max_x) {
                 ImGui::SameLine(0.0f, 8.0f * scale);
             }
             ImGui::BeginDisabled(embark.preparing_embark);
@@ -1961,11 +2298,11 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
             }
 
             if (!embark.profiles.empty()) {
-                const float prof_combo_w = std::clamp(130.0f * scale, 100.0f, 190.0f);
+                const float prof_combo_w = std::clamp(128.0f * scale, 96.0f, 184.0f);
                 const char* apply_prof_txt = uiText(en, "应用预设", "Apply Profile");
                 const float prof_need = prof_combo_w + ImGui::CalcTextSize(apply_prof_txt).x + 36.0f * scale;
-                if (ImGui::GetItemRectMax().x + prof_need <= top_max_x) {
-                    ImGui::SameLine(0.0f, 12.0f * scale);
+                if (ImGui::GetItemRectMax().x + prof_need <= inner_max_x) {
+                    ImGui::SameLine(0.0f, 10.0f * scale);
                 }
                 std::string cur_prof_name = svToStr(i18n.translateTerm(embark.profiles.front().name, eff_mode));
                 for (const auto& pr : embark.profiles) {
@@ -2001,25 +2338,37 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
             }
             ImGui::EndDisabled();
 
-            // 三大页签胶囊芯片
-            ImGui::Spacing();
-            auto tabBtn = [&](const char* label, EmbarkTab tab, bool first) {
-                if (!first) {
+            ImGui::Unindent(8.0f * scale);
+            ImGui::Dummy(ImVec2(0.0f, 5.0f * scale));
+            const ImVec2 hdr_p1(hdr_p0.x + hdr_w, ImGui::GetCursorScreenPos().y);
+            dl->ChannelsSetCurrent(0);
+            drawCardSection(dl, hdr_p0, hdr_p1, palette, scale, false);
+            dl->ChannelsMerge();
+            ImGui::Dummy(ImVec2(0.0f, 4.0f * scale));
+
+            // 3 个带专属图标的分栏 Tab（流式换行）
+            auto tabBtn = [&](const char* label, IconId icon, EmbarkTab tab, bool first) {
+                const std::string visible = visibleLabelOf(label);
+                const float chip_w = ImGui::CalcTextSize(visible.c_str()).x + 38.0f * scale;
+                if (!first && ImGui::GetItemRectMax().x + 8.0f * scale + chip_w <= top_max_x) {
                     ImGui::SameLine(0.0f, 8.0f * scale);
                 }
-                const std::string visible = visibleLabelOf(label);
-                if (filterChip(label, visible.c_str(), embark_tab_ == tab, palette, scale)) {
+                if (filterChip(label, visible.c_str(), embark_tab_ == tab, palette, scale, icon, &icons)) {
                     embark_tab_ = tab;
                 }
             };
-            tabBtn(uiText(en, "七矮人技能##M10EmbarkTab0", "Dwarves & Skills##M10EmbarkTab0"), EmbarkTab::Dwarves, true);
-            tabBtn(uiText(en, "补给采购##M10EmbarkTab1", "Supplies##M10EmbarkTab1"), EmbarkTab::Supplies, false);
-            tabBtn(uiText(en, "随行牲畜##M10EmbarkTab2", "Animals##M10EmbarkTab2"), EmbarkTab::Animals, false);
+            tabBtn(uiText(en, "七矮人技能##M10EmbarkTab0", "Dwarves & Skills##M10EmbarkTab0"),
+                   IconId::Population, EmbarkTab::Dwarves, true);
+            tabBtn(uiText(en, "补给采购##M10EmbarkTab1", "Supplies##M10EmbarkTab1"),
+                   IconId::Stockpile, EmbarkTab::Supplies, false);
+            tabBtn(uiText(en, "随行牲畜##M10EmbarkTab2", "Animals##M10EmbarkTab2"),
+                   IconId::Food, EmbarkTab::Animals, false);
             ImGui::Separator();
         }
 
         // 中间工作区（为底部固定操作栏预留精确高度）
-        const float footer_h = ImGui::GetFrameHeight() + 14.0f * scale;
+        const float footer_btn_h = std::max(ImGui::GetFrameHeight() + 4.0f * scale, 28.0f * scale);
+        const float footer_h = footer_btn_h + 12.0f * scale;
         const float body_h = std::max(140.0f, ImGui::GetContentRegionAvail().y - footer_h - ImGui::GetStyle().ItemSpacing.y);
 
         if (ImGui::BeginChild("##M10EmbarkBody",
@@ -2028,50 +2377,56 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
             switch (embark_tab_) {
                 case EmbarkTab::Dwarves:
-                    renderEmbarkDwarvesTab(scale, embark, config, i18n, palette, out_commands);
+                    renderEmbarkDwarvesTab(scale, embark, config, i18n, fonts, palette, icons, out_commands);
                     break;
                 case EmbarkTab::Supplies:
-                    renderEmbarkSuppliesTab(scale, embark, config, i18n, palette, out_commands);
+                    renderEmbarkSuppliesTab(scale, embark, config, i18n, palette, icons, out_commands);
                     break;
                 case EmbarkTab::Animals:
-                    renderEmbarkAnimalsTab(scale, embark, config, i18n, palette, out_commands);
+                    renderEmbarkAnimalsTab(scale, embark, config, i18n, palette, icons, out_commands);
                     break;
             }
         }
         ImGui::EndChild();
 
-        // 底部固定出发操作栏
+        // 底部固定出发操作栏（火漆主按钮「立即启程」）
         ImGui::Separator();
         if (ImGui::BeginChild("##M10EmbarkFooter",
                               ImVec2(0.0f, 0.0f),
                               ImGuiChildFlags_None,
                               ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
             ImGui::BeginDisabled(embark.preparing_embark);
-            if (ImGui::Button(uiText(en, "返回选址##M10EmbarkBack", "Back to Site Map##M10EmbarkBack"))) {
+            if (ImGui::Button(uiText(en, "返回选址##M10EmbarkBack", "Back to Site Map##M10EmbarkBack"), ImVec2(0.0f, footer_btn_h))) {
                 UiCommand cmd{};
                 cmd.type = CommandType::LifecycleEmbarkBackToSite;
                 out_commands.push_back(std::move(cmd));
             }
             ImGui::EndDisabled();
             ImGui::SameLine();
-            if (ImGui::Button(uiText(en, "原版界面##M10EmbarkLegacy", "Classic UI##M10EmbarkLegacy"))) {
+            if (ImGui::Button(uiText(en, "原版界面##M10EmbarkLegacy", "Classic UI##M10EmbarkLegacy"), ImVec2(0.0f, footer_btn_h))) {
                 emitLegacyPassthrough(out_commands);
             }
 
             const char* launch_lbl = embark.preparing_embark
                 ? uiText(en, "正在生成要塞地图...##M10EmbarkLaunch", "Generating Fortress Map...##M10EmbarkLaunch")
                 : uiText(en, "踏上征途 · 正式出发##M10EmbarkLaunch", "Embark! · Launch Expedition##M10EmbarkLaunch");
-            const float launch_w = ImGui::CalcTextSize(launch_lbl, nullptr, true).x +
-                                   ImGui::GetStyle().FramePadding.x * 2.0f + 20.0f * scale;
+            const float launch_w = ImGui::CalcTextSize(launch_lbl, nullptr, true).x + 48.0f * scale;
             ImGui::SameLine();
             const float right_x = std::max(ImGui::GetCursorPosX() + 8.0f * scale,
                                            ImGui::GetWindowContentRegionMax().x - launch_w);
             ImGui::SetCursorPosX(right_x);
 
-            ImGui::BeginDisabled(embark.preparing_embark || embark.points_remaining < 0);
-            ImGui::PushStyleColor(ImGuiCol_Button, palette.healthy_container);
-            ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-            if (ImGui::Button(launch_lbl, ImVec2(launch_w, 0.0f))) {
+            const bool can_launch = !embark.preparing_embark && embark.points_remaining >= 0;
+            if (renderM10IconAction(launch_lbl,
+                                    IconId::Play,
+                                    can_launch,
+                                    true,
+                                    palette.col_seal_bg,
+                                    icons,
+                                    fonts,
+                                    palette,
+                                    scale,
+                                    ImVec2(launch_w, footer_btn_h))) {
                 const bool needs_confirm = (embark.points_remaining > 0 ||
                                             embark.total_skill_picks_left > 0 ||
                                             !embark.objections.empty());
@@ -2083,8 +2438,6 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
                     out_commands.push_back(std::move(cmd));
                 }
             }
-            ImGui::PopStyleColor(2);
-            ImGui::EndDisabled();
         }
         ImGui::EndChild();
     }
@@ -2133,15 +2486,21 @@ void M10Lifecycle::renderEmbarkSetupScreen(const ImVec2& display_size,
         ImGui::Separator();
         ImGui::Spacing();
 
-        ImGui::PushStyleColor(ImGuiCol_Button, palette.healthy_container);
-        ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-        if (ImGui::Button(uiText(en, "确认直接出发##M10ConfirmLaunch", "Embark Anyway##M10ConfirmLaunch"))) {
+        if (renderM10IconAction(uiText(en, "确认直接出发##M10ConfirmLaunch", "Embark Anyway##M10ConfirmLaunch"),
+                                IconId::Play,
+                                true,
+                                true,
+                                palette.col_seal_bg,
+                                icons,
+                                fonts,
+                                palette,
+                                scale,
+                                ImVec2(0.0f, 0.0f))) {
             UiCommand cmd{};
             cmd.type = CommandType::LifecycleEmbarkLaunch;
             out_commands.push_back(std::move(cmd));
             ImGui::CloseCurrentPopup();
         }
-        ImGui::PopStyleColor(2);
         ImGui::SameLine();
         if (ImGui::Button(uiText(en, "继续筹备##M10CancelLaunch", "Continue Preparing##M10CancelLaunch"))) {
             ImGui::CloseCurrentPopup();
@@ -2154,7 +2513,9 @@ void M10Lifecycle::renderEmbarkDwarvesTab(float scale,
                                           const Phase10EmbarkSetupSnapshot& embark,
                                           const ModConfig& config,
                                           const I18nManager& i18n,
+                                          const FontManager& fonts,
                                           const ThemePalette& palette,
+                                          const IconAtlas& icons,
                                           std::vector<UiCommand>& out_commands) {
     const bool en = i18n.isEnglishUi();
     const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
@@ -2174,39 +2535,141 @@ void M10Lifecycle::renderEmbarkDwarvesTab(float scale,
     selected_dwarf_index_ = selected_dwarf->index;
     syncSelectedDwarfDrafts(*selected_dwarf);
 
+    // 提前建立技能定义映射（供七矮人卡片实时按最高技能切换职业肖像）
+    std::unordered_map<int32_t, const EmbarkSkillDefEntry*> skill_defs;
+    skill_defs.reserve(embark.available_skills.size());
+    for (const auto& sd : embark.available_skills) {
+        skill_defs[sd.skill_id] = &sd;
+    }
+
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const float gap = std::min(10.0f * scale, avail.x * 0.015f);
-    const float list_w = std::clamp(220.0f * scale, 165.0f, std::max(165.0f, avail.x * 0.30f));
+    const float list_w = std::clamp(264.0f * scale, 198.0f, std::max(198.0f, avail.x * 0.36f));
 
-    // 左栏：七矮人列表
+    // 左栏：七矮人图文肖像卡片列表（44×44*scale 动态职业古籍肖像 + 剩余技能点进度条 + 最高技能胶囊）
     ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.surface_container_low);
     if (ImGui::BeginChild("##M10DwarfList", ImVec2(list_w, avail.y), ImGuiChildFlags_Border)) {
         ImGui::TextColored(palette.text_primary,
                            uiText(en, "七矮人队伍 (%zu)", "Embarking Dwarves (%zu)"),
                            embark.dwarves.size());
         ImGui::Separator();
+
+        const float card_w = std::max(120.0f, ImGui::GetContentRegionAvail().x);
+        const float portrait_sz = 44.0f * scale;
+        const float card_pad = 6.0f * scale;
+        const float line_h = ImGui::GetTextLineHeight();
+        const float card_h = std::max(portrait_sz + card_pad * 2.0f, line_h * 2.6f + card_pad * 2.0f + 12.0f * scale);
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        ImFont* cap_font = (fonts.captionFont() != nullptr) ? fonts.captionFont() : ImGui::GetFont();
+        const float cap_sz = (cap_font != nullptr) ? cap_font->FontSize : (11.5f * scale);
+
         for (const auto& d : embark.dwarves) {
             ImGui::PushID(d.index);
             const bool is_sel = (d.index == selected_dwarf->index);
             const char* name_txt = !d.display_name.empty()
                 ? d.display_name.c_str()
                 : (!d.first_name.empty() ? d.first_name.c_str() : uiText(en, "矮人", "Dwarf"));
-            char row_buf[160];
-            std::snprintf(row_buf,
-                          sizeof(row_buf),
-                          uiText(en, "%s (剩%d)##DwarfSel", "%s (%d left)##DwarfSel"),
-                          name_txt,
-                          static_cast<int>(d.skill_picks_left));
-            if (is_sel) {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.accent_container);
-                ImGui::PushStyleColor(ImGuiCol_Text, palette.on_accent_container);
+
+            std::string top_skill_lbl;
+            int32_t top_rating = 0;
+            const PortraitSpriteId pid = portraitForEmbarkDwarf(d, skill_defs, i18n, eff_mode, &top_skill_lbl, &top_rating);
+
+            int32_t spent_picks = 0;
+            for (const auto& [sk_id, r] : d.skills) {
+                (void)sk_id;
+                spent_picks += std::max<int32_t>(0, r);
             }
-            if (ImGui::Button(row_buf, ImVec2(-1.0f, 0.0f))) {
+            const int32_t total_picks = std::max<int32_t>(1, spent_picks + std::max<int32_t>(0, static_cast<int32_t>(d.skill_picks_left)));
+            const float pick_frac = std::clamp(static_cast<float>(spent_picks) / static_cast<float>(total_picks), 0.0f, 1.0f);
+
+            const ImVec2 p0 = ImGui::GetCursorScreenPos();
+            if (ImGui::InvisibleButton("##DwarfSel", ImVec2(card_w, card_h))) {
                 selected_dwarf_index_ = d.index;
             }
+            const bool hovered = ImGui::IsItemHovered();
+            const ImVec2 p1 = ImGui::GetItemRectMax();
+
+            // 卡片底板 + 选中朱砂左条
+            drawCardSection(dl, p0, p1, palette, scale, is_sel || hovered);
             if (is_sel) {
-                ImGui::PopStyleColor(2);
+                dl->AddRectFilled(p0, p1, rgbaWithAlpha(palette.accent_container, 0.55f), palette.radius_card);
+                dl->AddRect(p0, p1, palette.col_outline_strong, palette.radius_card, 0, 1.4f);
+                dl->AddRectFilled(p0, ImVec2(p0.x + 3.5f * scale, p1.y), palette.col_accent_primary,
+                                  palette.radius_card, ImDrawFlags_RoundCornersLeft);
+            } else if (hovered) {
+                dl->AddRect(p0, p1, palette.col_brass_rim, palette.radius_card, 0, 1.1f);
             }
+
+            // 左侧 44×44*scale 矮人职业古籍肖像
+            const float px0 = p0.x + card_pad + (is_sel ? 2.5f * scale : 0.0f);
+            const float py0 = p0.y + (card_h - portrait_sz) * 0.5f;
+            const ImVec2 port_min(px0, py0);
+            const ImVec2 port_max(px0 + portrait_sz, py0 + portrait_sz);
+            dl->AddRectFilled(port_min, port_max, palette.col_surface_high, palette.radius_control);
+            const float pin = 1.5f * scale;
+            icons.drawPortrait(dl, pid, ImVec2(port_min.x + pin, port_min.y + pin), ImVec2(port_max.x - pin, port_max.y - pin));
+            dl->AddRect(port_min, port_max, is_sel ? palette.col_accent_primary : palette.col_brass_rim, palette.radius_control, 0, 1.2f);
+
+            // 右侧：粗体姓名 + 剩余技能点进度条 + 最高技能胶囊
+            const float rx0 = port_max.x + 8.0f * scale;
+            const float rx1 = p1.x - card_pad;
+            const float rw = std::max(24.0f, rx1 - rx0);
+            dl->PushClipRect(ImVec2(rx0, p0.y + 2.0f), ImVec2(rx1, p1.y - 2.0f), true);
+
+            // 行 1：姓名
+            const float ry_name = p0.y + card_pad;
+            dl->AddText(ImVec2(rx0, ry_name),
+                        is_sel ? palette.col_on_accent_container : palette.col_text_primary,
+                        name_txt);
+
+            // 行 2：技能点进度条 + 剩余点数文字
+            char rem_buf[32];
+            std::snprintf(rem_buf, sizeof(rem_buf),
+                          uiText(en, "剩%d", "%d left"),
+                          static_cast<int>(d.skill_picks_left));
+            const ImVec2 rem_sz = (cap_font != nullptr)
+                ? cap_font->CalcTextSizeA(cap_sz, FLT_MAX, 0.0f, rem_buf)
+                : ImGui::CalcTextSize(rem_buf);
+            const float ry_bar = ry_name + line_h + 3.0f * scale;
+            const float bar_h = 7.0f * scale;
+            const float bar_w = std::max(24.0f * scale, rw - rem_sz.x - 6.0f * scale);
+            drawProgressGauge(dl,
+                              ImVec2(rx0, ry_bar + std::max(0.0f, (rem_sz.y - bar_h) * 0.5f)),
+                              ImVec2(rx0 + bar_w, ry_bar + std::max(0.0f, (rem_sz.y - bar_h) * 0.5f) + bar_h),
+                              pick_frac,
+                              d.skill_picks_left == 0 ? palette.col_healthy : palette.col_accent_primary,
+                              palette,
+                              scale);
+            if (cap_font != nullptr) {
+                dl->AddText(cap_font, cap_sz,
+                            ImVec2(rx0 + bar_w + 5.0f * scale, ry_bar),
+                            d.skill_picks_left > 0 ? palette.col_info : palette.col_healthy,
+                            rem_buf);
+            }
+
+            // 行 3：最高技能胶囊
+            const float ry_pill = ry_bar + std::max(rem_sz.y, bar_h) + 3.0f * scale;
+            char top_buf[64];
+            if (!top_skill_lbl.empty() && top_rating > 0) {
+                std::snprintf(top_buf, sizeof(top_buf), "%s Lv.%d", top_skill_lbl.c_str(), static_cast<int>(top_rating));
+            } else {
+                std::snprintf(top_buf, sizeof(top_buf), "%s", uiText(en, "未分配技能", "No Skills"));
+            }
+            if (cap_font != nullptr) {
+                ImGui::PushFont(cap_font);
+            }
+            drawStatusPill(dl,
+                           ImVec2(rx0, ry_pill),
+                           top_buf,
+                           top_rating > 0 ? palette.col_accent_primary : palette.col_outline_subtle,
+                           palette,
+                           scale);
+            if (cap_font != nullptr) {
+                ImGui::PopFont();
+            }
+
+            dl->PopClipRect();
+            ImGui::Dummy(ImVec2(0.0f, 3.0f * scale));
             ImGui::PopID();
         }
     }
@@ -2215,12 +2678,7 @@ void M10Lifecycle::renderEmbarkDwarvesTab(float scale,
 
     ImGui::SameLine(0.0f, gap);
 
-    // 建立技能定义与当前矮人技能等级映射
-    std::unordered_map<int32_t, const EmbarkSkillDefEntry*> skill_defs;
-    skill_defs.reserve(embark.available_skills.size());
-    for (const auto& sd : embark.available_skills) {
-        skill_defs[sd.skill_id] = &sd;
-    }
+    // 当前矮人技能等级映射
     std::unordered_map<int32_t, int32_t> dwarf_ratings;
     dwarf_ratings.reserve(selected_dwarf->skills.size());
     for (const auto& [sk_id, rating] : selected_dwarf->skills) {
@@ -2236,12 +2694,28 @@ void M10Lifecycle::renderEmbarkDwarvesTab(float scale,
         out_commands.push_back(std::move(cmd));
     };
 
-    // 右栏：当前矮人姓名编辑、已分配技能与技能目录
+    // 右栏：当前矮人职业肖像与姓名编辑、已分配技能与技能目录
     ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.surface_container_low);
     if (ImGui::BeginChild("##M10DwarfDetail", ImVec2(0.0f, avail.y), ImGuiChildFlags_Border)) {
         const float max_x = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
-        const float name_input_w = std::clamp(130.0f * scale, 95.0f, 190.0f);
+        const float name_input_w = std::clamp(124.0f * scale, 90.0f, 180.0f);
 
+        // 顶部紧凑矮人肖像 + 姓名编辑区
+        {
+            const float p_sz = 44.0f * scale;
+            const PortraitSpriteId sel_pid = portraitForEmbarkDwarf(*selected_dwarf, skill_defs, i18n, eff_mode);
+            const ImVec2 p0 = ImGui::GetCursorScreenPos();
+            const ImVec2 p1(p0.x + p_sz, p0.y + p_sz);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(p0, p1, palette.col_surface_high, palette.radius_control);
+            const float pin = 1.5f * scale;
+            icons.drawPortrait(dl, sel_pid, ImVec2(p0.x + pin, p0.y + pin), ImVec2(p1.x - pin, p1.y - pin));
+            dl->AddRect(p0, p1, palette.col_accent_primary, palette.radius_control, 0, 1.3f);
+            ImGui::Dummy(ImVec2(p_sz, p_sz));
+            ImGui::SameLine(0.0f, 10.0f * scale);
+        }
+
+        ImGui::BeginGroup();
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted(uiText(en, "名", "Name"));
         ImGui::SameLine();
@@ -2274,6 +2748,7 @@ void M10Lifecycle::renderEmbarkDwarvesTab(float scale,
             out_commands.push_back(std::move(cmd));
         }
         ImGui::EndDisabled();
+        ImGui::EndGroup();
 
         ImGui::Spacing();
         ImGui::Separator();
@@ -2313,6 +2788,21 @@ void M10Lifecycle::renderEmbarkDwarvesTab(float scale,
                 ImGui::EndDisabled();
                 ImGui::SameLine();
                 ImGui::Text("%s  Lv.%d / 5", sk_name.c_str(), static_cast<int>(rating));
+                ImGui::SameLine(0.0f, 8.0f * scale);
+                {
+                    const float gw = 60.0f * scale;
+                    const float gh = 8.0f * scale;
+                    const ImVec2 gp0 = ImGui::GetCursorScreenPos();
+                    const float gy = gp0.y + std::max(0.0f, (ImGui::GetFrameHeight() - gh) * 0.5f);
+                    drawProgressGauge(ImGui::GetWindowDrawList(),
+                                      ImVec2(gp0.x, gy),
+                                      ImVec2(gp0.x + gw, gy + gh),
+                                      std::clamp(static_cast<float>(rating) / 5.0f, 0.0f, 1.0f),
+                                      rating >= 5 ? palette.col_healthy : palette.col_accent_primary,
+                                      palette,
+                                      scale);
+                    ImGui::Dummy(ImVec2(gw, ImGui::GetFrameHeight()));
+                }
                 ImGui::PopID();
             }
         }
@@ -2366,7 +2856,7 @@ void M10Lifecycle::renderEmbarkDwarvesTab(float scale,
             filtered_skills.push_back(&sd);
         }
 
-        const float table_h = std::max(160.0f, ImGui::GetContentRegionAvail().y);
+        const float table_h = std::max(140.0f, ImGui::GetContentRegionAvail().y);
         constexpr ImGuiTableFlags kTableFlags =
             ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg |
             ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
@@ -2434,6 +2924,7 @@ void M10Lifecycle::renderEmbarkSuppliesTab(float scale,
                                            const ModConfig& config,
                                            const I18nManager& i18n,
                                            const ThemePalette& palette,
+                                           const IconAtlas& icons,
                                            std::vector<UiCommand>& out_commands) {
     const bool en = i18n.isEnglishUi();
     const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
@@ -2521,6 +3012,22 @@ void M10Lifecycle::renderEmbarkSuppliesTab(float scale,
         constexpr ImGuiTableFlags kTableFlags =
             ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg |
             ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
+        const float sup_icon_sz = 20.0f * scale;
+        const float row_h = std::max(sup_icon_sz + 4.0f * scale, ImGui::GetFrameHeight());
+
+        auto drawSupplyIconCell = [&](ItemZoneSpriteId sp) {
+            const ImVec2 ip0 = ImGui::GetCursorScreenPos();
+            const float iy = ip0.y + std::max(0.0f, (row_h - sup_icon_sz) * 0.5f);
+            const ImVec2 b0(ip0.x, iy);
+            const ImVec2 b1(ip0.x + sup_icon_sz, iy + sup_icon_sz);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(b0, b1, palette.col_surface_high, palette.radius_control);
+            const float pin = 1.0f * scale;
+            icons.drawItemZoneIcon(dl, sp, ImVec2(b0.x + pin, b0.y + pin), ImVec2(b1.x - pin, b1.y - pin));
+            dl->AddRect(b0, b1, palette.col_outline_subtle, palette.radius_control, 0, 1.0f);
+            ImGui::Dummy(ImVec2(sup_icon_sz, row_h));
+            ImGui::SameLine(0.0f, 6.0f * scale);
+        };
 
         if (!supplies_show_catalog_) {
             std::vector<const EmbarkSupplyEntry*> filtered;
@@ -2560,7 +3067,7 @@ void M10Lifecycle::renderEmbarkSuppliesTab(float scale,
                 while (clipper.Step()) {
                     for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
                         const auto* s = filtered[static_cast<size_t>(row)];
-                        ImGui::TableNextRow();
+                        ImGui::TableNextRow(0, row_h);
                         const int row_id = s->category_id * 10000 + s->item_index;
                         ImGui::PushID(row_id);
 
@@ -2571,18 +3078,24 @@ void M10Lifecycle::renderEmbarkSuppliesTab(float scale,
                         const std::string cat_tr = translateSupplyCategory(s->category_key, i18n, eff_mode, en);
 
                         ImGui::TableNextColumn();
+                        drawSupplyIconCell(itemZoneSpriteForSupply(s->category_key, s->raw_name));
+                        ImGui::AlignTextToFramePadding();
                         ImGui::TextUnformatted(disp.c_str());
 
                         ImGui::TableNextColumn();
+                        ImGui::AlignTextToFramePadding();
                         ImGui::TextColored(palette.text_secondary, "%s", cat_tr.c_str());
 
                         ImGui::TableNextColumn();
+                        ImGui::AlignTextToFramePadding();
                         ImGui::Text("%d", static_cast<int>(s->unit_cost));
 
                         ImGui::TableNextColumn();
+                        ImGui::AlignTextToFramePadding();
                         ImGui::Text("%d", static_cast<int>(s->stack_size));
 
                         ImGui::TableNextColumn();
+                        ImGui::AlignTextToFramePadding();
                         ImGui::TextColored(palette.accent_primary, "%d", static_cast<int>(s->stack_size * s->unit_cost));
 
                         ImGui::TableNextColumn();
@@ -2655,7 +3168,7 @@ void M10Lifecycle::renderEmbarkSuppliesTab(float scale,
                 while (clipper.Step()) {
                     for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
                         const auto* entry = filtered[static_cast<size_t>(row)];
-                        ImGui::TableNextRow();
+                        ImGui::TableNextRow(0, row_h);
                         ImGui::PushID(entry->category_id);
                         ImGui::PushID(entry->list_index);
 
@@ -2666,15 +3179,20 @@ void M10Lifecycle::renderEmbarkSuppliesTab(float scale,
                         const std::string cat_tr = translateSupplyCategory(entry->category_key, i18n, eff_mode, en);
 
                         ImGui::TableNextColumn();
+                        drawSupplyIconCell(itemZoneSpriteForSupply(entry->category_key, entry->raw_name));
+                        ImGui::AlignTextToFramePadding();
                         ImGui::TextUnformatted(disp.c_str());
 
                         ImGui::TableNextColumn();
+                        ImGui::AlignTextToFramePadding();
                         ImGui::TextColored(palette.text_secondary, "%s", cat_tr.c_str());
 
                         ImGui::TableNextColumn();
+                        ImGui::AlignTextToFramePadding();
                         ImGui::Text("%d", static_cast<int>(entry->unit_cost));
 
                         ImGui::TableNextColumn();
+                        ImGui::AlignTextToFramePadding();
                         if (entry->chosen_count > 0) {
                             ImGui::TextColored(palette.healthy, "%d", static_cast<int>(entry->chosen_count));
                         } else {
@@ -2723,6 +3241,7 @@ void M10Lifecycle::renderEmbarkAnimalsTab(float scale,
                                           const ModConfig& config,
                                           const I18nManager& i18n,
                                           const ThemePalette& palette,
+                                          const IconAtlas& icons,
                                           std::vector<UiCommand>& out_commands) {
     const bool en = i18n.isEnglishUi();
     const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
@@ -2770,6 +3289,9 @@ void M10Lifecycle::renderEmbarkAnimalsTab(float scale,
         constexpr ImGuiTableFlags kTableFlags =
             ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg |
             ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp;
+        const float ani_port_sz = 26.0f * scale;
+        const float row_h = std::max(ani_port_sz + 4.0f * scale, ImGui::GetFrameHeight());
+
         if (ImGui::BeginTable("##M10AnimalsTable", 6, kTableFlags, ImVec2(0.0f, 0.0f))) {
             ImGui::TableSetupScrollFreeze(0, 1);
             ImGui::TableSetupColumn(uiText(en, "动物名", "Animal"), ImGuiTableColumnFlags_WidthStretch, 3.0f);
@@ -2785,22 +3307,41 @@ void M10Lifecycle::renderEmbarkAnimalsTab(float scale,
             while (clipper.Step()) {
                 for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
                     const auto* a = filtered[static_cast<size_t>(row)];
-                    ImGui::TableNextRow();
+                    ImGui::TableNextRow(0, row_h);
                     ImGui::PushID(a->etl_index);
 
                     const std::string disp = translateAnimalDisplayName(*a, i18n, eff_mode);
                     const char* sex = animalSexDisplay(a->sex_label, en);
+                    const PortraitSpriteId apid = portraitForUnit(a->raw_name, "", animalSexCode(a->sex_label), true, 5);
 
                     ImGui::TableNextColumn();
+                    {
+                        const ImVec2 ip0 = ImGui::GetCursorScreenPos();
+                        const float iy = ip0.y + std::max(0.0f, (row_h - ani_port_sz) * 0.5f);
+                        const ImVec2 b0(ip0.x, iy);
+                        const ImVec2 b1(ip0.x + ani_port_sz, iy + ani_port_sz);
+                        ImDrawList* dl = ImGui::GetWindowDrawList();
+                        dl->AddRectFilled(b0, b1, palette.col_surface_high, palette.radius_control);
+                        const float pin = 1.5f * scale;
+                        icons.drawPortrait(dl, apid, ImVec2(b0.x + pin, b0.y + pin), ImVec2(b1.x - pin, b1.y - pin));
+                        dl->AddRect(b0, b1, a->chosen_count > 0 ? palette.col_healthy : palette.col_brass_rim,
+                                    palette.radius_control, 0, 1.0f);
+                        ImGui::Dummy(ImVec2(ani_port_sz, row_h));
+                        ImGui::SameLine(0.0f, 6.0f * scale);
+                    }
+                    ImGui::AlignTextToFramePadding();
                     ImGui::TextUnformatted(disp.c_str());
 
                     ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
                     ImGui::TextColored(palette.text_secondary, "%s", sex);
 
                     ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
                     ImGui::Text("%d", static_cast<int>(a->unit_cost));
 
                     ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
                     if (a->chosen_count > 0) {
                         ImGui::TextColored(palette.healthy, "%d", static_cast<int>(a->chosen_count));
                     } else {
@@ -2808,6 +3349,7 @@ void M10Lifecycle::renderEmbarkAnimalsTab(float scale,
                     }
 
                     ImGui::TableNextColumn();
+                    ImGui::AlignTextToFramePadding();
                     ImGui::TextColored(a->chosen_count > 0 ? palette.accent_primary : palette.text_secondary,
                                        "%d",
                                        static_cast<int>(a->chosen_count * a->unit_cost));

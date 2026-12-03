@@ -2,6 +2,7 @@
 
 #include "font_manager.h"
 #include "i18n.h"
+#include "icon_atlas.h"
 #include "modern_ui/contracts.h"
 #include "theme.h"
 
@@ -36,7 +37,8 @@ public:
                 std::vector<UiCommand>& out_commands,
                 ImVec2* out_win_pos = nullptr,
                 ImVec2* out_win_size = nullptr,
-                bool* out_jump_to_orders = nullptr);
+                bool* out_jump_to_orders = nullptr,
+                const IconAtlas* icons = nullptr);
 
 private:
     enum class ViewMode : uint8_t {
@@ -83,14 +85,18 @@ private:
                                   const MilitarySnapshot& mil,
                                   const ModConfig& config,
                                   const I18nManager& i18n,
+                                  const FontManager& fonts,
                                   const ThemePalette& palette,
+                                  const IconAtlas* icons,
                                   std::vector<UiCommand>& out_commands);
 
     void renderEquipmentGapsView(float scale,
                                  const MilitarySnapshot& mil,
                                  const ModConfig& config,
                                  const I18nManager& i18n,
+                                 const FontManager& fonts,
                                  const ThemePalette& palette,
+                                 const IconAtlas* icons,
                                  std::vector<UiCommand>& out_commands);
 
     bool open_ = false;

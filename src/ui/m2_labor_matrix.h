@@ -2,6 +2,7 @@
 
 #include "font_manager.h"
 #include "i18n.h"
+#include "icon_atlas.h"
 #include "modern_ui/contracts.h"
 #include "theme.h"
 
@@ -35,7 +36,8 @@ public:
                 const ThemePalette& palette,
                 std::vector<UiCommand>& out_commands,
                 ImVec2* out_win_pos = nullptr,
-                ImVec2* out_win_size = nullptr);
+                ImVec2* out_win_size = nullptr,
+                const IconAtlas* icons = nullptr);
 
 private:
     enum class ViewMode : uint8_t {

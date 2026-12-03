@@ -2,6 +2,7 @@
 
 #include "font_manager.h"
 #include "i18n.h"
+#include "icon_atlas.h"
 #include "modern_ui/contracts.h"
 #include "theme.h"
 
@@ -87,7 +88,8 @@ public:
                       std::vector<UiCommand>& out_commands,
                       ImVec2* out_pos,
                       ImVec2* out_size,
-                      int32_t* out_inspect_building_id = nullptr);
+                      int32_t* out_inspect_building_id = nullptr,
+                      const IconAtlas* icons = nullptr);
 
 private:
     struct BarracksSquadDraft {
@@ -110,14 +112,18 @@ private:
                              const FortressSnapshot& snapshot,
                              const ModConfig& config,
                              const I18nManager& i18n,
+                             const FontManager& fonts,
                              const ThemePalette& palette,
+                             const IconAtlas& icons,
                              std::vector<UiCommand>& out_commands);
 
     void renderZonesTab(float scale,
                         const FortressSnapshot& snapshot,
                         const ModConfig& config,
                         const I18nManager& i18n,
+                        const FontManager& fonts,
                         const ThemePalette& palette,
+                        const IconAtlas& icons,
                         std::vector<UiCommand>& out_commands,
                         int32_t* out_inspect_building_id);
 
@@ -125,7 +131,9 @@ private:
                           const FortressSnapshot& snapshot,
                           const ModConfig& config,
                           const I18nManager& i18n,
+                          const FontManager& fonts,
                           const ThemePalette& palette,
+                          const IconAtlas& icons,
                           std::vector<UiCommand>& out_commands);
 
     bool drawer_open_ = false;

@@ -99,15 +99,15 @@ df::work_detail* findWorkDetail(const UiCommand& command, DFHack::color_ostream&
     } else {
         for(auto wd : details) if(wd && wd->name == command.work_detail_raw_name) {
             if(result) {
-                out.printerr("modern-ui: work detail name is ambiguous; refresh and retry.\n");
+                out.printerr("chronicle-ui: work detail name is ambiguous; refresh and retry.\n");
                 return nullptr;
             }
             result = wd;
         }
     }
-    if(!result) out.printerr("modern-ui: work detail no longer exists; refresh and retry.\n");
+    if(!result) out.printerr("chronicle-ui: work detail no longer exists; refresh and retry.\n");
     else if(isAutolaborManaged(result)) {
-        out.printerr("modern-ui: auto: work details are managed by autolabor.\n");
+        out.printerr("chronicle-ui: auto: work details are managed by autolabor.\n");
         return nullptr;
     }
     return result;
@@ -124,18 +124,18 @@ size_t validLaborCount(const df::work_detail* wd) {
     return count;
 }
 std::string managedName(int labor) {
-    return "modern-ui:" + std::string(ENUM_KEY_STR(unit_labor, static_cast<df::unit_labor>(labor)));
+    return "chronicle-ui:" + std::string(ENUM_KEY_STR(unit_labor, static_cast<df::unit_labor>(labor)));
 }
 bool setExpertLabor(const UiCommand& command, DFHack::color_ostream& out) {
     using namespace DFHack;
     const int labor = command.labor_id;
     if(!isValidLabor(labor)) {
-        out.printerr("modern-ui: invalid or reserved labor id {}.\n", command.labor_id);
+        out.printerr("chronicle-ui: invalid or reserved labor id {}.\n", command.labor_id);
         return false;
     }
     auto& details = df::global::plotinfo->labor_info.work_details;
     for(auto wd : details) if(wd && isAutolaborManaged(wd) && wd->allowed_labors[labor]) {
-        out.printerr("modern-ui: labor is managed by an auto: work detail.\n");
+        out.printerr("chronicle-ui: labor is managed by an auto: work detail.\n");
         return false;
     }
     std::vector<int32_t> targets;
@@ -148,7 +148,7 @@ bool setExpertLabor(const UiCommand& command, DFHack::color_ostream& out) {
     }
     normalizeIds(targets);
     if(targets.empty()) {
-        if(requested_assignable) out.printerr("modern-ui: labor is locked by hospital occupation.\n");
+        if(requested_assignable) out.printerr("chronicle-ui: labor is locked by hospital occupation.\n");
         return false;
     }
 
@@ -194,7 +194,7 @@ bool setExpertLabor(const UiCommand& command, DFHack::color_ostream& out) {
     for(size_t i = 0; i < kUnitLaborCount; ++i) if(needs_managed[i]) {
         const auto name = managedName(static_cast<int>(i));
         for(auto wd : details) if(wd && wd->name == name && wd->flags.bits.no_modify) {
-            out.printerr("modern-ui: protected work detail conflicts with {}.\n", name);
+            out.printerr("chronicle-ui: protected work detail conflicts with {}.\n", name);
             return false;
         }
     }
@@ -288,7 +288,7 @@ bool setExpertLabor(const UiCommand& command, DFHack::color_ostream& out) {
             if(wd != authoritative) wd->flags.bits.mode = df::work_detail_mode::NobodyDoesThis;
         } else if(wd->name != target_name) {
             wd->allowed_labors[labor] = false;
-            if(wd->name.rfind("modern-ui:", 0) == 0 &&
+            if((wd->name.rfind("chronicle-ui:", 0) == 0 || wd->name.rfind("modern-ui:", 0) == 0) &&
                std::none_of(wd->allowed_labors.begin(), wd->allowed_labors.end(), [](bool on) { return on; })) {
                 details.erase(std::find(details.begin(), details.end(), wd));
                 delete wd;
@@ -398,7 +398,7 @@ void CommandExecutor::updateSystemSave(MapSelectionState& selection, SystemSaveS
                 gps->precise_mouse_y = -1;
             } else {
                 save.quit_after_title = false;
-                out.printerr("modern-ui: save completed but engine state unavailable for unloading fortress.\n");
+                out.printerr("chronicle-ui: save completed but engine state unavailable for unloading fortress.\n");
             }
         } else {
             save.pending = false;
@@ -413,16 +413,16 @@ bool CommandExecutor::execute(const std::vector<UiCommand>& commands,const Viewp
     for(const auto& command:commands) {
         if(command.type >= CommandType::SetWorkDetailMembership && command.type <= CommandType::SetChildrenDoChores) {
             if(!DFHack::World::IsSiteLoaded() || !world || !plotinfo) {
-                out.printerr("modern-ui: labor commands require a loaded fortress site.\n");
+                out.printerr("chronicle-ui: labor commands require a loaded fortress site.\n");
                 continue;
             }
             if(game && game->external_flag.bits.automatic_professions_disabled) {
-                out.printerr("modern-ui: labor changes unavailable while automatic professions are disabled.\n");
+                out.printerr("chronicle-ui: labor changes unavailable while automatic professions are disabled.\n");
                 continue;
             }
         }
         if(command.type >= CommandType::PanCamera && command.type <= CommandType::TriggerSystemSave && !fortressLoaded()) {
-            out.printerr("modern-ui: map and system commands require a loaded fortress site.\n");
+            out.printerr("chronicle-ui: map and system commands require a loaded fortress site.\n");
             continue;
         }
         switch(command.type) {
@@ -508,7 +508,7 @@ bool CommandExecutor::execute(const std::vector<UiCommand>& commands,const Viewp
             mutated |= executePhase7Command(command,out);
             break;
         case CommandType::PanCamera: {
-            if(!window_x || !window_y) { out.printerr("modern-ui: camera globals unavailable.\n"); break; }
+            if(!window_x || !window_y) { out.printerr("chronicle-ui: camera globals unavailable.\n"); break; }
             plotinfo->follow_unit = -1; plotinfo->follow_item = -1;
             const int32_t max_x = std::max(0, world->map.x_count - std::max(1, viewport.map_dim_x));
             const int32_t max_y = std::max(0, world->map.y_count - std::max(1, viewport.map_dim_y));
@@ -520,10 +520,10 @@ bool CommandExecutor::execute(const std::vector<UiCommand>& commands,const Viewp
             if(window_z) {
                 *window_z = static_cast<int32_t>(std::clamp<int64_t>(int64_t{*window_z} + command.pan_dz, 0, std::max(0, world->map.z_count - 1)));
                 requestRedraw();
-            } else out.printerr("modern-ui: Z camera global unavailable.\n");
+            } else out.printerr("chronicle-ui: Z camera global unavailable.\n");
             break;
         case CommandType::ZoomViewport: {
-            if(!gps || !enabler || !window_x || !window_y) { out.printerr("modern-ui: viewport globals unavailable.\n"); break; }
+            if(!gps || !enabler || !window_x || !window_y) { out.printerr("chronicle-ui: viewport globals unavailable.\n"); break; }
             const int32_t old_zoom = (!gps->main_thread_requesting_reshape && viewport.viewport_zoom_factor > 0)
                 ? viewport.viewport_zoom_factor
                 : gps->viewport_zoom_factor;
@@ -545,7 +545,7 @@ bool CommandExecutor::execute(const std::vector<UiCommand>& commands,const Viewp
         }
         case CommandType::SelectMapTile: {
             const auto p = command.target_coord;
-            if(!p.valid() || !DFHack::Maps::isValidTilePos(p.x, p.y, p.z)) { out.printerr("modern-ui: invalid map selection.\n"); break; }
+            if(!p.valid() || !DFHack::Maps::isValidTilePos(p.x, p.y, p.z)) { out.printerr("chronicle-ui: invalid map selection.\n"); break; }
             DFHack::Gui::setCursorCoords(-30000, -30000, -30000);
             plotinfo->follow_unit = -1; plotinfo->follow_item = -1;
             world->selected_building = nullptr;
@@ -585,7 +585,7 @@ bool CommandExecutor::execute(const std::vector<UiCommand>& commands,const Viewp
             DFHack::Gui::setCursorCoords(-30000, -30000, -30000);
             requestRedraw(); break;
         case CommandType::SetSimSpeed: {
-            if(!enabler) { out.printerr("modern-ui: simulation clock unavailable.\n"); break; }
+            if(!enabler) { out.printerr("chronicle-ui: simulation clock unavailable.\n"); break; }
             const auto fps = std::clamp(command.sim_fps_target, 10, 1000);
             requestBridgeSimSpeed(enabler, fps);
             enabler->frame_timings.clear(); enabler->frame_sum = 0;
@@ -597,10 +597,10 @@ bool CommandExecutor::execute(const std::vector<UiCommand>& commands,const Viewp
                 saveScreenActive() ||
                 (game && game->main_interface.options.do_manual_save);
             if(active_save) {
-                out.printerr("modern-ui: a save is already in progress.\n"); break;
+                out.printerr("chronicle-ui: a save is already in progress.\n"); break;
             }
             if(command.save_action != SystemSaveAction::SaveAndContinue && command.save_action != SystemSaveAction::SaveAndReturnToTitle &&
-               command.save_action != SystemSaveAction::SaveAndQuitGame) { out.printerr("modern-ui: invalid save action.\n"); break; }
+               command.save_action != SystemSaveAction::SaveAndQuitGame) { out.printerr("chronicle-ui: invalid save action.\n"); break; }
             if(game) game->main_interface.options.open = false;
             save.arm_autosave_before_core = true;
             save.pending = true; save.previous_request = false; save.action = command.save_action;
@@ -630,7 +630,7 @@ bool CommandExecutor::execute(const std::vector<UiCommand>& commands,const Viewp
         case CommandType::SaveConfig: {
             std::string error;
             if(store.save(command.config_payload,error)) config=command.config_payload;
-            else out.printerr("modern-ui: config save failed: {}\n",error);
+            else out.printerr("chronicle-ui: config save failed: {}\n",error);
             break;
         }
         case CommandType::SetWorkDetailMembership: {
@@ -654,10 +654,10 @@ bool CommandExecutor::execute(const std::vector<UiCommand>& commands,const Viewp
             case WorkDetailMode::Everybody: mode = df::work_detail_mode::EverybodyDoesThis; break;
             case WorkDetailMode::Nobody: mode = df::work_detail_mode::NobodyDoesThis; break;
             case WorkDetailMode::OnlySelected: mode = df::work_detail_mode::OnlySelectedDoesThis; break;
-            default: out.printerr("modern-ui: invalid work detail mode.\n"); continue;
+            default: out.printerr("chronicle-ui: invalid work detail mode.\n"); continue;
             }
             if(mode == df::work_detail_mode::EverybodyDoesThis && wd->flags.bits.cannot_be_everybody) {
-                out.printerr("modern-ui: this work detail cannot be set to Everybody.\n");
+                out.printerr("chronicle-ui: this work detail cannot be set to Everybody.\n");
                 break;
             }
             const bool ids_changed = normalizeIds(wd->assigned_units);

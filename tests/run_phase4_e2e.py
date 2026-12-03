@@ -257,8 +257,8 @@ SNAPSHOT_MODULE = r'''
 #include <sstream>
 using namespace modern_ui;
 extern "C" int phase4_probe(lua_State* L) {
-    void* h=dlopen("hack/plugins/modern-ui.plug.so",RTLD_NOW|RTLD_NOLOAD);
-    if(!h)return luaL_error(L,"modern-ui handle unavailable");
+    void* h=dlopen("hack/plugins/chronicle-ui.plug.so",RTLD_NOW|RTLD_NOLOAD);
+    if(!h)return luaL_error(L,"chronicle-ui handle unavailable");
     auto sample=reinterpret_cast<BridgeStatus(*)()>(dlsym(h,"_ZN9modern_ui12bridgeStatusEv"));
     if(!sample){dlclose(h);return luaL_error(L,"bridgeStatus missing");}
     auto s=sample().snapshot;dlclose(h);std::ostringstream o;
@@ -296,7 +296,7 @@ UI_CAPTURE = r'''
 static std::mutex ui_mutex;
 static std::string ui_json="{}";
 static void captureUi(SDL_Renderer* renderer) {
-    void* h=dlopen("hack/plugins/modern-ui.plug.so",RTLD_NOW|RTLD_NOLOAD);
+    void* h=dlopen("hack/plugins/chronicle-ui.plug.so",RTLD_NOW|RTLD_NOLOAD);
     Dl_info info{};auto sample=h?dlsym(h,"_ZN9modern_ui12bridgeStatusEv"):nullptr;
     ImGuiContext* g=nullptr;
     if(sample&&dladdr(sample,&info)) {
@@ -528,7 +528,7 @@ def exercise(client, game, runtime, results):
     # unchanged, while valid interior pixels must visibly change.
     results['render_scale_matrix'] = []
     for scale in (1.0, 1.25, 1.5):
-        rpc(client, 'modern-ui', ['scale',str(scale)])
+        rpc(client, 'chronicle-ui', ['scale',str(scale)])
         for zoom in (80,110,128,160):
             lua(client, f'df.global.gps.viewport_zoom_factor={zoom};df.global.gps.main_thread_requesting_reshape=true;df.global.gps.force_full_display_count=2;df.global.window_x=30;df.global.window_y=30;df.global.window_z={z}')
             advance(client,game,count=8);snap=refresh();v=snap['viewport']
@@ -549,7 +549,7 @@ def exercise(client, game, runtime, results):
                 'on_sha256':on_hash,'off_sha256':off_hash,'samples':samples,'passed':True})
             click_label('piles','##ModernUiSpatialBar')
             print('render scale',zoom,scale,'passed',flush=True)
-    rpc(client,'modern-ui',['scale','1.0'])
+    rpc(client,'chronicle-ui',['scale','1.0'])
     lua(client,f'df.global.gps.viewport_zoom_factor=128;df.global.gps.main_thread_requesting_reshape=true;df.global.window_x=30;df.global.window_y=34;df.global.window_z={z}')
     advance(client,game,count=8);snap=refresh()
     def check_focus(target,label):
@@ -640,13 +640,13 @@ def run_case(results, work, unit):
     shutil.copytree(p1.GAME,runtime,symlinks=True)
     shutil.copytree(p1.HACK/'hack',runtime/'hack',symlinks=True)
     (work/'steamapps/workshop').symlink_to(p1.WORKSHOP,target_is_directory=True)
-    for name in ('dfhooks_dfhack.ini','dfhack-config','hack/plugins','data/modern-ui','prefs','save'):
+    for name in ('dfhooks_dfhack.ini','dfhack-config','hack/plugins','data/chronicle-ui','prefs','save'):
         require((runtime/name).resolve().is_relative_to(work),f'Writable path escapes sandbox: {name}')
     (runtime/'dfhooks_dfhack.ini').write_text('./hack/libdfhooks_dfhack.so\n')
     (runtime/'home').mkdir();(runtime/'prefs').mkdir(exist_ok=True)
     (runtime/'prefs/portable.txt').touch();(runtime/'prefs/world_gen.txt').write_text(p1.POCKET_WORLD)
     config=runtime/'dfhack-config';config.mkdir(exist_ok=True)
-    for name in ('modern-ui.json','modern-ui-glossary.json','remote-server.json'): (config/name).unlink(missing_ok=True)
+    for name in ('chronicle-ui.json','chronicle-ui-glossary.json','remote-server.json'): (config/name).unlink(missing_ok=True)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     (config/'remote-server.json').write_text(json.dumps({'allow_remote':False,'port':port})+'\n')
@@ -654,12 +654,12 @@ def run_case(results, work, unit):
     results['install_output']=checked(sandbox(work,runtime)+['bash',str(ROOT/'scripts/install_mod.sh'),'--install','--game-dir',str(runtime),'--dfhack-dir',str(runtime),'--build-dir',str(ROOT/'build')])
     results['steam_mount_options']=checked(sandbox(work,runtime)+['findmnt','-T',str(p1.STEAM),'-n','-o','OPTIONS']).strip()
     require('ro' in results['steam_mount_options'].split(','),'Steam is writable in sandbox')
-    results['artifact_sha256']={name:hashlib.sha256((ROOT/'build'/name).read_bytes()).hexdigest() for name in ('modern-ui.plug.so','libdfhooks_modern_ui.so')}
+    results['artifact_sha256']={name:hashlib.sha256((ROOT/'build'/name).read_bytes()).hexdigest() for name in ('chronicle-ui.plug.so','libdfhooks_chronicle_ui.so')}
     flags=shlex.split(checked(['pkg-config','--cflags','--libs','sdl2']))
     common=['-std=c++20','-DLINUX_BUILD','-DUSE_FMTLIB','-I'+str(ROOT/'include'),'-I'+str(ROOT/'src'),
             '-I'+str(ROOT/'reference/dfhack/library/include'),'-I'+str(ROOT/'reference/dfhack/depends/lua/include')]
     import re
-    debug=checked(['gdb','-nx','-batch','-quiet',str(ROOT/'build/modern-ui.plug.so'),
+    debug=checked(['gdb','-nx','-batch','-quiet',str(ROOT/'build/chronicle-ui.plug.so'),
         '-ex',"p/x &'modern_ui::(anonymous namespace)::state'.frontend",
         '-ex',"p/x & (('modern_ui::UiFrontend'*)0)->impl_",
         '-ex',"p/x & (('modern_ui::UiFrontend::Impl'*)0)->imgui_ctx"])

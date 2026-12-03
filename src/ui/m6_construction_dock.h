@@ -115,9 +115,22 @@ public:
                               const ThemePalette& palette,
                               std::vector<UiCommand>& out_commands,
                               ImVec2* out_pos,
-                              ImVec2* out_size);
+                              ImVec2* out_size,
+                              const IconAtlas* icons = nullptr);
 
 private:
+    struct RecentBlueprintRef {
+        BlueprintKind kind = BlueprintKind::None;
+        int32_t subtype = 0;
+        int32_t custom_type = -1;
+        int32_t width = 1;
+        int32_t height = 1;
+        int32_t direction = 0;
+        std::string label;
+    };
+
+    static constexpr size_t kMaxRecentBlueprints = 6;
+
     enum class DesigCategory : uint8_t {
         DigStairs = 0,
         GatherModify = 1,
@@ -151,14 +164,45 @@ private:
         MechanicalWeapon = 5,
     };
 
-    void renderDesignationTab(float scale, bool en, const ThemePalette& palette, const IconAtlas& icons);
+    void renderDesignationTab(float scale,
+                              bool en,
+                              const FontManager& fonts,
+                              const ThemePalette& palette,
+                              const IconAtlas& icons);
+    void renderDesignationPreviewCard(ImVec2 p0,
+                                      ImVec2 p1,
+                                      float scale,
+                                      bool en,
+                                      const FontManager& fonts,
+                                      const ThemePalette& palette,
+                                      const IconAtlas& icons) const;
     void renderBlueprintTab(float scale,
                             const FortressSnapshot& snapshot,
                             const WorldCoord& hovered_tile,
                             const ModConfig& config,
                             const I18nManager& i18n,
+                            const FontManager& fonts,
                             const ThemePalette& palette,
                             const IconAtlas& icons);
+    void renderBlueprintParamControls(float scale,
+                                      bool en,
+                                      const FortressSnapshot& snapshot,
+                                      const WorldCoord& hovered_tile,
+                                      const ThemePalette& palette,
+                                      float max_width,
+                                      bool stacked_layout);
+    void renderBlueprintPreviewCard(ImVec2 p0,
+                                    ImVec2 p1,
+                                    float scale,
+                                    bool en,
+                                    const FortressSnapshot& snapshot,
+                                    const WorldCoord& hovered_tile,
+                                    const I18nManager& i18n,
+                                    GlossaryMode eff_mode,
+                                    const FontManager& fonts,
+                                    const ThemePalette& palette,
+                                    const IconAtlas& icons);
+    void recordRecentBlueprint(const BlueprintSpec& spec, const std::string& label);
     void renderMechanismsTab(float scale,
                              const FortressSnapshot& snapshot,
                              const WorldCoord& hovered_tile,
@@ -185,6 +229,7 @@ private:
     bool drawer_open_ = false;
     M6Tab active_tab_ = M6Tab::Designation;
     M6MechSubTab mech_subtab_ = M6MechSubTab::Mechanisms;
+    const IconAtlas* last_icons_ = nullptr;
 
     // 分页 1：挖掘与地形状态
     DesigCategory desig_category_ = DesigCategory::DigStairs;
@@ -197,6 +242,7 @@ private:
     std::array<char, 96> bp_search_{};
     BlueprintSpec active_blueprint_{};
     std::string active_blueprint_label_;
+    std::vector<RecentBlueprintRef> recent_blueprints_;
     bool auto_closest_material_ = true;
 
     bool material_picker_open_ = false;

@@ -585,7 +585,7 @@ void I18nManager::parseDfcnTranslationsTsv(const std::string& path) {
     if (!isRegularFileSafe(path)) return;
     std::ifstream ifs(path, std::ios::binary);
     if (!ifs) {
-        std::fprintf(stderr, "modern-ui: cannot open optional DFCN TSV, skipping: %s\n", path.c_str());
+        std::fprintf(stderr, "chronicle-ui: cannot open optional DFCN TSV, skipping: %s\n", path.c_str());
         return;
     }
     std::string line;
@@ -611,7 +611,7 @@ void I18nManager::parseDfcnTranslationsTsv(const std::string& path) {
         }
     }
     if (ifs.bad()) {
-        std::fprintf(stderr, "modern-ui: optional DFCN TSV read failed, skipping remainder: %s\n", path.c_str());
+        std::fprintf(stderr, "chronicle-ui: optional DFCN TSV read failed, skipping remainder: %s\n", path.c_str());
     }
 }
 
@@ -621,7 +621,7 @@ void I18nManager::parseDfcnProceduralTsv(const std::string& path) {
     }
     std::ifstream ifs(path, std::ios::binary);
     if (!ifs.is_open()) {
-        std::fprintf(stderr, "modern-ui: cannot open optional DFCN TSV, skipping: %s\n", path.c_str());
+        std::fprintf(stderr, "chronicle-ui: cannot open optional DFCN TSV, skipping: %s\n", path.c_str());
         return;
     }
 
@@ -671,7 +671,7 @@ void I18nManager::parseDfcnProceduralTsv(const std::string& path) {
         dfcn_.insert(source, replacement, false);
     }
     if (ifs.bad()) {
-        std::fprintf(stderr, "modern-ui: optional DFCN TSV read failed, skipping remainder: %s\n", path.c_str());
+        std::fprintf(stderr, "chronicle-ui: optional DFCN TSV read failed, skipping remainder: %s\n", path.c_str());
     }
 }
 
@@ -737,13 +737,13 @@ void I18nManager::loadAll(const std::string& game_root_path,
 
     std::vector<fs::path> builtin_candidates;
     if (!hack_root_path.empty()) {
-        builtin_candidates.push_back(fs::path(hack_root_path) / "data" / "modern-ui" / "i18n" / "zh_CN_glossary.json");
+        builtin_candidates.push_back(fs::path(hack_root_path) / "data" / "chronicle-ui" / "i18n" / "zh_CN_glossary.json");
     }
     if (!game_root_path.empty()) {
-        builtin_candidates.push_back(fs::path(game_root_path) / "data" / "modern-ui" / "i18n" / "zh_CN_glossary.json");
+        builtin_candidates.push_back(fs::path(game_root_path) / "data" / "chronicle-ui" / "i18n" / "zh_CN_glossary.json");
         builtin_candidates.push_back(fs::path(game_root_path) / "data" / "i18n" / "zh_CN_glossary.json");
     }
-    builtin_candidates.push_back(fs::path("data") / "modern-ui" / "i18n" / "zh_CN_glossary.json");
+    builtin_candidates.push_back(fs::path("data") / "chronicle-ui" / "i18n" / "zh_CN_glossary.json");
     builtin_candidates.push_back(fs::path("data") / "i18n" / "zh_CN_glossary.json");
 
     for (const auto& p : builtin_candidates) {
@@ -767,7 +767,7 @@ void I18nManager::reloadUserGlossary(const std::string& game_root_path,
     if (!custom_glossary_path.empty()) {
         loadJsonFileIntoLayer(custom_glossary_path, user_, true);
     } else if (!game_root_path.empty()) {
-        fs::path default_user_path = fs::path(game_root_path) / "dfhack-config" / "modern-ui-glossary.json";
+        fs::path default_user_path = fs::path(game_root_path) / "dfhack-config" / "chronicle-ui-glossary.json";
         if (isRegularFileSafe(default_user_path)) {
             loadJsonFileIntoLayer(default_user_path.string(), user_, true);
         }

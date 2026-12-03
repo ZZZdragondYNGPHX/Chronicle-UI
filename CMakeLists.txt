@@ -20,14 +20,14 @@ if(WIN32)
         set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_${config} "${CMAKE_BINARY_DIR}")
         set(CMAKE_LIBRARY_OUTPUT_DIRECTORY_${config} "${CMAKE_BINARY_DIR}")
     endforeach()
-    set(MODERN_UI_SHIM_PATH "hack/dfhooks_modern_ui.dll")
+    set(MODERN_UI_SHIM_PATH "hack/dfhooks_chronicle_ui.dll")
     if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
         message(FATAL_ERROR "Windows builds require x64")
     endif()
 else()
     set(MODERN_UI_DEFAULT_RUNTIME "$ENV{HOME}/.local/share/Steam/steamapps/common/DFHack/hack")
     set(MODERN_UI_PLUGIN_SUFFIX ".plug.so")
-    set(MODERN_UI_SHIM_PATH "hack/libdfhooks_modern_ui.so")
+    set(MODERN_UI_SHIM_PATH "hack/libdfhooks_chronicle_ui.so")
 endif()
 set(DFHACK_RUNTIME_DIR "${MODERN_UI_DEFAULT_RUNTIME}" CACHE PATH "Installed DFHack hack directory (read only)")
 set(MODERN_UI_RUNTIME_DLL_DIRS "" CACHE STRING "Additional native DLL directories, e.g. the Dwarf Fortress game root")
@@ -92,13 +92,13 @@ endif()
 message(STATUS "${ABI_CHECK_OUTPUT}")
 endif()
 
-add_library(dfhooks_modern_ui SHARED src/shim/dfhooks_modern_ui.cpp)
-target_link_libraries(dfhooks_modern_ui PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
-target_compile_options(dfhooks_modern_ui PRIVATE ${MODERN_UI_WARNINGS})
+add_library(dfhooks_chronicle_ui SHARED src/shim/dfhooks_chronicle_ui.cpp)
+target_link_libraries(dfhooks_chronicle_ui PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
+target_compile_options(dfhooks_chronicle_ui PRIVATE ${MODERN_UI_WARNINGS})
 if(WIN32)
-    set_target_properties(dfhooks_modern_ui PROPERTIES PREFIX "")
+    set_target_properties(dfhooks_chronicle_ui PROPERTIES PREFIX "")
 endif()
-file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/dfhooks_modern_ui.ini" CONTENT "${MODERN_UI_SHIM_PATH}\n")
+file(GENERATE OUTPUT "${CMAKE_BINARY_DIR}/dfhooks_chronicle_ui.ini" CONTENT "${MODERN_UI_SHIM_PATH}\n")
 
 set(MODERN_UI_IMGUI_SOURCES
     third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp
@@ -140,59 +140,68 @@ target_compile_options(modern_ui_backend PRIVATE ${MODERN_UI_WARNINGS})
 if(EXISTS "${CMAKE_SOURCE_DIR}/src/ui/ui_frontend.cpp")
     file(GLOB FRONTEND_SOURCES CONFIGURE_DEPENDS src/ui/*.cpp)
     # plugin_init must be present even though DFHack discovers it via dlsym.
-    add_library(modern-ui MODULE ${FRONTEND_SOURCES})
+    add_library(chronicle-ui MODULE ${FRONTEND_SOURCES})
     if(MSVC)
-        target_link_libraries(modern-ui PRIVATE modern_ui_backend)
-        target_link_options(modern-ui PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:modern_ui_backend>")
+        target_link_libraries(chronicle-ui PRIVATE modern_ui_backend)
+        target_link_options(chronicle-ui PRIVATE "/WHOLEARCHIVE:$<TARGET_FILE:modern_ui_backend>")
     else()
-        target_link_libraries(modern-ui PRIVATE -Wl,--whole-archive modern_ui_backend -Wl,--no-whole-archive)
+        target_link_libraries(chronicle-ui PRIVATE -Wl,--whole-archive modern_ui_backend -Wl,--no-whole-archive)
     endif()
-    target_link_libraries(modern-ui PRIVATE
+    target_link_libraries(chronicle-ui PRIVATE
         modern_ui_imgui "${DFHACK_LIBRARY}" "${DFHACK_LUA_LIBRARY}" fmt::fmt-header-only SDL2::SDL2 Freetype::Freetype)
-    target_compile_options(modern-ui PRIVATE ${MODERN_UI_WARNINGS})
+    target_compile_options(chronicle-ui PRIVATE ${MODERN_UI_WARNINGS})
     if(UNIX AND NOT APPLE)
-        target_sources(modern-ui PRIVATE src/bridge/linux_glibc_compat.cpp)
-        foreach(symbol acosf atan2f sqrtf fmodf hypotf __isoc23_sscanf dlopen dlsym dlclose
+        target_sources(chronicle-ui PRIVATE src/bridge/linux_glibc_compat.cpp)
+        foreach(symbol acosf atan2f sqrtf fmodf hypotf __isoc23_sscanf __isoc23_strtol dlopen dlsym dlclose
                 _ZSt21ios_base_library_initv
                 _ZNSt7__cxx1112basic_stringIcSt11char_traitsIcESaIcEE15_M_replace_coldEPcmPKcmm
                 __cxa_call_terminate)
-            target_link_options(modern-ui PRIVATE "-Wl,--wrap=${symbol}")
+            target_link_options(chronicle-ui PRIVATE "-Wl,--wrap=${symbol}")
         endforeach()
-        target_link_libraries(modern-ui PRIVATE dl)
+        target_link_libraries(chronicle-ui PRIVATE dl)
     endif()
     if(NOT MSVC)
-        target_link_options(modern-ui PRIVATE -Wl,--no-undefined)
+        target_link_options(chronicle-ui PRIVATE -Wl,--no-undefined)
     endif()
-    set_target_properties(modern-ui PROPERTIES PREFIX "" SUFFIX "${MODERN_UI_PLUGIN_SUFFIX}")
+    set_target_properties(chronicle-ui PROPERTIES PREFIX "" SUFFIX "${MODERN_UI_PLUGIN_SUFFIX}")
     if(NOT WIN32)
-        set_target_properties(modern-ui PROPERTIES
+        set_target_properties(chronicle-ui PROPERTIES
             BUILD_RPATH "${DFHACK_RUNTIME_DIR}" INSTALL_RPATH "$ORIGIN/.." BUILD_WITH_INSTALL_RPATH TRUE)
     endif()
-    install(TARGETS modern-ui RUNTIME DESTINATION hack/plugins LIBRARY DESTINATION hack/plugins)
+    install(TARGETS chronicle-ui RUNTIME DESTINATION hack/plugins LIBRARY DESTINATION hack/plugins)
     if(WIN32 AND NOT CMAKE_CROSSCOMPILING)
-        add_custom_command(TARGET modern-ui POST_BUILD
+        add_custom_command(TARGET chronicle-ui POST_BUILD
             COMMAND "${Python3_EXECUTABLE}" "${CMAKE_SOURCE_DIR}/scripts/verify_plugin_abi.py"
                 --runtime-dir "${DFHACK_RUNTIME_DIR}" ${MODERN_UI_DLL_ARGS}
                 --expected "${MODERN_UI_DFHACK_ABI}" --version "${MODERN_UI_DFHACK_VERSION}"
-                --description "${MODERN_UI_DFHACK_DESCRIPTION}" "$<TARGET_FILE:modern-ui>"
+                --description "${MODERN_UI_DFHACK_DESCRIPTION}" "$<TARGET_FILE:chronicle-ui>"
             COMMENT "Loading Windows DLL constructors against the installed DFHack runtime"
             VERBATIM)
     endif()
 endif()
-install(TARGETS dfhooks_modern_ui RUNTIME DESTINATION hack LIBRARY DESTINATION hack)
+install(TARGETS dfhooks_chronicle_ui RUNTIME DESTINATION hack LIBRARY DESTINATION hack)
 if(NOT WIN32)
-install(CODE "file(REMOVE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/libdfhooks_modern_ui.so\")")
+install(CODE "file(REMOVE \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}/libdfhooks_chronicle_ui.so\")")
 endif()
-install(FILES "${CMAKE_BINARY_DIR}/dfhooks_modern_ui.ini" DESTINATION .)
+install(FILES "${CMAKE_BINARY_DIR}/dfhooks_chronicle_ui.ini" DESTINATION .)
 if(EXISTS "${CMAKE_SOURCE_DIR}/data/i18n/zh_CN_glossary.json")
-    install(FILES data/i18n/zh_CN_glossary.json DESTINATION data/modern-ui/i18n)
+    install(FILES data/i18n/zh_CN_glossary.json DESTINATION data/chronicle-ui/i18n)
 endif()
 
 foreach(asset ui_atlas.png ui_atlas.json title_hero.png)
     if(EXISTS "${CMAKE_SOURCE_DIR}/data/assets/${asset}")
-        install(FILES "${CMAKE_SOURCE_DIR}/data/assets/${asset}" DESTINATION data/modern-ui/assets)
+        install(FILES "${CMAKE_SOURCE_DIR}/data/assets/${asset}" DESTINATION data/chronicle-ui/assets)
     endif()
 endforeach()
+install(FILES
+    "${CMAKE_SOURCE_DIR}/data/assets/buildings_atlas.png"
+    "${CMAKE_SOURCE_DIR}/data/assets/buildings_atlas.json"
+    "${CMAKE_SOURCE_DIR}/data/assets/portraits_atlas.png"
+    "${CMAKE_SOURCE_DIR}/data/assets/portraits_atlas.json"
+    "${CMAKE_SOURCE_DIR}/data/assets/items_zones_atlas.png"
+    "${CMAKE_SOURCE_DIR}/data/assets/items_zones_atlas.json"
+    DESTINATION data/chronicle-ui/assets
+    OPTIONAL)
 
 # Pure value boundaries run without launching the game or touching Steam files.
 include(CTest)
@@ -201,7 +210,7 @@ if(BUILD_TESTING)
         src/config/config_store.cpp src/bridge/viewport_projector.cpp)
     target_include_directories(modern_ui_value_tests PRIVATE include src)
     target_compile_options(modern_ui_value_tests PRIVATE ${MODERN_UI_WARNINGS})
-    target_link_libraries(modern_ui_value_tests PRIVATE dfhooks_modern_ui)
+    target_link_libraries(modern_ui_value_tests PRIVATE dfhooks_chronicle_ui)
     if(WIN32)
         target_compile_definitions(modern_ui_value_tests PRIVATE MODERN_UI_SHIM_CONSUMER NOMINMAX)
     endif()
@@ -218,5 +227,5 @@ if(BUILD_TESTING)
     endif()
     target_link_libraries(modern_ui_frontend_tests PRIVATE modern_ui_imgui)
     add_test(NAME modern_ui_frontend_tests COMMAND modern_ui_frontend_tests)
-    set_tests_properties(modern_ui_frontend_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 30)
+    set_tests_properties(modern_ui_frontend_tests PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy" TIMEOUT 60)
 endif()

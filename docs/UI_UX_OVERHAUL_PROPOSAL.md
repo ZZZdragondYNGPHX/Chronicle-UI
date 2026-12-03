@@ -1,4 +1,4 @@
-# Steam 版《矮人要塞》现代化 UI/UX 重制 MOD 完整方案
+# Chronicle UI（《编年史界面》）—《矮人要塞》界面重制设计文档
 
 > **适用基线**：Steam 版 `Dwarf Fortress v0.53.17` + `DFHack 53.17-r1`（开发与验证环境：CachyOS Linux x86_64，架构天然兼容 Windows x64 / Steam Deck）  
 > **核心目标**：在 **100% 保留原版模拟深度、数值规则与存档兼容性** 的前提下，以 *RimWorld* 与 *Prison Architect* 级别的信息架构、视觉清晰度、因果诊断反馈和直接操纵体验，系统性重塑《矮人要塞》的前端交互。
@@ -31,7 +31,7 @@
 
 以下五大核心模块的字段映射均已对照本地部署的 `df-structures`（`DFHack 53.17-r1`，含 **3,329 个具名类型定义与 182 个全局对象**，共 3,511 项 XML 定义）及 DFHack 模块源码逐项核实。
 
-### M1. 全局态势 HUD 外壳与警报信封栈（HUD Shell & Alert Letters）
+### 1. 全局态势 HUD 外壳与警报信封栈（HUD Shell & Alert Letters）
 *对标：RimWorld 顶栏资源/情绪条 + 右侧彩色折叠信封栈 + 左下实体速查卡*
 
 | 子模块 | 核心功能与交互设计 | 底层 DF 数据源映射（`df::global::*`） |
@@ -43,7 +43,7 @@
 
 ---
 
-### M2. 矮人职责矩阵与人口工作台（RimWorld-Style Work Tab）
+### 2. 矮人职责矩阵与人口工作台（RimWorld-Style Work Tab）
 *对标：RimWorld Work Tab 技能热力矩阵 + Dwarf Therapist 高密度批处理*
 
 - **痛点与原版派生机制约束**：Steam v50+ 引入了 `Work Details`（劳动组 `plotinfo.labor_info.work_details`），原版与 DFHack 在成员或组规则变动后会调用 `Units::setAutomaticProfessions(unit)` 根据劳动组重算 `unit.status.labors`，直接裸写被劳动组托管的 `unit.status.labors` 槽位会在下次重算时被清除；同时 `unit_labor` 静态数组长度虽为 94，但其中包含 12 个保留空槽（`UNUSED_13` 及 `UNUSED_20..UNUSED_30`），实际有效工种为 **82 项**。
@@ -56,7 +56,7 @@
 
 ---
 
-### M3. 集中式生产工单看板与车间流水线（Work Orders & Bills）
+### 3. 集中式生产工单看板与车间流水线（Work Orders & Bills）
 *对标：RimWorld Workbench Bills（Do until X / 暂停恢复阈值）+ 现代看板诊断*
 
 - **痛点解决**：原版工单条件编辑器充斥抽象比较符与多级子窗口，工单因缺料、未任命管理员或车间限制卡住时缺乏直观反馈，且调整工单优先级极其繁琐。
@@ -68,7 +68,7 @@
 
 ---
 
-### M4. 军团指挥、12 月排班网格与装备诊断（Squads, Regime & Loadouts）
+### 4. 军团指挥、12 月排班网格与装备诊断（Squads, Regime & Loadouts）
 *对标：Prison Architect Regime 时间块涂刷矩阵 + RimWorld Assign 装备策略表*
 
 - **痛点与归属边界**：`world.squads.all` 包含整个世界所有文明的军团，必须严格按 **`squad->entity_id == plotinfo->group_id`**（并与当前要塞实体 `historical_entity::find(plotinfo->group_id)->squads` 对齐）过滤本要塞可控军团，严禁展示或误改外部文明军团。
@@ -81,7 +81,7 @@
 
 ---
 
-### M5. 空间区域、储藏区与物流连线图层（Spatial Overlays & Flow Graph）
+### 5. 空间区域、储藏区与物流连线图层（Spatial Overlays & Flow Graph）
 *对标：Prison Architect 房间完备度叠层 + 储藏区供应链可视化拓扑*
 
 - **核心功能**：
@@ -114,9 +114,9 @@
 
 1. **动态链接符号作用域实证（决定插件形态）**
    - **实测发现**：`g_src/dfhooks.cpp:45` 通过 `dlopen("./libdfhooks.so", RTLD_LAZY)` 加载钩子链，默认处于 **`RTLD_LOCAL` 局部符号作用域**。探针 [sdl_render_probe.cpp](/home/henry/Projects/Games/Dwarf%20Fortress/poc/sdl_render_probe.cpp) 实测确认：外部独立预加载库用 `dlsym(RTLD_DEFAULT, ...)` 可见 `libg_src_lib.so` 的 `enabler`、`gps`、`hooks_sdl_event`、`hooks_sdl_loop_fn`，但**不可见 `DFHack::Core` 符号**。
-   - **架构结论**：采用 **「标准 DFHack C++ 主插件（`modern_ui.plug.so` / `.dll`）+ 轻量 `dfhooks` 链式加载事件垫片（`dfhooks_modern_ui.ini` $\rightarrow$ `libdfhooks_modern_ui.so` / `.dll`）」** 双件协同结构：
+   - **架构结论**：采用 **「标准 DFHack C++ 主插件（`chronicle-ui.plug.so` / `.dll`）+ 轻量 `dfhooks` 链式加载事件垫片（`dfhooks_chronicle_ui.ini` $\rightarrow$ `libdfhooks_chronicle_ui.so` / `.dll`）」** 双件协同结构：
      - 主插件由 `libdfhack` 的 `PluginManager` 加载并显式链接 `libdfhack`，合法访问 `plugin_onupdate`、`df::global::*`、`enabler`/`gps` 与 `SDL2`；
-     - 由于 `PluginManager` 不分发底层 `dfhooks_sdl_event`，由游戏根目录既有的官方 `libdfhooks` 链式加载器按 `dfhooks_modern_ui.ini`（设 `dfhooks_priority < 100`）加载极薄事件垫片导出 `dfhooks_sdl_event(SDL_Event*)`，通过进程内注册的函数指针直接转发给主插件的 `InputArbiter`，跨 Linux / Windows 双端干净接管键鼠与中文 IME 事件消费。
+     - 由于 `PluginManager` 不分发底层 `dfhooks_sdl_event`，由游戏根目录既有的官方 `libdfhooks` 链式加载器按 `dfhooks_chronicle_ui.ini`（设 `dfhooks_priority = 200`）加载极薄事件垫片导出 `dfhooks_sdl_event(SDL_Event*)`，通过进程内注册的函数指针直接转发给主插件的 `InputArbiter`，跨 Linux / Windows 双端干净接管键鼠与中文 IME 事件消费。
 
 2. **严格的双线程无死锁边界（严禁在渲染线程使用 `CoreSuspender`）**
    - **源码铁律**：核查 `reference/dfhack/library/include/Core.h:394` 与 `docs/dev/CoreSuspender.rst:193`，`CoreSuspenderBase`（含 `CoreSuspender` 与 `ConditionalCoreSuspender`）构造函数明确断言 `df_render_thread != std::this_thread::get_id()`！在 SDL 主线程/渲染线程尝试获取 `CoreSuspender` 会直接触发断言中止，或与等待主线程渲染同步的模拟线程形成死锁。
@@ -125,7 +125,7 @@
      - **所有快照采集与游戏内存写回统一放在模拟线程回调（插件 `plugin_onupdate` / `dfhooks_update`，此时 `Core::Update` 已合法持有核心执行权）中完成**；`CoreSuspender` 仅限外部独立工作线程或自定义 RPC 方法在非渲染线程上使用。
 
 3. **零穿透输入拦截与“原生虚函数鼠标悬停屏蔽”机制**
-   - **点击与中文输入拦截**：`enabler.cpp:928-932` 在调用 `hooks_sdl_event(&event)` 前已执行 `pause_async_loop()` 暂停模拟线程；`libdfhooks_modern_ui` 垫片转发的 `dfhooks_sdl_event` 在现代 UI 捕获键鼠或中文 `SDL_TEXTINPUT` 时返回 `true`，即可阻断事件向 DFHack 热键及原版地图透传。
+   - **点击与中文输入拦截**：`enabler.cpp:928-932` 在调用 `hooks_sdl_event(&event)` 前已执行 `pause_async_loop()` 暂停模拟线程；`libdfhooks_chronicle_ui` 垫片转发的 `dfhooks_sdl_event` 在现代 UI 捕获键鼠或中文 `SDL_TEXTINPUT` 时返回 `true`，即可阻断事件向 DFHack 热键及原版地图透传。
    - **为什么只清 `gps.mouse_x/y` 或在 `hooks_sdl_loop` 改写不够**：
      1) 图形模式下 `Gui::getMousePos()`（`Gui.cpp:3010`）直接读取 **`gps->precise_mouse_x/y`** 计算地图悬停格，根本不看 `enabler.tracking_on`；
      2) `enabler.cpp:1061-1064` 在进入 `hooks_sdl_loop_fn()` **之前**已经调用 `unpause_async_loop()` 恢复了模拟线程并发运行，此时在主线程直接裸写 `gps` 存在数据竞争！
@@ -146,7 +146,7 @@
 ```mermaid
 flowchart TD
     subgraph MainThread["主线程 / SDL2 渲染线程（严禁构造 CoreSuspender 或直读 df::*）"]
-        A["SDL_PollEvent 输入流"] --> B["libdfhooks_modern_ui 垫片 -> InputArbiter（dfhooks_sdl_event 消费键鼠与 IME）"]
+        A["SDL_PollEvent 输入流"] --> B["libdfhooks_chronicle_ui 垫片 -> InputArbiter（dfhooks_sdl_event 消费键鼠与 IME）"]
         B -- "wantCaptureMouse" --> C["RendererVtableHook::get_precise_mouse_coords 返回 false"]
         C --> D["引擎原生 pause_async_loop 安全清零 tracking_on 与 precise_mouse_x/y"]
         D --> E["原版 renderer->display() 绘制地图与精灵"]
@@ -182,12 +182,12 @@ flowchart TD
    - `SnapshotCollector`：将高频视口状态（`window_x/y/z`、`viewport_zoom_factor`、暂停态、新警报）与按需节流的业务表（82 项有效工种与 `work_details`、工单阻塞诊断、`entity_id == plotinfo->group_id` 的本要塞军团、储藏区及关联轨道站倾倒落点、医院建筑与 `abstract_building_hospitalst.contents` 物资统计）打包为不可变纯值结构 `FortressSnapshot`，通过原子指针发布给渲染线程。
    - `CommandExecutor`：在模拟线程集中消费 `UiCommandQueue`，二次校验目标实体存活与归属权后执行写回，所有职责编辑统一落地到 `work_details` 并显式调用 `Units::setAutomaticProfessions` 保持与原版完全一致。
 2. **渲染器虚表与 `dfhooks` 事件垫片层（`src/bridge/`，运行于主线程）**
-   - `libdfhooks_modern_ui` 垫片库（经 `dfhooks_modern_ui.ini` 由 `libdfhooks` 链式加载）导出 `dfhooks_sdl_event` 并转发给主插件 `InputArbiter` 消费键鼠与中文 IME；主插件包装 `enabler.renderer` 虚表处理 `get_precise_mouse_coords` 悬停坐标原生复位与 `render()` 翻页前叠加绘制（严格保存并恢复 SDL 渲染器的 `Scale`、`Viewport`、`ClipRect` 与 `BlendMode`）。
+   - `libdfhooks_chronicle_ui` 垫片库（经 `dfhooks_chronicle_ui.ini` 由 `libdfhooks` 链式加载）导出 `dfhooks_sdl_event` 并转发给主插件 `InputArbiter` 消费键鼠与中文 IME；主插件包装 `enabler.renderer` 虚表处理 `get_precise_mouse_coords` 悬停坐标原生复位与 `render()` 翻页前叠加绘制（严格保存并恢复 SDL 渲染器的 `Scale`、`Viewport`、`ClipRect` 与 `BlendMode`）。
 3. **现代矢量 UI 与主题设计系统（`src/ui/`，运行于主线程）**
    - 基于 **Dear ImGui（Tables 分支）+ `imgui_impl_sdl2` + `imgui_impl_sdlrenderer2` + `ImGuiFreeType`**。
-   - 建立去工程感的定制视觉 Token 系统（深石板高对比配色、圆角卡片、语义状态色阶、开源 OFL 中英文字体动态字形烘焙）与 `ImGuiListClipper` 虚拟化大表。
+   - 建立去工程感的定制视觉 Token 系统（做旧羊皮纸配色、手绘木刻插画、圆角卡片、语义状态色阶、开源 OFL 中英文字体动态字形烘焙）与 `ImGuiListClipper` 虚拟化大表。
 4. **配置持久化与 DFHack 命令桥（`src/config/`）**
-   - 注册 `modern-ui` DFHack 控制命令（开关、缩放倍率、主题切换、性能计时面板），配置持久化至 `dfhack-config/modern-ui.json`。
+   - 注册 `chronicle-ui` DFHack 控制命令（开关、缩放倍率、主题切换、性能计时面板），配置持久化至 `dfhack-config/chronicle-ui.json`。
 
 ---
 
@@ -215,10 +215,10 @@ flowchart TD
 | 阶段 | 核心交付目标 | 关键模块与技术里程碑 | 阶段验收标准（Definition of Done） |
 | :--- | :--- | :--- | :--- |
 | **Phase 0**<br>*(已完成)* | **工具链、MCP、Skill 与无头挂载验证** | 部署 `DFHack 53.17-r1` 源码、`dfhack-dev` MCP、`df-ui-modding` Skill；完成无头 `SDL_RenderPresent` 几何合成与实时 RPC 实测。 | MCP 单测全过；无头游戏满 60 帧零错误完成 Alpha 几何合成与像素回读校验，Steam 原目录零改动。 |
-| **Phase 1** | **双件桥接底座、DFCN 联动与 M1 全局态势外壳** | 1. 搭建链接 `DFHack 53.17-r1` 的 CMake C++ 工程（产出 `modern-ui.plug.so` 与 `dfhooks_modern_ui.ini` + `libdfhooks_modern_ui.so` 事件垫片）。<br>2. 落地模拟线程快照原子发布、`dfhooks_sdl_event` 输入/中文 IME 消费（避让 DFCN `Shift+F1/F5/F6/F8`）、`get_precise_mouse_coords` 原生悬停复位与 `gps.main_viewport` 投影器。<br>3. 落地**奇幻石刻暖色主题**、FreeType 中英文字体烘焙，以及**内置核心词表 + 运行时零拷贝自动挂载工坊 `3811193379`（DFCN）词库**（`F9` 切换词表/原文）。<br>4. 交付 **M1 自适应石刻顶栏（集成态势与功能坞，不遮挡原版底部建造栏）+ 右侧警报信封栈 + 左下速查卡**。 | 在真实游戏环境下验证：插件与垫片无警告加载、DFCN 词库自动识别、点击/热键/悬停零穿透、跨 Z 层点击信封准确定位、中英文清晰锐利。 |
-| **Phase 2** | **M2 矮人职责矩阵（Work Tab）与大规模人口压测** | 1. 实现 `Work Details` 标准矩阵与 `82 项有效精细工种` 专家矩阵双视图。<br>2. 统一通过维护/拆分 `work_details` + 调用 `Units::setAutomaticProfessions` 实现原版持久化，落地技能热力色阶、左键涂刷批选与 `ImGuiListClipper` 虚拟滚动。 | 在 200~300 人要塞大档实测：增量快照构建 `< 0.5 ms`、滚动满帧无抖动；职责修改与原版规则严格一致，重算与保存重载后 100% 保持。 |
-| **Phase 3** | **M3 集中式工单看板与 M4 本要塞军团排班/装备诊断** | 1. 交付工单五态看板、维持库存快捷模板、拖拽重排与缺料/车间门槛根因诊断。<br>2. 交付按 `entity_id == plotinfo->group_id` 过滤的 12 月军团排班涂刷网格与三色装备诊断 + 一键补造工单。 | 准确识别工单阻塞与换装缺口根因；绝不混入外部文明军团；排班涂刷与一键补单准确写回游戏状态。 |
-| **Phase 4** | **M5 空间区域叠层与物流供应链矢量连线** | 1. 交付储藏区占用率图层与结合 `contained_buildings`（床位等建筑）及 `abstract_building_hospitalst.contents`（线/布/夹板等物资）的医院/房间完备度气泡。<br>2. 交付基于 `gps.main_viewport`（`viewport_zoom_factor * 32 / 128`）精确投影的动态流向曲线、跨 Z 层跳转徽章，以及同时排除 `linked_stops` 与轨道站 `use_dump + dump_x_shift/y_shift` 倾倒落点后的孤立储藏区告警。 | 不同地图缩放与 UI 缩放比例下叠层严丝合缝对齐；量子矿车倾倒堆零误报，真实断链储藏区准确标红。 |
+| **Phase 1** | **双件桥接底座、DFCN 联动与全局态势外壳** | 1. 搭建链接 `DFHack 53.17-r1` 的 CMake C++ 工程（产出 `chronicle-ui.plug.so` 与 `dfhooks_chronicle_ui.ini` + `libdfhooks_chronicle_ui.so` 事件垫片）。<br>2. 落地模拟线程快照原子发布、`dfhooks_sdl_event` 输入/中文 IME 消费（避让 DFCN `Shift+F1/F5/F6/F8`）、`get_precise_mouse_coords` 原生悬停复位与 `gps.main_viewport` 投影器。<br>3. 落地**古籍羊皮纸主题**、FreeType 中英文字体烘焙，以及**内置核心词表 + 运行时零拷贝自动挂载工坊 `3811193379`（DFCN）词库**（`F9` 切换词表/原文）。<br>4. 交付**自适应顶栏 + 右侧警报信封栈 + 左下速查卡**。 | 在真实游戏环境下验证：插件与垫片无警告加载、DFCN 词库自动识别、点击/热键/悬停零穿透、跨 Z 层点击信封准确定位、中英文清晰锐利。 |
+| **Phase 2** | **矮人职责矩阵（Work Tab）与大规模人口压测** | 1. 实现 `Work Details` 标准矩阵与 `82 项有效精细工种` 专家矩阵双视图。<br>2. 统一通过维护/拆分 `work_details` + 调用 `Units::setAutomaticProfessions` 实现原版持久化，落地技能热力色阶、左键涂刷批选与 `ImGuiListClipper` 虚拟滚动。 | 在 200~300 人要塞大档实测：增量快照构建 `< 0.5 ms`、滚动满帧无抖动；职责修改与原版规则严格一致，重算与保存重载后 100% 保持。 |
+| **Phase 3** | **集中式工单看板与本要塞军团排班/装备诊断** | 1. 交付工单五态看板、维持库存快捷模板、拖拽重排与缺料/车间门槛根因诊断。<br>2. 交付按 `entity_id == plotinfo->group_id` 过滤的 12 月军团排班涂刷网格与三色装备诊断 + 一键补造工单。 | 准确识别工单阻塞与换装缺口根因；绝不混入外部文明军团；排班涂刷与一键补单准确写回游戏状态。 |
+| **Phase 4** | **空间区域叠层与物流供应链矢量连线** | 1. 交付储藏区占用率图层与结合 `contained_buildings`（床位等建筑）及 `abstract_building_hospitalst.contents`（线/布/夹板等物资）的医院/房间完备度气泡。<br>2. 交付基于 `gps.main_viewport`（`viewport_zoom_factor * 32 / 128`）精确投影的动态流向曲线、跨 Z 层跳转徽章，以及同时排除 `linked_stops` 与轨道站 `use_dump + dump_x_shift/y_shift` 倾倒落点后的孤立储藏区告警。 | 不同地图缩放与 UI 缩放比例下叠层严丝合缝对齐；量子矿车倾倒堆零误报，真实断链储藏区准确标红。 |
 | **Phase 5** | **体验打磨、多分辨率适配与跨平台发布构建** | 1. 完善热键自定义、1080p/1440p/4K/Steam Deck 逻辑与物理像素缩放适配、中英双语词条覆盖。<br>2. 完成长时稳定性压测及 Linux (`x86_64`) / Windows (`x64`) 双端打包与一键安装/卸载脚本。 | 长时游玩无崩溃、无内存泄漏；双端安装包可一键部署并在移除后 100% 恢复原版体验。 |
 
 ---
@@ -229,7 +229,7 @@ flowchart TD
 2. **语言策略与 DFCN（工坊 `3811193379`）协同方案**：
    - 采用 **「原生简体中文静态界面 + 内置精简核心词表 + 运行时零拷贝自动挂载工坊 `3811193379`（`pokemonchw/dfcn`）词库与字体」** 三层架构（避免硬拷复制 83MB 词库与 `CC BY-NC-SA 4.0` 协议污染，且随 Steam 工坊自动同步更新）；
    - 游戏内动态专有名词支持按 **`F9`** 或顶栏按钮在 **「词表译名」** 与 **「英文原文」** 间实时切换；
-   - **钩子与热键零冲突共生**：完整避让 DFCN 使用的 `Shift+F1 / F5 / F6 / F8` 热键（本 MOD 使用 `F10` 显隐 HUD、`F9` 切换词表/原文）；事件垫片安置于 `hack/libdfhooks_modern_ui.so`（由根目录 `dfhooks_modern_ui.ini` 引用以避免根目录重复扫描）并设 `dfhooks_priority = 200`（`libdfhooks` 按优先级降序执行：`200 modern-ui -> 100 DFHack -> 0 DFCN`），命中现代面板时消费输入，未重制的原版全屏页面（世界生成、贸易、传说等）与保留热键 100% 透传给下游 DFCN。
+   - **钩子与热键零冲突共生**：完整避让 DFCN 使用的 `Shift+F1 / F5 / F6 / F8` 热键（本 MOD 使用 `F10` 显隐 HUD、`F9` 切换词表/原文）；事件垫片安置于 `hack/libdfhooks_chronicle_ui.so`（由根目录 `dfhooks_chronicle_ui.ini` 引用以避免根目录重复扫描）并设 `dfhooks_priority = 200`（`libdfhooks` 按优先级降序执行：`200 chronicle-ui -> 100 DFHack -> 0 DFCN`），命中现代面板时消费输入，未重制的原版全屏页面（世界生成、贸易、传说等）与保留热键 100% 透传给下游 DFCN。
 3. **原版顶/底栏自适应边缘接管策略**：
    - 将生存指标、四级情绪条、日历倍速与现代管理入口整合为**顶部石刻铜金主栏**，在 `dwarfmode/Default` 常态下自然覆盖原版冗余状态顶栏，进入原版子菜单（`focus != "dwarfmode/Default"`）时自动折叠避让为右上角迷你胶囊；
    - **完整保留原版底部挖矿/砍伐/建造/区域空间工具条完全不遮挡**，左下选中实体速查卡锚定于原版底栏上方安全边距之上，支持 `F10` 一键显隐切换。

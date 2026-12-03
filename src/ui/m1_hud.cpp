@@ -30,21 +30,21 @@ std::string svToStr(std::string_view sv) {
 
 const char* hotkeyActionLabel(HotkeyAction action, bool en) noexcept {
     switch (action) {
-        case HotkeyAction::ToggleHud:      return uiText(en, "显示现代界面", "Toggle Modern HUD");
+        case HotkeyAction::ToggleHud:      return uiText(en, "显示编年史界面", "Toggle Chronicle UI");
         case HotkeyAction::ToggleGlossary: return uiText(en, "切换词表/原文", "Toggle Glossary / Original");
         case HotkeyAction::ToggleLabor:    return uiText(en, "矮人职责矩阵", "Labor Matrix");
         case HotkeyAction::ToggleOrders:   return uiText(en, "工单流水线看板", "Work Orders");
         case HotkeyAction::ToggleMilitary: return uiText(en, "军团排班面板", "Military Schedule");
         case HotkeyAction::ToggleOverlay:  return uiText(en, "空间物流叠层", "Spatial Overlay");
     }
-    return uiText(en, "显示现代界面", "Toggle Modern HUD");
+    return uiText(en, "显示编年史界面", "Toggle Chronicle UI");
 }
 
 std::string formatWakeCapsuleLabel(std::string_view chord, bool en) {
     if (chord.empty()) {
-        return uiText(en, "现代界面", "Modern UI");
+        return uiText(en, "编年史界面", "Chronicle UI");
     }
-    std::string out = uiText(en, "现代界面 [", "Modern UI [");
+    std::string out = uiText(en, "编年史界面 [", "Chronicle UI [");
     out.append(chord.data(), chord.size());
     out.push_back(']');
     return out;
@@ -1099,7 +1099,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                                                palette,
                                                                out_commands,
                                                                &mp_pos,
-                                                               &mp_sz) &&
+                                                               &mp_sz,
+                                                               &icons) &&
                     m6_construction_dock_.isMaterialPickerOpen() &&
                     mp_sz.x > 0.0f && mp_sz.y > 0.0f) {
                     m6_picker_rect_index_ = interactive_rects_.size();
@@ -1123,7 +1124,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                                    out_commands,
                                                    &m7_pos,
                                                    &m7_sz,
-                                                   &inspect_bld_id) &&
+                                                   &inspect_bld_id,
+                                                   &icons) &&
                     m7_zones_burrows_.isDrawerOpen() &&
                     m7_sz.x > 0.0f && m7_sz.y > 0.0f) {
                     m7_drawer_rect_index_ = interactive_rects_.size();
@@ -1148,7 +1150,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                                              palette,
                                                              out_commands,
                                                              &u_pos,
-                                                             &u_sz) &&
+                                                             &u_sz,
+                                                             &icons) &&
                     m8_inspector_stocks_.isUnitInspectorOpen() &&
                     u_sz.x > 0.0f && u_sz.y > 0.0f) {
                     m8_unit_rect_index_ = interactive_rects_.size();
@@ -1172,7 +1175,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                                                  out_commands,
                                                                  &b_pos,
                                                                  &b_sz,
-                                                                 &open_zone_drawer_id) &&
+                                                                 &open_zone_drawer_id,
+                                                                 &icons) &&
                     m8_inspector_stocks_.isBuildingInspectorOpen() &&
                     b_sz.x > 0.0f && b_sz.y > 0.0f) {
                     m8_bld_rect_index_ = interactive_rects_.size();
@@ -1200,7 +1204,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                         out_commands,
                                         &m4_pos,
                                         &m4_sz,
-                                        &jump_to_orders)) {
+                                        &jump_to_orders,
+                                        &icons)) {
                     if (jump_to_orders) {
                         openWorkOrdersWithFocus(-1, true);
                     } else if (m4_military_.isOpen() && m4_sz.x > 0.0f && m4_sz.y > 0.0f) {
@@ -1224,7 +1229,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                             palette,
                                             out_commands,
                                             &m2_pos,
-                                            &m2_sz) &&
+                                            &m2_sz,
+                                            &icons) &&
                     m2_labor_matrix_.isOpen() &&
                     m2_sz.x > 0.0f && m2_sz.y > 0.0f) {
                     active_panel_rect_index_ = interactive_rects_.size();
@@ -1245,7 +1251,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                            palette,
                                            out_commands,
                                            &m3_pos,
-                                           &m3_sz) &&
+                                           &m3_sz,
+                                           &icons) &&
                     m3_work_orders_.isOpen() &&
                     m3_sz.x > 0.0f && m3_sz.y > 0.0f) {
                     active_panel_rect_index_ = interactive_rects_.size();
@@ -1266,7 +1273,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                                              palette,
                                                              out_commands,
                                                              &sk_pos,
-                                                             &sk_sz) &&
+                                                             &sk_sz,
+                                                             &icons) &&
                     m8_inspector_stocks_.isStocksOpen() &&
                     sk_sz.x > 0.0f && sk_sz.y > 0.0f) {
                     active_panel_rect_index_ = interactive_rects_.size();
@@ -1289,7 +1297,8 @@ HudUpdateResult M1Hud::render(const ImVec2& display_size,
                                            out_commands,
                                            &m9_pos,
                                            &m9_sz,
-                                           &inspect_unit_id) &&
+                                           &inspect_unit_id,
+                                           &icons) &&
                     m9_civic_trade_.isOpen() &&
                     m9_sz.x > 0.0f && m9_sz.y > 0.0f) {
                     active_panel_rect_index_ = interactive_rects_.size();
@@ -1396,13 +1405,13 @@ void M1Hud::renderWakeCapsule(const ImVec2& display_size,
         if (ImGui::IsItemHovered()) {
             if (!config.hotkeys.toggle_hud.empty()) {
                 ImGui::SetTooltip(uiText(en,
-                                         "点击或按 %s 恢复现代矢量界面",
-                                         "Click or press %s to restore Modern UI"),
+                                         "点击或按 %s 恢复编年史界面",
+                                         "Click or press %s to restore Chronicle UI"),
                                   config.hotkeys.toggle_hud.c_str());
             } else {
                 ImGui::SetTooltip("%s", uiText(en,
-                                               "点击恢复现代矢量界面 (热键未绑定)",
-                                               "Click to restore Modern UI (hotkey unbound)"));
+                                               "点击恢复编年史界面 (热键未绑定)",
+                                               "Click to restore Chronicle UI (hotkey unbound)"));
             }
         }
         drawCarvedPanelDecor(ImGui::GetWindowDrawList(),
@@ -1434,7 +1443,7 @@ void M1Hud::renderMainMenuBadge(const ImVec2& display_size,
         recordCurrentWindowRect();
         ImGui::TextColored(palette.border_gold,
                            "%s",
-                           uiText(en, "矮人要塞 · 现代界面重制 v0.1", "Dwarf Fortress · Modern UI v0.1"));
+                           uiText(en, "矮人要塞 · 编年史界面", "Dwarf Fortress · Chronicle UI"));
         ImGui::SameLine(0.0f, 8.0f * scale);
         ImGui::TextDisabled("|");
         ImGui::SameLine(0.0f, 8.0f * scale);
@@ -2674,16 +2683,58 @@ float M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
                                       GlossaryMode mode,
                                       std::vector<UiCommand>& out_commands) {
     // 锚定左下角，紧贴底坞或原版底栏上方
-    const float card_w = 336.0f * scale;
+    const float card_w = std::min(354.0f * scale, std::max(220.0f, display_size.x - 24.0f * scale));
+    const float pad_x = 11.0f * scale;
+    const float pad_y = 9.0f * scale;
     const float bottom_offset = std::max(0.0f, bottom_reserve) + 4.0f * scale;
     const ImVec2 anchor(12.0f * scale, display_size.y - bottom_offset);
     ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, ImVec2(0.0f, 1.0f));
     ImGui::SetNextWindowSize(ImVec2(card_w, 0.0f), ImGuiCond_Always);
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad_x, pad_y));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+
+    auto skillPillColor = [&](int32_t rating) noexcept -> ImU32 {
+        if (rating >= 15) return IM_COL32(0xC2, 0x8A, 0x14, 0xFF); // 传奇鎏金
+        if (rating >= 10) return IM_COL32(0xB8, 0x5D, 0x18, 0xFF); // 大师暖赭
+        if (rating >= 5)  return IM_COL32(0x24, 0x62, 0x4E, 0xFF); // 熟练松青
+        return IM_COL32(0x6C, 0x7A, 0x32, 0xFF);                   // 入门橄榄
+    };
+
+    auto drawIconStatusPill = [&](ImDrawList* dl, ImVec2 pos, IconId ic, const char* txt, ImU32 col) -> ImVec2 {
+        ImFont* cap_f = (fonts.captionFont() != nullptr) ? fonts.captionFont() : ImGui::GetFont();
+        const float cap_sz = (cap_f != nullptr) ? cap_f->FontSize : (11.5f * scale);
+        const ImVec2 tsz = (cap_f != nullptr) ? cap_f->CalcTextSizeA(cap_sz, FLT_MAX, 0.0f, txt) : ImGui::CalcTextSize(txt);
+        const float ic_sz = 11.0f * scale;
+        const float px = 5.5f * scale;
+        const float py = 2.0f * scale;
+        const float gap = 3.5f * scale;
+        const float w = px * 2.0f + ic_sz + gap + tsz.x;
+        const float h = std::max(ic_sz, tsz.y) + py * 2.0f;
+
+        const ImVec2 p0(std::floor(pos.x), std::floor(pos.y));
+        const ImVec2 p1(std::ceil(pos.x + w), std::ceil(pos.y + h));
+        const ImVec4 cf = ImGui::ColorConvertU32ToFloat4(col);
+        const ImU32 bg = ImGui::ColorConvertFloat4ToU32(
+            ImVec4(palette.surface_container.x * 0.80f + cf.x * 0.20f,
+                   palette.surface_container.y * 0.80f + cf.y * 0.20f,
+                   palette.surface_container.z * 0.80f + cf.z * 0.20f,
+                   0.98f));
+        dl->AddRectFilled(p0, p1, bg, palette.radius_chip);
+        dl->AddRect(p0, p1, col, palette.radius_chip, 0, 1.0f);
+        const float cy = (p0.y + p1.y) * 0.5f;
+        icons.drawIcon(dl, ic,
+                       ImVec2(p0.x + px, cy - ic_sz * 0.5f),
+                       ImVec2(p0.x + px + ic_sz, cy + ic_sz * 0.5f),
+                       col);
+        if (cap_f != nullptr) {
+            dl->AddText(cap_f, cap_sz, ImVec2(p0.x + px + ic_sz + gap, cy - tsz.y * 0.5f),
+                        palette.col_text_primary, txt);
+        }
+        return ImVec2(p1.x - p0.x, p1.y - p0.y);
+    };
 
     float rendered_min_y = 0.0f;
     if (ImGui::Begin("##ModernUiSelectedCard", nullptr,
@@ -2693,8 +2744,15 @@ float M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
         dl->ChannelsSplit(2);
         dl->ChannelsSetCurrent(1);
 
-        const float inner_w = card_w - 24.0f * scale;
+        const float inner_w = card_w - pad_x * 2.0f;
         const float action_h = 22.0f * scale;
+        const float portrait_sz = 62.0f * scale;
+        const float right_gap = 10.0f * scale;
+        const float right_w = std::max(120.0f * scale, inner_w - portrait_sz - right_gap);
+        ImFont* title_f = (fonts.titleFont() != nullptr) ? fonts.titleFont() : ImGui::GetFont();
+        ImFont* cap_f = (fonts.captionFont() != nullptr) ? fonts.captionFont() : ImGui::GetFont();
+        const float title_sz = (title_f != nullptr) ? title_f->FontSize : (17.5f * scale);
+        const float cap_sz = (cap_f != nullptr) ? cap_f->FontSize : (11.5f * scale);
 
         if (snapshot.selected_unit.present) {
             const bool en = i18n.isEnglishUi();
@@ -2703,65 +2761,77 @@ float M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
             const std::string job = svToStr(i18n.translateTerm(
                 u.current_job.empty() ? std::string_view("No Job") : std::string_view(u.current_job), mode));
             const ImU32 st_col = stressTierColor(u.stress_tier, palette);
-
-            // 头部：情绪徽章图标 + 姓名/职业 + 右侧紧凑图标按钮
-            const ImVec2 hdr_p0 = ImGui::GetCursorScreenPos();
-            const float avatar_sz = 34.0f * scale;
             const ImVec4 st_f = ImGui::ColorConvertU32ToFloat4(st_col);
-            const ImU32 avatar_bg = ImGui::ColorConvertFloat4ToU32(
-                ImVec4(st_f.x * 0.22f + palette.surface_container_high.x * 0.78f,
-                       st_f.y * 0.22f + palette.surface_container_high.y * 0.78f,
-                       st_f.z * 0.22f + palette.surface_container_high.z * 0.78f,
-                       0.95f));
-            dl->AddRectFilled(hdr_p0, ImVec2(hdr_p0.x + avatar_sz, hdr_p0.y + avatar_sz), avatar_bg, palette.radius_control);
-            dl->AddRect(hdr_p0, ImVec2(hdr_p0.x + avatar_sz, hdr_p0.y + avatar_sz), st_col, palette.radius_control, 0, 1.0f);
-            const float mood_icon_sz = 20.0f * scale;
-            const float mi_off = (avatar_sz - mood_icon_sz) * 0.5f;
-            icons.drawIcon(dl,
-                           stressTierIcon(u.stress_tier),
-                           ImVec2(hdr_p0.x + mi_off, hdr_p0.y + mi_off),
-                           ImVec2(hdr_p0.x + mi_off + mood_icon_sz, hdr_p0.y + mi_off + mood_icon_sz),
-                           st_col);
 
+            // 左侧：62x62*scale 古籍淡彩肖像框 + 2px 情绪边框 + 右下 16px 心情微标 + 左上受伤红十字
+            const ImVec2 hdr_p0 = ImGui::GetCursorScreenPos();
+            const ImVec2 fp0 = hdr_p0;
+            const ImVec2 fp1(hdr_p0.x + portrait_sz, hdr_p0.y + portrait_sz);
+            dl->AddRectFilled(fp0, fp1, palette.col_surface, palette.radius_control);
+            const float art_pad = 3.0f * scale;
+            icons.drawPortrait(dl,
+                               portraitForUnit(u.race_name, u.raw_profession, u.sex, u.is_animal, u.age_years),
+                               ImVec2(fp0.x + art_pad, fp0.y + art_pad),
+                               ImVec2(fp1.x - art_pad, fp1.y - art_pad),
+                               IM_COL32_WHITE);
+            dl->AddRect(fp0, fp1, st_col, palette.radius_control, 0, 2.0f);
+            dl->AddRect(ImVec2(fp0.x - 1.0f, fp0.y - 1.0f),
+                        ImVec2(fp1.x + 1.0f, fp1.y + 1.0f),
+                        palette.col_outline_strong, palette.radius_control + 0.5f, 0, 1.0f);
+
+            // 右下角 16px 心情小徽标
+            {
+                const float mb_sz = 16.0f * scale;
+                const ImVec2 mb1(fp1.x - 2.0f * scale, fp1.y - 2.0f * scale);
+                const ImVec2 mb0(mb1.x - mb_sz, mb1.y - mb_sz);
+                const ImVec2 mc((mb0.x + mb1.x) * 0.5f, (mb0.y + mb1.y) * 0.5f);
+                dl->AddCircleFilled(mc, mb_sz * 0.54f, palette.col_surface_low, 16);
+                dl->AddCircle(mc, mb_sz * 0.54f, st_col, 16, 1.4f);
+                const float mi_pad = 2.5f * scale;
+                icons.drawIcon(dl, stressTierIcon(u.stress_tier),
+                               ImVec2(mb0.x + mi_pad, mb0.y + mi_pad),
+                               ImVec2(mb1.x - mi_pad, mb1.y - mi_pad),
+                               st_col);
+            }
+
+            // 左上角受伤朱砂红十字微标
+            if (u.injured) {
+                const float cr_sz = 14.0f * scale;
+                const ImVec2 cr0(fp0.x + 2.0f * scale, fp0.y + 2.0f * scale);
+                const ImVec2 cr1(cr0.x + cr_sz, cr0.y + cr_sz);
+                dl->AddRectFilled(cr0, cr1, palette.col_crisis, 2.0f * scale);
+                dl->AddRect(cr0, cr1, palette.col_outline_strong, 2.0f * scale, 0, 1.0f);
+                const ImVec2 cc((cr0.x + cr1.x) * 0.5f, (cr0.y + cr1.y) * 0.5f);
+                const float arm = cr_sz * 0.30f;
+                const float thick = std::max(2.0f, 2.2f * scale);
+                dl->AddLine(ImVec2(cc.x - arm, cc.y), ImVec2(cc.x + arm, cc.y), palette.col_on_seal, thick);
+                dl->AddLine(ImVec2(cc.x, cc.y - arm), ImVec2(cc.x, cc.y + arm), palette.col_on_seal, thick);
+            }
+
+            // 右侧 L1：姓名 + 职业副标 + 「定位」图标按钮 + 「深度档案」火漆主按钮
+            const float right_x0 = fp1.x + right_gap;
             const char* profile_btn_lbl = uiText(en, "深度档案", "Inspect");
-            const float focus_w = u.pos.valid() ? (26.0f * scale) : 0.0f;
+            const float focus_w = u.pos.valid() ? (24.0f * scale) : 0.0f;
             const float prof_btn_w = (u.unit_id >= 0) ? calcIconActionButtonWidth(IconId::Population, profile_btn_lbl, fonts, scale) : 0.0f;
             const float right_btns_w = focus_w + ((focus_w > 0.0f && prof_btn_w > 0.0f) ? (4.0f * scale) : 0.0f) + prof_btn_w;
-            const float name_max_w = std::max(72.0f * scale, inner_w - avatar_sz - 10.0f * scale - right_btns_w - 6.0f * scale);
+            const float name_max_w = std::max(56.0f * scale, right_w - right_btns_w - 6.0f * scale);
+
             const std::string disp_name = truncateUtf8ToWidth(
                 u.display_name.empty() ? std::string(uiText(en, "未命名单位", "Unnamed Unit")) : u.display_name,
-                fonts.titleFont(),
-                (fonts.titleFont() != nullptr) ? fonts.titleFont()->FontSize : (17.5f * scale),
-                name_max_w);
-            const std::string disp_prof = truncateUtf8ToWidth(
-                prof,
-                fonts.captionFont(),
-                (fonts.captionFont() != nullptr) ? fonts.captionFont()->FontSize : (11.5f * scale),
-                name_max_w);
+                title_f, title_sz, name_max_w);
+            const std::string disp_prof = truncateUtf8ToWidth(prof, cap_f, cap_sz, name_max_w);
 
-            ImGui::Dummy(ImVec2(avatar_sz, avatar_sz));
-            ImGui::SameLine(0.0f, 9.0f * scale);
-            ImGui::BeginGroup();
-            if (fonts.titleFont() != nullptr) {
-                ImGui::PushFont(fonts.titleFont());
+            if (title_f != nullptr) {
+                dl->AddText(title_f, title_sz, ImVec2(right_x0, hdr_p0.y), palette.col_text_primary, disp_name.c_str());
             }
-            ImGui::TextColored(palette.text_primary, "%s", disp_name.c_str());
-            if (fonts.titleFont() != nullptr) {
-                ImGui::PopFont();
+            if (cap_f != nullptr) {
+                dl->AddText(cap_f, cap_sz, ImVec2(right_x0, hdr_p0.y + title_sz + 1.0f * scale),
+                            palette.col_accent_primary, disp_prof.c_str());
             }
-            if (fonts.captionFont() != nullptr) {
-                ImGui::PushFont(fonts.captionFont());
-            }
-            ImGui::TextColored(palette.accent_primary, "%s", disp_prof.c_str());
-            if (fonts.captionFont() != nullptr) {
-                ImGui::PopFont();
-            }
-            ImGui::EndGroup();
 
-            const float hdr_bottom = std::max(hdr_p0.y + avatar_sz, ImGui::GetItemRectMax().y);
             if (right_btns_w > 0.0f) {
                 float rbx = hdr_p0.x + inner_w - right_btns_w;
-                const float rby = hdr_p0.y + (avatar_sz - action_h) * 0.5f;
+                const float rby = hdr_p0.y + 2.0f * scale;
                 if (u.pos.valid()) {
                     ImGui::SetCursorScreenPos(ImVec2(rbx, rby));
                     if (iconActionButton(uiText(en, "定焦位置", "Focus"), IconId::Minimap, "", false, 0,
@@ -2782,57 +2852,83 @@ float M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
                     }
                 }
             }
-            ImGui::SetCursorScreenPos(ImVec2(hdr_p0.x, hdr_bottom + 4.0f * scale));
-            ImGui::Separator();
 
-            // 压力等级条
-            ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "情绪压力:", "Stress:"));
-            ImGui::SameLine(0.0f, 6.0f * scale);
-            ImGui::TextColored(st_f, "%s (%d)", stressTierLabel(u.stress_tier, en), u.stress);
-
-            const ImVec2 gauge_p0 = ImGui::GetCursorScreenPos();
-            const float gauge_h = 7.0f * scale;
+            // 右侧 L2（上半，与肖像底齐平）：压力状态文字 + 进度条
+            const float stress_y = std::max(hdr_p0.y + title_sz + cap_sz + 5.0f * scale,
+                                            fp1.y - (cap_sz + 10.0f * scale));
+            char st_buf[64];
+            std::snprintf(st_buf, sizeof(st_buf), "%s (%d)", stressTierLabel(u.stress_tier, en), static_cast<int>(u.stress));
+            if (cap_f != nullptr) {
+                dl->AddText(cap_f, cap_sz, ImVec2(right_x0, stress_y),
+                            palette.col_text_secondary, uiText(en, "压力", "Stress"));
+                const ImVec2 st_sz = cap_f->CalcTextSizeA(cap_sz, FLT_MAX, 0.0f, st_buf);
+                dl->AddText(cap_f, cap_sz, ImVec2(hdr_p0.x + inner_w - st_sz.x, stress_y),
+                            ImGui::ColorConvertFloat4ToU32(st_f), st_buf);
+            }
+            const float gauge_y = stress_y + cap_sz + 3.0f * scale;
+            const float gauge_h = 6.5f * scale;
             drawProgressGauge(dl,
-                              gauge_p0,
-                              ImVec2(gauge_p0.x + inner_w, gauge_p0.y + gauge_h),
+                              ImVec2(right_x0, gauge_y),
+                              ImVec2(hdr_p0.x + inner_w, gauge_y + gauge_h),
                               stressTierFraction(u.stress_tier),
                               st_col,
                               palette,
                               scale);
-            ImGui::Dummy(ImVec2(inner_w, gauge_h + 2.0f * scale));
 
-            // 饥渴困伤状态胶囊
+            const float top_block_bottom = std::max(fp1.y, gauge_y + gauge_h);
+            ImGui::SetCursorScreenPos(ImVec2(hdr_p0.x, top_block_bottom + 5.0f * scale));
+            dl->AddLine(ImVec2(hdr_p0.x, top_block_bottom + 2.5f * scale),
+                        ImVec2(hdr_p0.x + inner_w, top_block_bottom + 2.5f * scale),
+                        palette.col_outline_subtle, 1.0f);
+
+            // L2 下半：带语义图标的饥渴困伤徽章行
             if (u.hungry || u.thirsty || u.drowsy || u.injured) {
                 ImVec2 cursor = ImGui::GetCursorScreenPos();
                 float row_h = 0.0f;
-                auto addBadge = [&](bool active, const char* txt, ImU32 col) {
+                auto addBadge = [&](bool active, IconId ic, const char* txt, ImU32 col) {
                     if (!active) return;
-                    ImVec2 sz{};
-                    drawStatusPill(dl, cursor, txt, col, palette, scale, &sz);
+                    const ImVec2 sz = drawIconStatusPill(dl, cursor, ic, txt, col);
                     cursor.x += sz.x + 5.0f * scale;
                     row_h = std::max(row_h, sz.y);
                 };
-                addBadge(u.injured, uiText(en, "受伤", "Injured"), palette.col_crisis);
-                addBadge(u.thirsty, uiText(en, "口渴", "Thirsty"), palette.col_warning);
-                addBadge(u.hungry,  uiText(en, "饥饿", "Hungry"), palette.col_warning);
-                addBadge(u.drowsy,  uiText(en, "困倦", "Drowsy"), palette.col_info);
-                ImGui::Dummy(ImVec2(inner_w, row_h + 2.0f * scale));
+                addBadge(u.injured, IconId::Wounded, uiText(en, "受伤", "Injured"), palette.col_crisis);
+                addBadge(u.thirsty, IconId::Drink,   uiText(en, "口渴", "Thirsty"), palette.col_warning);
+                addBadge(u.hungry,  IconId::Food,    uiText(en, "饥饿", "Hungry"),  palette.col_warning);
+                addBadge(u.drowsy,  IconId::Bed,     uiText(en, "困倦", "Drowsy"),  palette.col_info);
+                ImGui::Dummy(ImVec2(inner_w, row_h + 1.0f * scale));
             }
 
-            // 当前工作
-            ImGui::PushTextWrapPos(card_w - 16.0f * scale);
-            ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "当前工作:", "Current Job:"));
-            ImGui::SameLine(0.0f, 5.0f * scale);
-            ImGui::TextColored(palette.text_primary, "%s", job.c_str());
-            ImGui::PopTextWrapPos();
+            // L2 当前工作图标行
+            {
+                const ImVec2 jp = ImGui::GetCursorScreenPos();
+                const float j_ic = 13.0f * scale;
+                const float line_h = std::max(j_ic, cap_sz + 2.0f * scale);
+                icons.drawIcon(dl, IconId::Labor,
+                               ImVec2(jp.x, jp.y + (line_h - j_ic) * 0.5f),
+                               ImVec2(jp.x + j_ic, jp.y + (line_h + j_ic) * 0.5f),
+                               palette.col_accent_primary);
+                const char* jlbl = uiText(en, "工作: ", "Job: ");
+                const ImVec2 jlbl_sz = (cap_f != nullptr)
+                    ? cap_f->CalcTextSizeA(cap_sz, FLT_MAX, 0.0f, jlbl)
+                    : ImGui::CalcTextSize(jlbl);
+                const float tx = jp.x + j_ic + 5.0f * scale;
+                const float job_max_w = std::max(40.0f * scale, inner_w - (tx - jp.x) - jlbl_sz.x);
+                const std::string disp_job = truncateUtf8ToWidth(job, cap_f, cap_sz, job_max_w);
+                if (cap_f != nullptr) {
+                    dl->AddText(cap_f, cap_sz, ImVec2(tx, jp.y + (line_h - cap_sz) * 0.5f),
+                                palette.col_text_secondary, jlbl);
+                    dl->AddText(cap_f, cap_sz, ImVec2(tx + jlbl_sz.x, jp.y + (line_h - cap_sz) * 0.5f),
+                                palette.col_text_primary, disp_job.c_str());
+                }
+                ImGui::Dummy(ImVec2(inner_w, line_h));
+            }
 
-            // 最高 3 项技能胶囊
+            // L3：最高 3 项专长按等级色阶着色的胶囊徽章
             if (!u.top_skills.empty()) {
-                ImGui::Spacing();
-                ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "核心专精:", "Top Skills:"));
                 const size_t count = std::min<size_t>(3, u.top_skills.size());
                 ImVec2 pos = ImGui::GetCursorScreenPos();
-                const float max_x = pos.x + inner_w;
+                const float start_x = pos.x;
+                const float max_x = start_x + inner_w;
                 float line_h = 0.0f;
                 float total_h = 0.0f;
 
@@ -2845,18 +2941,18 @@ float M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
                     const ImVec2 txt_sz = ImGui::CalcTextSize(chip);
                     const float est_w = txt_sz.x + 14.0f * scale;
                     if (i > 0 && pos.x + est_w > max_x) {
-                        pos.x = ImGui::GetCursorScreenPos().x;
-                        pos.y += line_h + 4.0f * scale;
-                        total_h += line_h + 4.0f * scale;
+                        pos.x = start_x;
+                        pos.y += line_h + 3.0f * scale;
+                        total_h += line_h + 3.0f * scale;
                         line_h = 0.0f;
                     }
                     ImVec2 chip_sz{};
-                    drawStatusPill(dl, pos, chip, palette.col_accent_primary, palette, scale, &chip_sz);
+                    drawStatusPill(dl, pos, chip, skillPillColor(sk.rating), palette, scale, &chip_sz);
                     pos.x += chip_sz.x + 5.0f * scale;
                     line_h = std::max(line_h, chip_sz.y);
                 }
                 total_h += line_h;
-                ImGui::Dummy(ImVec2(inner_w, total_h + 2.0f * scale));
+                ImGui::Dummy(ImVec2(inner_w, total_h));
             }
         } else if (snapshot.selected_building.present) {
             const bool en = i18n.isEnglishUi();
@@ -2866,58 +2962,49 @@ float M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
                 : svToStr(i18n.translateTerm(b.raw_name, mode));
             const std::string b_type = svToStr(i18n.translateTerm(b.raw_type_name, mode));
 
+            // 左侧：62x62*scale 具体建筑古籍淡彩图框
             const ImVec2 hdr_p0 = ImGui::GetCursorScreenPos();
-            const float avatar_sz = 34.0f * scale;
-            dl->AddRectFilled(hdr_p0, ImVec2(hdr_p0.x + avatar_sz, hdr_p0.y + avatar_sz),
-                              palette.col_accent_container, palette.radius_control);
-            dl->AddRect(hdr_p0, ImVec2(hdr_p0.x + avatar_sz, hdr_p0.y + avatar_sz),
-                        palette.col_outline_strong, palette.radius_control, 0, 1.0f);
-            const float icon_sz = 20.0f * scale;
-            const float i_off = (avatar_sz - icon_sz) * 0.5f;
-            icons.drawIcon(dl, IconId::Build,
-                           ImVec2(hdr_p0.x + i_off, hdr_p0.y + i_off),
-                           ImVec2(hdr_p0.x + i_off + icon_sz, hdr_p0.y + i_off + icon_sz),
-                           palette.col_accent_primary);
+            const ImVec2 fp0 = hdr_p0;
+            const ImVec2 fp1(hdr_p0.x + portrait_sz, hdr_p0.y + portrait_sz);
+            const ImU32 frame_col = b.suspended ? palette.col_warning : palette.col_brass_rim;
+            dl->AddRectFilled(fp0, fp1, palette.col_surface, palette.radius_control);
+            const float art_pad = 4.0f * scale;
+            icons.drawBuildingIcon(dl,
+                                   buildingSpriteForRawTypeName(b.raw_type_name, b.raw_name),
+                                   ImVec2(fp0.x + art_pad, fp0.y + art_pad),
+                                   ImVec2(fp1.x - art_pad, fp1.y - art_pad),
+                                   IM_COL32_WHITE);
+            dl->AddRect(fp0, fp1, frame_col, palette.radius_control, 0, 2.0f);
+            dl->AddRect(ImVec2(fp0.x - 1.0f, fp0.y - 1.0f),
+                        ImVec2(fp1.x + 1.0f, fp1.y + 1.0f),
+                        palette.col_outline_strong, palette.radius_control + 0.5f, 0, 1.0f);
 
+            // 右侧 L1：建筑名 + 类型副标 + 「定位」「设施管理」主按钮
+            const float right_x0 = fp1.x + right_gap;
             const char* manage_btn_lbl = uiText(en, "设施管理", "Manage");
-            const float focus_w = b.pos.valid() ? (26.0f * scale) : 0.0f;
+            const float focus_w = b.pos.valid() ? (24.0f * scale) : 0.0f;
             const float manage_w = (b.building_id >= 0) ? calcIconActionButtonWidth(IconId::Settings, manage_btn_lbl, fonts, scale) : 0.0f;
             const float right_btns_w = focus_w + ((focus_w > 0.0f && manage_w > 0.0f) ? (4.0f * scale) : 0.0f) + manage_w;
-            const float name_max_w = std::max(72.0f * scale, inner_w - avatar_sz - 10.0f * scale - right_btns_w - 6.0f * scale);
+            const float name_max_w = std::max(56.0f * scale, right_w - right_btns_w - 6.0f * scale);
+
             const std::string disp_bname = truncateUtf8ToWidth(
                 b_name.empty() ? std::string(uiText(en, "建筑设施", "Building")) : b_name,
-                fonts.titleFont(),
-                (fonts.titleFont() != nullptr) ? fonts.titleFont()->FontSize : (17.5f * scale),
-                name_max_w);
+                title_f, title_sz, name_max_w);
             const std::string disp_btype = truncateUtf8ToWidth(
                 std::string(uiText(en, "类型: ", "Type: ")) + b_type,
-                fonts.captionFont(),
-                (fonts.captionFont() != nullptr) ? fonts.captionFont()->FontSize : (11.5f * scale),
-                name_max_w);
+                cap_f, cap_sz, name_max_w);
 
-            ImGui::Dummy(ImVec2(avatar_sz, avatar_sz));
-            ImGui::SameLine(0.0f, 9.0f * scale);
-            ImGui::BeginGroup();
-            if (fonts.titleFont() != nullptr) {
-                ImGui::PushFont(fonts.titleFont());
+            if (title_f != nullptr) {
+                dl->AddText(title_f, title_sz, ImVec2(right_x0, hdr_p0.y), palette.col_text_primary, disp_bname.c_str());
             }
-            ImGui::TextColored(palette.text_primary, "%s", disp_bname.c_str());
-            if (fonts.titleFont() != nullptr) {
-                ImGui::PopFont();
+            if (cap_f != nullptr) {
+                dl->AddText(cap_f, cap_sz, ImVec2(right_x0, hdr_p0.y + title_sz + 1.0f * scale),
+                            palette.col_accent_primary, disp_btype.c_str());
             }
-            if (fonts.captionFont() != nullptr) {
-                ImGui::PushFont(fonts.captionFont());
-            }
-            ImGui::TextColored(palette.accent_primary, "%s", disp_btype.c_str());
-            if (fonts.captionFont() != nullptr) {
-                ImGui::PopFont();
-            }
-            ImGui::EndGroup();
 
-            const float hdr_bottom = std::max(hdr_p0.y + avatar_sz, ImGui::GetItemRectMax().y);
             if (right_btns_w > 0.0f) {
                 float rbx = hdr_p0.x + inner_w - right_btns_w;
-                const float rby = hdr_p0.y + (avatar_sz - action_h) * 0.5f;
+                const float rby = hdr_p0.y + 2.0f * scale;
                 if (b.pos.valid()) {
                     ImGui::SetCursorScreenPos(ImVec2(rbx, rby));
                     if (iconActionButton(uiText(en, "定焦位置", "Focus"), IconId::Minimap, "", false, 0,
@@ -2938,13 +3025,13 @@ float M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
                     }
                 }
             }
-            ImGui::SetCursorScreenPos(ImVec2(hdr_p0.x, hdr_bottom + 4.0f * scale));
-            ImGui::Separator();
 
-            const ImVec2 pill_pos = ImGui::GetCursorScreenPos();
+            // 右侧 L2：运转/暂停状态药丸 + 排队任务数
+            const float status_y = std::max(hdr_p0.y + title_sz + cap_sz + 6.0f * scale,
+                                            fp1.y - (cap_sz + 8.0f * scale));
             ImVec2 pill_sz{};
             drawStatusPill(dl,
-                           pill_pos,
+                           ImVec2(right_x0, status_y),
                            b.suspended
                                ? uiText(en, "已暂停施工/运作", "Suspended")
                                : uiText(en, "正常运转中", "Operational"),
@@ -2952,11 +3039,24 @@ float M1Hud::renderSelectedEntityCard(const ImVec2& display_size,
                            palette,
                            scale,
                            &pill_sz);
-            ImGui::Dummy(pill_sz);
 
-            ImGui::SameLine(0.0f, 10.0f * scale);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_secondary, uiText(en, "排程任务: %d", "Queued Jobs: %d"), b.active_jobs);
+            const float job_x = right_x0 + pill_sz.x + 8.0f * scale;
+            const float o_ic = 12.0f * scale;
+            icons.drawIcon(dl, IconId::Orders,
+                           ImVec2(job_x, status_y + (pill_sz.y - o_ic) * 0.5f),
+                           ImVec2(job_x + o_ic, status_y + (pill_sz.y + o_ic) * 0.5f),
+                           palette.col_text_secondary);
+            char qbuf[48];
+            std::snprintf(qbuf, sizeof(qbuf), uiText(en, "任务 %d", "Jobs %d"), static_cast<int>(b.active_jobs));
+            if (cap_f != nullptr) {
+                dl->AddText(cap_f, cap_sz,
+                            ImVec2(job_x + o_ic + 4.0f * scale, status_y + (pill_sz.y - cap_sz) * 0.5f),
+                            palette.col_text_secondary, qbuf);
+            }
+
+            const float bld_bottom = std::max(fp1.y, status_y + pill_sz.y);
+            ImGui::SetCursorScreenPos(ImVec2(hdr_p0.x, bld_bottom));
+            ImGui::Dummy(ImVec2(inner_w, 0.0f));
         }
 
         const ImVec2 wp = ImGui::GetWindowPos();
@@ -3029,7 +3129,7 @@ void M1Hud::renderSettingsDrawer(const ImVec2& display_size,
             if (fonts.titleFont() != nullptr) {
                 ImGui::PushFont(fonts.titleFont());
             }
-            ImGui::TextColored(palette.text_primary, "%s", uiText(en, "现代界面设置与遥测", "Modern UI Settings & Telemetry"));
+            ImGui::TextColored(palette.text_primary, "%s", uiText(en, "编年史界面设置", "Chronicle UI Settings"));
             if (fonts.titleFont() != nullptr) {
                 ImGui::PopFont();
             }
@@ -3196,8 +3296,8 @@ void M1Hud::renderSettingsDrawer(const ImVec2& display_size,
             }
 
             const std::string hud_visible_lbl = formatSuffixHotkeyLabel(
-                uiText(en, "显示现代主界面", "Show Modern HUD"), config.hotkeys.toggle_hud, true);
-            if (toggleRow(hud_visible_lbl.c_str(), uiText(en, "显示现代主界面", "Show Modern HUD"), &config.hud_visible)) {
+                uiText(en, "显示编年史主界面", "Show Chronicle HUD"), config.hotkeys.toggle_hud, true);
+            if (toggleRow(hud_visible_lbl.c_str(), uiText(en, "显示编年史主界面", "Show Chronicle HUD"), &config.hud_visible)) {
                 if (!config.hud_visible) {
                     setSettingsOpen(false);
                     setSystemMenuOpen(false);
@@ -4325,7 +4425,7 @@ void M1Hud::renderBottomDock(const ImVec2& display_size,
         ImGui::SetCursorPos(ImVec2(tx, ty));
         renderTile(uiText(en, "系统 [Esc]", "Menu [Esc]"), IconId::SystemMenu, uiText(en, "系统", "Menu"), "Esc", "Esc",
                    system_menu_open_, false, 0,
-                   uiText(en, "打开/关闭现代 ESC 系统菜单（保存进度、返回标题、退出游戏、设置）", "Toggle System Menu (Save, Title, Quit, Settings)"),
+                   uiText(en, "打开/关闭系统菜单（保存进度、返回标题、退出游戏、设置）", "Toggle System Menu (Save, Title, Quit, Settings)"),
                    [&]() { setSystemMenuOpen(!system_menu_open_); });
 
         // 确保横向滚动内容宽度精确等于 total_w
@@ -4457,7 +4557,7 @@ void M1Hud::renderSystemMenu(const ImVec2& display_size,
             if (snapshot.saving_in_progress) {
                 drawStatusPill(dl, pill_pos, uiText(en, "保存进行中…", "Saving..."), palette.col_warning, palette, scale, &pill_sz);
             } else if (snapshot.ui_takeover_active) {
-                drawStatusPill(dl, pill_pos, uiText(en, "全屏现代接管已激活", "Modern UI Takeover Active"), palette.col_healthy, palette, scale, &pill_sz);
+                drawStatusPill(dl, pill_pos, uiText(en, "编年史界面已激活", "Chronicle UI Active"), palette.col_healthy, palette, scale, &pill_sz);
             } else {
                 drawStatusPill(dl, pill_pos, uiText(en, "原版透传兼容模式", "Vanilla Passthrough Mode"), palette.col_info, palette, scale, &pill_sz);
             }

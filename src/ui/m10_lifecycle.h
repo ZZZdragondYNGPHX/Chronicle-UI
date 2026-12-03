@@ -75,13 +75,6 @@ private:
                                     const ThemePalette& palette,
                                     std::vector<UiCommand>& out_commands);
 
-    void renderSiteSelectScreen(const ImVec2& display_size,
-                                float scale,
-                                const Phase10SiteSelectSnapshot& site,
-                                const FontManager& fonts,
-                                const ThemePalette& palette,
-                                std::vector<UiCommand>& out_commands);
-
     void renderEmbarkSetupScreen(const ImVec2& display_size,
                                  float scale,
                                  const Phase10EmbarkSetupSnapshot& embark,
@@ -89,13 +82,16 @@ private:
                                  const I18nManager& i18n,
                                  const FontManager& fonts,
                                  const ThemePalette& palette,
+                                 const IconAtlas& icons,
                                  std::vector<UiCommand>& out_commands);
 
     void renderEmbarkDwarvesTab(float scale,
                                 const Phase10EmbarkSetupSnapshot& embark,
                                 const ModConfig& config,
                                 const I18nManager& i18n,
+                                const FontManager& fonts,
                                 const ThemePalette& palette,
+                                const IconAtlas& icons,
                                 std::vector<UiCommand>& out_commands);
 
     void renderEmbarkSuppliesTab(float scale,
@@ -103,6 +99,7 @@ private:
                                  const ModConfig& config,
                                  const I18nManager& i18n,
                                  const ThemePalette& palette,
+                                 const IconAtlas& icons,
                                  std::vector<UiCommand>& out_commands);
 
     void renderEmbarkAnimalsTab(float scale,
@@ -110,6 +107,7 @@ private:
                                 const ModConfig& config,
                                 const I18nManager& i18n,
                                 const ThemePalette& palette,
+                                const IconAtlas& icons,
                                 std::vector<UiCommand>& out_commands);
 
     void syncEmbarkNameDrafts(const Phase10EmbarkSetupSnapshot& embark);

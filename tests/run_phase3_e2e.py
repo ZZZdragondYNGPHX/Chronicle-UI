@@ -341,7 +341,7 @@ extern "C" __attribute__((visibility("default"))) int phase3_probe(lua_State* L)
         try {Stock stock;lua_pushinteger(L,auditEmptyStock(stock));return 1;}
         catch(const std::exception& e){return luaL_error(L,"%s",e.what());}
     }
-    void* handle=dlopen("hack/plugins/modern-ui.plug.so",RTLD_NOW|RTLD_NOLOAD);
+    void* handle=dlopen("hack/plugins/chronicle-ui.plug.so",RTLD_NOW|RTLD_NOLOAD);
     if(!handle) return luaL_error(L,"plugin handle unavailable: %s",dlerror());
     auto sample=reinterpret_cast<BridgeStatus(*)()>(dlsym(handle,"_ZN9modern_ui12bridgeStatusEv"));
     auto execute=reinterpret_cast<bool(*)(const UiCommand&,DFHack::color_ostream&)>(dlsym(handle,"_ZN9modern_ui20executePhase3CommandERKNS_9UiCommandERN6DFHack13color_ostreamE"));
@@ -2022,8 +2022,8 @@ def native_shutdown(port,runtime,game):
         p1.verify_peer(client,runtime)
         # Use the native pause menu so the engine unloads the world in order.
         # Directly setting a fortress viewscreen's QUIT skips this cleanup.
-        rpc(client,'modern-ui',['disable']);p1.base_frames(client,game,count=8)
-        rpc(client,'unload',['modern-ui'])
+        rpc(client,'chronicle-ui',['disable']);p1.base_frames(client,game,count=8)
+        rpc(client,'unload',['chronicle-ui'])
         lua(client,"require('gui').simulateInput(dfhack.gui.getCurViewscreen(true),'OPTIONS')")
         p1.base_frames(client,game,count=4)
         def native_click(x,y):
@@ -2049,20 +2049,20 @@ def run_case(results, work, unit):
     runtime=work/'steamapps/common/Dwarf Fortress';runtime.parent.mkdir(parents=True)
     shutil.copytree(p1.GAME,runtime,symlinks=True);shutil.copytree(p1.HACK/'hack',runtime/'hack',symlinks=True)
     (work/'steamapps/workshop').symlink_to(p1.WORKSHOP,target_is_directory=True)
-    for name in ('dfhooks_dfhack.ini','dfhack-config','hack/plugins','data/modern-ui','prefs','save'):
+    for name in ('dfhooks_dfhack.ini','dfhack-config','hack/plugins','data/chronicle-ui','prefs','save'):
         require((runtime/name).resolve().is_relative_to(work),f'Writable path escapes sandbox: {name}')
     (runtime/'dfhooks_dfhack.ini').write_text('./hack/libdfhooks_dfhack.so\n')
     (runtime/'home').mkdir();(runtime/'prefs').mkdir(exist_ok=True)
     (runtime/'prefs/portable.txt').touch();(runtime/'prefs/world_gen.txt').write_text(p1.POCKET_WORLD)
     config=runtime/'dfhack-config';config.mkdir(exist_ok=True)
-    for name in ('modern-ui.json','modern-ui-glossary.json','remote-server.json'): (config/name).unlink(missing_ok=True)
+    for name in ('chronicle-ui.json','chronicle-ui-glossary.json','remote-server.json'): (config/name).unlink(missing_ok=True)
     with socket.socket() as sock: sock.bind(('127.0.0.1',0));port=sock.getsockname()[1]
     (config/'remote-server.json').write_text(json.dumps({'allow_remote':False,'port':port})+'\n')
     results.update(rpc_port=port,systemd_unit=unit,runtime=str(runtime))
     results['install_output']=checked(sandbox(work,runtime)+['bash',str(ROOT/'scripts/install_mod.sh'),'--install','--game-dir',str(runtime),'--dfhack-dir',str(runtime),'--build-dir',str(ROOT/'build')])
     results['steam_mount_options']=checked(sandbox(work,runtime)+['findmnt','-T',str(p1.STEAM),'-n','-o','OPTIONS']).strip()
     require('ro' in results['steam_mount_options'].split(','),'Steam is writable in sandbox')
-    results['artifact_sha256']={name:hashlib.sha256((ROOT/'build'/name).read_bytes()).hexdigest() for name in ('modern-ui.plug.so','libdfhooks_modern_ui.so','dfhooks_modern_ui.ini','modern_ui_frontend_tests','modern_ui_value_tests')}
+    results['artifact_sha256']={name:hashlib.sha256((ROOT/'build'/name).read_bytes()).hexdigest() for name in ('chronicle-ui.plug.so','libdfhooks_chronicle_ui.so','dfhooks_chronicle_ui.ini','modern_ui_frontend_tests','modern_ui_value_tests')}
     flags=shlex.split(checked(['pkg-config','--cflags','--libs','sdl2']))
     source=work/'input.cpp';library=work/'input.so';source.write_text(INPUT_MODULE)
     checked(sandbox(work,runtime)+['g++','-shared','-fPIC','-O2','-Wl,--no-undefined',str(source),'-o',str(library),

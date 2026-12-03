@@ -1,4 +1,5 @@
 #include "renderer_hook.h"
+#include "shim/dfhooks_chronicle_ui.h"
 #include "config/config_store.h"
 #include "sim/command_executor.h"
 #include "sim/snapshot_collector.h"
@@ -331,14 +332,14 @@ struct RendererHook:df::renderer_2d {
             destroyWorldCanvasLocked(!canvas_host_replaced);
             state.world_canvas_tex_=SDL_CreateTexture(r,SDL_PIXELFORMAT_ARGB8888,SDL_TEXTUREACCESS_TARGET,width,height);
             if(!state.world_canvas_tex_) {
-                SDL_LogError(SDL_LOG_CATEGORY_RENDER,"modern-ui: world canvas creation failed: %s",SDL_GetError());
+                SDL_LogError(SDL_LOG_CATEGORY_RENDER,"chronicle-ui: world canvas creation failed: %s",SDL_GetError());
                 state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
                 state.request_full_display.store(true,std::memory_order_release); return;
             }
             state.canvas_renderer=r; state.canvas_df_renderer=this; state.canvas_w=width; state.canvas_h=height; state.canvas_zoom=this->viewport_zoom_factor;
             SDL_SetTextureBlendMode(state.world_canvas_tex_,SDL_BLENDMODE_NONE);
             if(SDL_SetRenderTarget(r,state.world_canvas_tex_)!=0) {
-                SDL_LogError(SDL_LOG_CATEGORY_RENDER,"modern-ui: world canvas target failed: %s",SDL_GetError());
+                SDL_LogError(SDL_LOG_CATEGORY_RENDER,"chronicle-ui: world canvas target failed: %s",SDL_GetError());
                 destroyWorldCanvasLocked(); state.enabled.store(false,std::memory_order_release);
                 state.cleanup_requested.store(true,std::memory_order_release); return;
             }
@@ -349,7 +350,7 @@ struct RendererHook:df::renderer_2d {
         const bool zoom_changed = state.canvas_zoom != this->viewport_zoom_factor;
         state.saved_lw=lw; state.saved_lh=lh; state.saved_integer_scale=integer_scale;
         if(SDL_SetRenderTarget(r,state.world_canvas_tex_)!=0) {
-            SDL_LogError(SDL_LOG_CATEGORY_RENDER,"modern-ui: world canvas binding failed: %s",SDL_GetError());
+            SDL_LogError(SDL_LOG_CATEGORY_RENDER,"chronicle-ui: world canvas binding failed: %s",SDL_GetError());
             destroyWorldCanvasLocked(); state.enabled.store(false,std::memory_order_release);
             state.cleanup_requested.store(true,std::memory_order_release); return;
         }
@@ -435,7 +436,7 @@ struct RendererHook:df::renderer_2d {
                 SDL_SetTextureBlendMode(state.world_canvas_tex_,SDL_BLENDMODE_NONE);
                 const SDL_Rect dst{0,0,state.canvas_w,state.canvas_h};
                 if(SDL_RenderCopy(r,state.world_canvas_tex_,nullptr,&dst)!=0)
-                    SDL_LogError(SDL_LOG_CATEGORY_RENDER,"modern-ui: world canvas composition failed: %s",SDL_GetError());
+                    SDL_LogError(SDL_LOG_CATEGORY_RENDER,"chronicle-ui: world canvas composition failed: %s",SDL_GetError());
                 else state.world_canvas_frames.fetch_add(1,std::memory_order_relaxed);
             }
             state.suppressed_ui_frames.fetch_add(1,std::memory_order_relaxed);
@@ -519,79 +520,79 @@ void removeRendererHooksLocked() {
 bool installRendererHooksLocked(DFHack::color_ostream& out) {
     if(!INTERPOSE_HOOK(RendererHook,render).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer render hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer render hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_render_chain=INTERPOSE_HOOK(RendererHook,render).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,get_precise_mouse_coords).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer get_precise_mouse_coords hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer get_precise_mouse_coords hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_mouse_chain=INTERPOSE_HOOK(RendererHook,get_precise_mouse_coords).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,tidy_tile_cache).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer tidy_tile_cache hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer tidy_tile_cache hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_tidy_tile_cache_chain=INTERPOSE_HOOK(RendererHook,tidy_tile_cache).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,update_all).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer update_all hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer update_all hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_update_all_chain=INTERPOSE_HOOK(RendererHook,update_all).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,update_tile).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer update_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer update_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_update_tile_chain=INTERPOSE_HOOK(RendererHook,update_tile).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,update_anchor_tile).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer update_anchor_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer update_anchor_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_update_anchor_tile_chain=INTERPOSE_HOOK(RendererHook,update_anchor_tile).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,update_top_tile).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer update_top_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer update_top_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_update_top_tile_chain=INTERPOSE_HOOK(RendererHook,update_top_tile).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,update_top_anchor_tile).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer update_top_anchor_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer update_top_anchor_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_update_top_anchor_tile_chain=INTERPOSE_HOOK(RendererHook,update_top_anchor_tile).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,update_viewport_tile).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer update_viewport_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer update_viewport_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_update_viewport_tile_chain=INTERPOSE_HOOK(RendererHook,update_viewport_tile).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,update_map_port_tile).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer update_map_port_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer update_map_port_tile hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_update_map_port_tile_chain=INTERPOSE_HOOK(RendererHook,update_map_port_tile).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,update_full_map_port).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer update_full_map_port hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer update_full_map_port hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_update_full_map_port_chain=INTERPOSE_HOOK(RendererHook,update_full_map_port).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,resize).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer resize hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer resize hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_resize_chain=INTERPOSE_HOOK(RendererHook,resize).chain;
     state.hooks_installed.store(true,std::memory_order_release);
     if(!INTERPOSE_HOOK(RendererHook,grid_resize).apply()) {
         state.enabled.store(false,std::memory_order_release); state.cleanup_requested.store(true,std::memory_order_release);
-        out.printerr("modern-ui: renderer grid_resize hook unavailable; SDL hook cleanup requested.\n"); return false;
+        out.printerr("chronicle-ui: renderer grid_resize hook unavailable; SDL hook cleanup requested.\n"); return false;
     }
     state.saved_grid_resize_chain=INTERPOSE_HOOK(RendererHook,grid_resize).chain;
     state.hooks_installed.store(true,std::memory_order_release);
@@ -642,27 +643,27 @@ void connectShim() {
     std::lock_guard<std::mutex> lock(state.shim_mutex);
     if(state.unloading.load(std::memory_order_acquire)) return;
 #if defined(_WIN32)
-    HMODULE module=GetModuleHandleW(L"dfhooks_modern_ui.dll");
+    HMODULE module=GetModuleHandleW(L"dfhooks_chronicle_ui.dll");
     if(!module) {
-        for(const auto& path:{state.hack_root/"dfhooks_modern_ui.dll",state.game_root/"hack/dfhooks_modern_ui.dll"}) {
+        for(const auto& path:{state.hack_root/"dfhooks_chronicle_ui.dll",state.game_root/"hack/dfhooks_chronicle_ui.dll"}) {
             if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,path.c_str(),&module)) break;
         }
     }
-    auto register_event=module?reinterpret_cast<RegisterEventCallback>(GetProcAddress(module,"modern_ui_register_sdl_event_callback")):nullptr;
-    auto register_loop=module?reinterpret_cast<RegisterLoopCallback>(GetProcAddress(module,"modern_ui_register_sdl_loop_callback")):nullptr;
-    auto register_sim_update=module?reinterpret_cast<RegisterSimUpdateCallback>(GetProcAddress(module,"modern_ui_register_sim_update_callback")):nullptr;
+    auto register_event=module?reinterpret_cast<RegisterEventCallback>(GetProcAddress(module,"chronicle_ui_register_sdl_event_callback")):nullptr;
+    auto register_loop=module?reinterpret_cast<RegisterLoopCallback>(GetProcAddress(module,"chronicle_ui_register_sdl_loop_callback")):nullptr;
+    auto register_sim_update=module?reinterpret_cast<RegisterSimUpdateCallback>(GetProcAddress(module,"chronicle_ui_register_sim_update_callback")):nullptr;
 #else
-    auto register_event=reinterpret_cast<RegisterEventCallback>(dlsym(RTLD_DEFAULT,"modern_ui_register_sdl_event_callback"));
-    auto register_loop=reinterpret_cast<RegisterLoopCallback>(dlsym(RTLD_DEFAULT,"modern_ui_register_sdl_loop_callback"));
-    auto register_sim_update=reinterpret_cast<RegisterSimUpdateCallback>(dlsym(RTLD_DEFAULT,"modern_ui_register_sim_update_callback"));
+    auto register_event=reinterpret_cast<RegisterEventCallback>(dlsym(RTLD_DEFAULT,"chronicle_ui_register_sdl_event_callback"));
+    auto register_loop=reinterpret_cast<RegisterLoopCallback>(dlsym(RTLD_DEFAULT,"chronicle_ui_register_sdl_loop_callback"));
+    auto register_sim_update=reinterpret_cast<RegisterSimUpdateCallback>(dlsym(RTLD_DEFAULT,"chronicle_ui_register_sim_update_callback"));
     if(!register_event||!register_loop||!register_sim_update) {
-        for(const auto& path:{state.hack_root/"libdfhooks_modern_ui.so",state.game_root/"hack/libdfhooks_modern_ui.so"}) {
+        for(const auto& path:{state.hack_root/"libdfhooks_chronicle_ui.so",state.game_root/"hack/libdfhooks_chronicle_ui.so"}) {
             if(!state.shim_handle) state.shim_handle=dlopen(path.c_str(),RTLD_NOLOAD|RTLD_LAZY);
         }
         if(state.shim_handle) {
-            register_event=reinterpret_cast<RegisterEventCallback>(dlsym(state.shim_handle,"modern_ui_register_sdl_event_callback"));
-            register_loop=reinterpret_cast<RegisterLoopCallback>(dlsym(state.shim_handle,"modern_ui_register_sdl_loop_callback"));
-            register_sim_update=reinterpret_cast<RegisterSimUpdateCallback>(dlsym(state.shim_handle,"modern_ui_register_sim_update_callback"));
+            register_event=reinterpret_cast<RegisterEventCallback>(dlsym(state.shim_handle,"chronicle_ui_register_sdl_event_callback"));
+            register_loop=reinterpret_cast<RegisterLoopCallback>(dlsym(state.shim_handle,"chronicle_ui_register_sdl_loop_callback"));
+            register_sim_update=reinterpret_cast<RegisterSimUpdateCallback>(dlsym(state.shim_handle,"chronicle_ui_register_sim_update_callback"));
         }
     }
 #endif
@@ -686,7 +687,7 @@ void disconnectShim() {
 }
 bool requestBridgeAutomation(const std::vector<std::string>& args,DFHack::color_ostream& out) {
     try {
-        if(!state.enabled.load() || !state.register_loop.load()) throw std::runtime_error("Modern UI bridge is not active");
+        if(!state.enabled.load() || !state.register_loop.load()) throw std::runtime_error("Chronicle UI bridge is not active");
         if(args[0]=="capture" && args.size()==2) {
             const std::filesystem::path path(args[1]);
             if(!path.is_absolute() || path.extension()!=".png" || !std::filesystem::is_directory(path.parent_path()))
@@ -720,23 +721,23 @@ bool requestBridgeAutomation(const std::vector<std::string>& args,DFHack::color_
         std::lock_guard<std::mutex> lock(state.automation_mutex);
         if(state.automation_events.size()>=128) throw std::runtime_error("input queue full");
         state.automation_events.push_back(event); out.print("Game input queued.\n"); return true;
-    } catch(const std::exception& error) { out.printerr("modern-ui: {}\n",error.what()); return false; }
+    } catch(const std::exception& error) { out.printerr("chronicle-ui: {}\n",error.what()); return false; }
 }
 bool initializeBridge(const std::filesystem::path& game_root,const std::filesystem::path& hack_root,DFHack::color_ostream& out) {
     state.unloading.store(false,std::memory_order_release);
     state.game_root=game_root; state.hack_root=hack_root; state.store=std::make_unique<ConfigStore>(game_root);
     std::string error;
-    if(!state.store->load(state.config,error)) out.printerr("modern-ui: config load failed: {}\n",error);
+    if(!state.store->load(state.config,error)) out.printerr("chronicle-ui: config load failed: {}\n",error);
     connectShim();
     if(!state.register_event||!state.register_loop||!state.register_sim_update) {
-        out.printerr("modern-ui: event/loop shim is missing or outdated; install dfhooks_modern_ui.ini and its library, then restart the game.\n");
+        out.printerr("chronicle-ui: event/loop shim is missing or outdated; install dfhooks_chronicle_ui.ini and its library, then restart the game.\n");
         shutdownBridge(); return false;
     }
     if(!setBridgeEnabled(true,out)) {
         // plugin_init failure immediately dlcloses us. A partial apply must stay
         // loaded until the SDL loop has removed it; it is already disabled.
         if(state.hooks_installed.load(std::memory_order_acquire)) {
-            out.printerr("modern-ui: loaded disabled pending SDL hook cleanup; retry enable or unload after the next SDL loop.\n");
+            out.printerr("chronicle-ui: loaded disabled pending SDL hook cleanup; retry enable or unload after the next SDL loop.\n");
             return true;
         }
         shutdownBridge(); return false;
@@ -745,16 +746,16 @@ bool initializeBridge(const std::filesystem::path& game_root,const std::filesyst
 }
 bool setBridgeEnabled(bool enabled,DFHack::color_ostream& out) {
     if(enabled&&state.unloading.load(std::memory_order_acquire)) {
-        out.printerr("modern-ui: plugin is unloading.\n"); return false;
+        out.printerr("chronicle-ui: plugin is unloading.\n"); return false;
     }
     if(enabled) {
         if(!state.register_event||!state.register_loop||!state.register_sim_update) connectShim();
         if(!state.register_event||!state.register_loop||!state.register_sim_update) {
-            out.printerr("modern-ui: event/loop shim unavailable; install the updated shim and restart the game.\n"); return false;
+            out.printerr("chronicle-ui: event/loop shim unavailable; install the updated shim and restart the game.\n"); return false;
         }
         std::lock_guard<std::mutex> lock(state.render_mutex);
         if(enabled&&state.unloading.load(std::memory_order_acquire)) {
-            out.printerr("modern-ui: plugin is unloading.\n"); return false;
+            out.printerr("chronicle-ui: plugin is unloading.\n"); return false;
         }
         state.cleanup_requested.store(false,std::memory_order_release);
         if(!installRendererHooksLocked(out)) return false;
@@ -771,7 +772,7 @@ bool setBridgeEnabled(bool enabled,DFHack::color_ostream& out) {
     return true;
 }
 bool setLegacyPassthrough(bool passthrough,DFHack::color_ostream& out) {
-    if(state.unloading.load(std::memory_order_acquire)) { out.printerr("modern-ui: plugin is unloading.\n"); return false; }
+    if(state.unloading.load(std::memory_order_acquire)) { out.printerr("chronicle-ui: plugin is unloading.\n"); return false; }
     if(state.legacy_passthrough.exchange(passthrough,std::memory_order_acq_rel)!=passthrough)
         state.request_full_display.store(true,std::memory_order_release);
     return true;
@@ -847,7 +848,7 @@ BridgeStatus bridgeStatus() {
 }
 bool saveBridgeConfig(const ModConfig& config,DFHack::color_ostream& out) {
     std::lock_guard<std::mutex> lock(state.control_mutex); std::string error;
-    if(!state.store->save(config,error)) { out.printerr("modern-ui: config save failed: {}\n",error); return false; }
+    if(!state.store->save(config,error)) { out.printerr("chronicle-ui: config save failed: {}\n",error); return false; }
     state.config=config; ++state.config_revision; return true;
 }
 bool prepareBridgeUnload() {

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Phase 10 isolated sandbox E2E verification (Modern UI v2.0 final acceptance):
-1. Byte-reproducible Linux (dist/modern-ui-linux-x86_64.tar.gz) & Windows
-   (dist/modern-ui-windows-x64.zip) release archives, PE ABI=2 + negative cases,
+"""Phase 10 isolated sandbox E2E verification (Chronicle UI v2.0 final acceptance):
+1. Byte-reproducible Linux (dist/chronicle-ui-linux-x86_64.tar.gz) & Windows
+   (dist/chronicle-ui-windows-x64.zip) release archives, PE ABI=2 + negative cases,
    Linux GLIBC/GLIBCXX baseline, and clean install/uninstall roundtrip.
 2. Full-repo Hanzi-to-kHanziPinyinTable audit (missing_ui == 0, missing_glossary == 0,
    strictly ascending Unicode codepoints).
-3. Real-game TakeoverScope::SystemLifecycle end-to-end driven 100% via Modern UI clicks:
+3. Real-game TakeoverScope::SystemLifecycle end-to-end driven 100% via Chronicle UI clicks:
    - Modern Title Screen -> Start New Game -> Enter World (region1)
    - Modern AdoptRegion -> ChooseGameType -> Fortress Mode
    - Modern ChooseStartSite -> Click land tile on interactive ImDrawList world map ->
@@ -632,7 +632,7 @@ print(require('json').encode({
     for w, h in [(1280, 800), (1920, 1080), (2560, 1440), (3840, 2160)]:
         for sc in (0.85, 1.0, 1.5, 2.0):
             send('resize', w, h, w, h)
-            rpc(client, 'modern-ui', ['scale', str(sc)])
+            rpc(client, 'chronicle-ui', ['scale', str(sc)])
             frames(10)
             ui = capture()
             require(ui['window'] == [w, h] and ui['display'] == [w, h], f'Resize mismatch: {ui["window"]} {ui["display"]}')
@@ -641,7 +641,7 @@ print(require('json').encode({
             pixels = json.loads(lua(client, 'print(phase10_input("capture_read"))'))
             require(pixels['read_code'] == 0 and pixels['distinct_colors'] > 5, f'Framebuffer read failed at {w}x{h}@{sc}')
             matrix.append({'window': [w, h], 'scale': sc, 'distinct_colors': pixels['distinct_colors'], 'passed': True})
-    rpc(client, 'modern-ui', ['scale', '1.0'])
+    rpc(client, 'chronicle-ui', ['scale', '1.0'])
     send('resize', 1280, 800, 1280, 800)
     frames(10)
     results['resolution_scale_matrix'] = {'count': len(matrix), 'entries': matrix, 'passed': len(matrix) == 16}
@@ -651,7 +651,7 @@ print(require('json').encode({
     soak_samples = []
     soak_start = time.monotonic()
     for r in range(8):
-        rpc(client, 'modern-ui', ['theme', 'parchment' if r % 2 else 'warm'])
+        rpc(client, 'chronicle-ui', ['theme', 'parchment' if r % 2 else 'warm'])
         key('1', 0x40); frames(4); key('1', 0x40); frames(3)
         key('2', 0x40); frames(4); key('2', 0x40); frames(3)
         key('3', 0x40); frames(4); key('3', 0x40); frames(3)
@@ -703,7 +703,7 @@ def run_case(results, work, unit):
     (runtime / 'prefs/init.txt').write_text(defaults)
     config = runtime / 'dfhack-config'
     config.mkdir(exist_ok=True)
-    for name in ('modern-ui.json', 'modern-ui-glossary.json', 'remote-server.json'):
+    for name in ('chronicle-ui.json', 'chronicle-ui-glossary.json', 'remote-server.json'):
         (config / name).unlink(missing_ok=True)
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
@@ -728,7 +728,7 @@ def run_case(results, work, unit):
         )],
     ]
     debug = checked([
-        'gdb', '-nx', '-batch', '-quiet', str(ROOT / 'build/modern-ui.plug.so'),
+        'gdb', '-nx', '-batch', '-quiet', str(ROOT / 'build/chronicle-ui.plug.so'),
         '-ex', "p/x &'modern_ui::(anonymous namespace)::state'.frontend",
         '-ex', "p/x & (('modern_ui::UiFrontend'*)0)->impl_",
         '-ex', "p/x & (('modern_ui::UiFrontend::Impl'*)0)->imgui_ctx",

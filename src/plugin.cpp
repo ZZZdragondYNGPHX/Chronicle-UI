@@ -10,7 +10,7 @@
 
 // Metadata is pinned to the installed runtime and checked at configure time.
 extern "C" {
-DFhackDataExport const char* plugin_name="modern-ui";
+DFhackDataExport const char* plugin_name="chronicle-ui";
 DFhackDataExport const char* plugin_version=MODERN_UI_DFHACK_VERSION;
 DFhackDataExport const char* plugin_git_description=MODERN_UI_DFHACK_DESCRIPTION;
 DFhackDataExport int plugin_abi_version=MODERN_UI_DFHACK_ABI;
@@ -121,7 +121,7 @@ command_result command(color_ostream& out,std::vector<std::string>& args) {
             }
             json<<"}}\n";
             out.print("{}",json.str());
-        } else out.print("modern-ui: {}, frames={}, snapshot={}, snapshot_us={:.1f}, render_us={:.1f}, theme={}, glossary={}, hud={}, shim={}, lang={}\n",
+        } else out.print("chronicle-ui: {}, frames={}, snapshot={}, snapshot_us={:.1f}, render_us={:.1f}, theme={}, glossary={}, hud={}, shim={}, lang={}\n",
             status.enabled?"enabled":"disabled",t.rendered_frames,t.snapshot_seq,t.last_snapshot_us,t.last_render_us,
             "parchment",c.glossary_mode==modern_ui::GlossaryMode::Original?"original":"lookup",c.hud_visible,status.event_shim_connected,languageName(c.ui_language));
         return CR_OK;
@@ -150,8 +150,8 @@ command_result command(color_ostream& out,std::vector<std::string>& args) {
                     modern_ui::normalizeAndValidateHotkeys(config.hotkeys,error);
                 }
             }
-        } else error="Usage: modern-ui hotkey reset | modern-ui hotkey <action> <chord|none>";
-        if(!error.empty()) { out.printerr("modern-ui: {}\n",error); return CR_WRONG_USAGE; }
+        } else error="Usage: chronicle-ui hotkey reset | chronicle-ui hotkey <action> <chord|none>";
+        if(!error.empty()) { out.printerr("chronicle-ui: {}\n",error); return CR_WRONG_USAGE; }
         return modern_ui::saveBridgeConfig(config,out)?CR_OK:CR_FAILURE;
     }
     if(args.size()!=2) return CR_WRONG_USAGE;
@@ -172,8 +172,8 @@ command_result command(color_ostream& out,std::vector<std::string>& args) {
 }
 }
 DFhackCExport command_result plugin_init(color_ostream& out,std::vector<PluginCommand>& commands) {
-    commands.emplace_back("modern-ui","Modern fortress UI and status telemetry.",command,false,false,
-        "modern-ui [status [--json]|enable|disable|legacy-passthrough <on|off>|theme <parchment>|lang <auto|zh_CN|en_US>|glossary <lookup|original>|scale <0.8..2.0>|hotkey reset|hotkey <action> <chord|none>]");
+    commands.emplace_back("chronicle-ui","Chronicle UI — Illuminated fortress interface overhaul and status telemetry.",command,false,false,
+        "chronicle-ui [status [--json]|enable|disable|legacy-passthrough <on|off>|theme <parchment>|lang <auto|zh_CN|en_US>|glossary <lookup|original>|scale <0.8..2.0>|hotkey reset|hotkey <action> <chord|none>]");
     const auto hack=Core::getInstance().getHackPath();
     // DFHack can live in a separate Steam app; DF runs with its game root as cwd.
     enabled=modern_ui::initializeBridge(std::filesystem::current_path(),hack,out);
@@ -190,7 +190,7 @@ DFhackCExport command_result plugin_onstatechange(color_ostream& out,state_chang
     if(event==SC_MAP_LOADED||event==SC_MAP_UNLOADED||event==SC_WORLD_UNLOADED) modern_ui::resetBridgeSimulationState();
     if(event==SC_BEGIN_UNLOAD&&!modern_ui::prepareBridgeUnload()) {
         enabled=false;
-        out.printerr("modern-ui: SDL cleanup requested. Retry unload after the next rendered frame (or disable before unloading).\n");
+        out.printerr("chronicle-ui: SDL cleanup requested. Retry unload after the next rendered frame (or disable before unloading).\n");
         return CR_FAILURE;
     }
     return CR_OK;

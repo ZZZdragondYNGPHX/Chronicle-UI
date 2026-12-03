@@ -87,15 +87,15 @@ def dfhack_launch(game_dir):
 
 
 def dfhack_input(action, values=None, host='127.0.0.1', port=5000):
-    """Queue SDL events inside the game through the Modern UI DFHack plugin."""
-    return dfhack_run_command('modern-ui', ['input', action, *(values or [])], host, port)
+    """Queue SDL events inside the game through the Chronicle UI DFHack plugin."""
+    return dfhack_run_command('chronicle-ui', ['input', action, *(values or [])], host, port)
 
 
 def dfhack_capture(path, host='127.0.0.1', port=5000):
     target = Path(path)
     if not target.is_absolute() or target.suffix != '.png' or target.exists():
         raise ValueError('Use a new absolute .png path')
-    result = dfhack_run_command('modern-ui', ['capture', str(target)], host, port)
+    result = dfhack_run_command('chronicle-ui', ['capture', str(target)], host, port)
     if result['return_code']:
         return result
     deadline = time.monotonic() + 10

@@ -66,7 +66,7 @@ using BT = df::building_type;
 using DT = DesignationTool;
 using Shape = df::tiletype_shape;
 bool error(color_ostream& out, const std::string& message) {
-    out.printerr("modern-ui: {}\n", message); return false;
+    out.printerr("chronicle-ui: {}\n", message); return false;
 }
 void redraw() {
     if(df::global::gps) df::global::gps->force_full_display_count = std::max<int16_t>(2, df::global::gps->force_full_display_count);
@@ -198,7 +198,7 @@ bool applyDesignation(const Phase7CommandPayload& p, color_ostream& out) {
             case DT::ItemDump: item->flags.bits.dump=true; break;
             case DT::ItemUndump: item->flags.bits.dump=false; break;
             case DT::ItemMelt:
-                if(!Items::markForMelting(item) && !item->flags.bits.melt) { out.printerr("modern-ui: item #{} cannot be melted.\n",item->id); continue; }
+                if(!Items::markForMelting(item) && !item->flags.bits.melt) { out.printerr("chronicle-ui: item #{} cannot be melted.\n",item->id); continue; }
                 break;
             case DT::ItemUnmelt: Items::cancelMelting(item); break;
             case DT::ItemHide: item->flags.bits.hidden=true; break;
@@ -1022,7 +1022,7 @@ bool haulingCommand(const UiCommand& c, color_ostream& out) {
             UiCommand add=c; add.type=CommandType::AddHaulingStop; add.phase7.route_id=route->id; add.phase7.route_or_stop_name.clear();
             if(!haulingCommand(add,out)) { h.routes.pop_back(); delete route; return false; }
         } else if(p.assign_free_minecart) {
-            out.print("modern-ui: route #{} created; assign a minecart when adding its first stop.\n",route->id);
+            out.print("chronicle-ui: route #{} created; assign a minecart when adding its first stop.\n",route->id);
         }
         clearHaulingView(); return true;
     }

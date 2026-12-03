@@ -20,9 +20,7 @@ constexpr ImGuiWindowFlags kMatrixWindowFlags =
     ImGuiWindowFlags_NoDecoration |
     ImGuiWindowFlags_NoMove |
     ImGuiWindowFlags_NoSavedSettings |
-    ImGuiWindowFlags_NoFocusOnAppearing |
-    ImGuiWindowFlags_NoScrollbar |
-    ImGuiWindowFlags_NoScrollWithMouse;
+    ImGuiWindowFlags_NoFocusOnAppearing;
 
 constexpr ImGuiTableFlags kMatrixTableFlags =
     ImGuiTableFlags_Borders |
@@ -127,10 +125,19 @@ std::string translateWorkDetailLabel(const WorkDetailSnapshot& wd,
                                      const I18nManager& i18n,
                                      GlossaryMode mode) {
     if (wd.is_modern_ui_managed) {
-        constexpr std::string_view kPrefix = "modern-ui:";
+        constexpr std::string_view kChroniclePrefix = "chronicle-ui:";
+        constexpr std::string_view kLegacyPrefix = "modern-ui:";
         std::string_view sv(wd.display_name);
-        if (sv.starts_with(kPrefix)) {
-            std::string_view inner = sv.substr(kPrefix.size());
+        std::string_view inner;
+        bool stripped = false;
+        if (sv.starts_with(kChroniclePrefix)) {
+            inner = sv.substr(kChroniclePrefix.size());
+            stripped = true;
+        } else if (sv.starts_with(kLegacyPrefix)) {
+            inner = sv.substr(kLegacyPrefix.size());
+            stripped = true;
+        }
+        if (stripped) {
             const char* split_prefix = uiText(i18n, "细·", "Exp·");
             if (mode == GlossaryMode::GlossaryLookup) {
                 return std::string(split_prefix) + svToStr(i18n.translateTerm(inner, mode));
@@ -162,12 +169,199 @@ std::string translateLaborLabel(const LaborDefInfo& labor,
     return !labor.caption.empty() ? labor.caption : labor.key;
 }
 
-const char* laborToolTag(int32_t labor_id, bool en) noexcept {
+struct LaborSpriteSpec {
+    BuildingSpriteId building = BuildingSpriteId::Count;
+    ItemZoneSpriteId item_zone = ItemZoneSpriteId::Count;
+    IconId icon = IconId::Count;
+
+    static constexpr LaborSpriteSpec fromBuilding(BuildingSpriteId id) noexcept {
+        return LaborSpriteSpec{id, ItemZoneSpriteId::Count, IconId::Count};
+    }
+    static constexpr LaborSpriteSpec fromItemZone(ItemZoneSpriteId id) noexcept {
+        return LaborSpriteSpec{BuildingSpriteId::Count, id, IconId::Count};
+    }
+    static constexpr LaborSpriteSpec fromIcon(IconId id) noexcept {
+        return LaborSpriteSpec{BuildingSpriteId::Count, ItemZoneSpriteId::Count, id};
+    }
+};
+
+bool drawLaborSprite(ImDrawList* dl,
+                     const IconAtlas* icons,
+                     const LaborSpriteSpec& sp,
+                     ImVec2 p0,
+                     ImVec2 p1,
+                     ImU32 icon_tint) {
+    if (dl == nullptr || icons == nullptr) {
+        return false;
+    }
+    if (sp.building != BuildingSpriteId::Count) {
+        icons->drawBuildingIcon(dl, sp.building, p0, p1, IM_COL32_WHITE);
+        return true;
+    }
+    if (sp.item_zone != ItemZoneSpriteId::Count) {
+        icons->drawItemZoneIcon(dl, sp.item_zone, p0, p1, IM_COL32_WHITE);
+        return true;
+    }
+    if (sp.icon != IconId::Count) {
+        icons->drawIcon(dl, sp.icon, p0, p1, icon_tint);
+        return true;
+    }
+    return false;
+}
+
+IconId stressMoodIcon(uint8_t tier) noexcept {
+    switch (tier) {
+        case 0: return IconId::MoodHappy;
+        case 1: return IconId::MoodNeutral;
+        case 2: return IconId::MoodStressed;
+        case 3: return IconId::MoodCrisis;
+        default: return IconId::MoodNeutral;
+    }
+}
+
+LaborSpriteSpec resolveToolSprite(int32_t labor_id) noexcept {
     switch (labor_id) {
-        case 0:  return uiText(en, "镐", "P"); // MINE
-        case 10: return uiText(en, "斧", "A"); // CUTWOOD
-        case 44: return uiText(en, "弩", "X"); // HUNT
-        default: return nullptr;
+        case 0:  return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigMine);      // MINE
+        case 10: return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigChopTrees); // CUTWOOD
+        case 44: return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::SlotWeapon);     // HUNT
+        default: return LaborSpriteSpec::fromIcon(IconId::Labor);
+    }
+}
+
+LaborSpriteSpec resolveExpertLaborSprite(const LaborDefInfo& def) noexcept {
+    if (def.labor_id == 0)  return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigMine);
+    if (def.labor_id == 10) return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigChopTrees);
+    if (def.labor_id == 44) return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::SlotWeapon);
+
+    const std::string_view k = def.key;
+    if (k == "MINE")                                           return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigMine);
+    if (k == "CUTWOOD")                                        return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigChopTrees);
+    if (k == "CARPENTER")                                      return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsCarpenter);
+    if (k == "DETAIL")                                         return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigSmoothStone);
+    if (k == "STONE_CARVE" || k == "ENGRAVE")                  return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigEngraveStone);
+    if (k == "MASON")                                          return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsMason);
+    if (k == "ARCHITECT")                                      return LaborSpriteSpec::fromBuilding(BuildingSpriteId::ConsWall);
+    if (k == "ANIMALTRAIN" || k == "ANIMALCARE")               return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsKennels);
+    if (k == "DIAGNOSE")                                       return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::MedDiagnose);
+    if (k == "SURGERY" || k == "SUTURING")                     return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::MedSuture);
+    if (k == "BONE_SETTING")                                   return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::MedImmobilize);
+    if (k == "DRESSING_WOUNDS")                                return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::MedDressing);
+    if (k == "FEED_WATER_CIVILIANS" || k == "RECOVER_WOUNDED") return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::MedRecovery);
+    if (k == "BUTCHER" || k == "TRAPPER" || k == "DISSECT_VERMIN") return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsButcher);
+    if (k == "LEATHER")                                        return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsLeatherworks);
+    if (k == "TANNER")                                         return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsTanner);
+    if (k == "BREWER" || k == "BREW")                          return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsStill);
+    if (k == "ALCHEMIST" || k == "POTASH_MAKING" || k == "LYE_MAKING") return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsAshery);
+    if (k == "SOAP_MAKER" || k == "CLEAN")                     return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemSoap);
+    if (k == "WEAVER" || k == "SPINNER")                       return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsLoom);
+    if (k == "CLOTHESMAKER")                                   return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsClothier);
+    if (k == "MILLER")                                         return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsQuern);
+    if (k == "PROCESS_PLANT" || k == "PRESSING")               return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsFarmer);
+    if (k == "MAKE_CHEESE" || k == "MILK")                     return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCheeseEgg);
+    if (k == "SHEARER" || k == "GELD")                         return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemAnimals);
+    if (k == "COOK")                                           return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsKitchen);
+    if (k == "PLANT")                                          return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FarmPlot);
+    if (k == "HERBALIST")                                      return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigGatherPlants);
+    if (k == "FISH" || k == "CLEAN_FISH" || k == "DISSECT_FISH") return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsFishery);
+    if (k == "HUNT")                                           return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::SlotWeapon);
+    if (k == "BOWYER")                                         return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsBowyer);
+    if (k == "BURN_WOOD")                                      return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FurWood);
+    if (k == "SMELT")                                          return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FurSmelter);
+    if (k == "FORGE_WEAPON" || k == "FORGE_ARMOR" || k == "FORGE_FURNITURE" || k == "METAL_CRAFT")
+        return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsMetalsmith);
+    if (k == "CUT_GEM" || k == "ENCRUST_GEM")                  return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsJeweler);
+    if (k == "WOOD_CRAFT" || k == "STONE_CRAFT" || k == "BONE_CARVE" || k == "STRAND_EXTRACTION")
+        return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsCraftsdwarf);
+    if (k == "GLASSMAKER")                                     return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FurGlass);
+    if (k == "POTTERY" || k == "GLAZING")                      return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FurKiln);
+    if (k == "WAX_WORKING" || k == "BEEKEEPING")               return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FurnHive);
+    if (k == "PAPERMAKING" || k == "BOOKBINDING")              return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FurnBookcase);
+    if (k == "DYER")                                           return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsDyer);
+    if (k == "MECHANIC")                                       return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsMechanic);
+    if (k == "SIEGECRAFT" || k == "SIEGEOPERATE")              return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsSiege);
+    if (k == "OPERATE_PUMP")                                   return LaborSpriteSpec::fromBuilding(BuildingSpriteId::MechScrewPump);
+    if (k == "PULL_LEVER")                                     return LaborSpriteSpec::fromBuilding(BuildingSpriteId::TrapLever);
+    if (k == "HAUL_STONE")                                     return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemBoulder);
+    if (k == "HAUL_WOOD")                                      return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemWood);
+    if (k == "HAUL_BODY")                                      return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCorpse);
+    if (k == "HAUL_FOOD")                                      return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemFoodMeal);
+    if (k == "HAUL_REFUSE")                                    return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemRefuse);
+    if (k == "HAUL_FURNITURE")                                 return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemFurniture);
+    if (k == "HAUL_ANIMALS")                                   return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemAnimals);
+    if (k == "HAUL_WATER")                                     return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemDrinkBarrel);
+    if (k == "HAUL_TRADE")                                     return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCoins);
+    if (k.starts_with("HAUL_") || k == "STORE_ITEM")           return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemContainer);
+
+    const std::string_view cat = def.category_key;
+    if (cat == "Mining")        return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigMine);
+    if (cat == "Stoneworking")  return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsMason);
+    if (cat == "Woodworking")   return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsCarpenter);
+    if (cat == "Farming")       return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FarmPlot);
+    if (cat == "Fishing")       return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsFishery);
+    if (cat == "Hunting")       return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::SlotWeapon);
+    if (cat == "Healthcare")    return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::MedRecovery);
+    if (cat == "Metalsmithing") return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsMetalsmith);
+    if (cat == "Crafts")        return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsCraftsdwarf);
+    if (cat == "Jewelry")       return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsJeweler);
+    if (cat == "Engineering")   return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsMechanic);
+    return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemContainer);
+}
+
+LaborSpriteSpec resolveWorkDetailSprite(const WorkDetailSnapshot& wd,
+                                        const LaborMatrixSnapshot& labor) noexcept {
+    auto matchName = [&](std::string_view sv) noexcept -> bool {
+        return containsCaseInsensitive(wd.display_name, sv) || containsCaseInsensitive(wd.raw_name, sv);
+    };
+    if (matchName("miner") || matchName("mine"))              return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigMine);
+    if (matchName("woodcut") || matchName("chop"))            return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigChopTrees);
+    if (matchName("hunter") || matchName("hunt"))             return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::SlotWeapon);
+    if (matchName("bowyer"))                                  return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsBowyer);
+    if (matchName("engrav"))                                  return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigEngraveStone);
+    if (matchName("mason") || matchName("stonecut"))          return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsMason);
+    if (matchName("carpenter") || matchName("woodwork"))      return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsCarpenter);
+    if (matchName("metal") || matchName("smith") || matchName("forge")) return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsMetalsmith);
+    if (matchName("smelt") || matchName("furnace") || matchName("burn")) return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FurSmelter);
+    if (matchName("brew") || matchName("still"))              return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsStill);
+    if (matchName("cook") || matchName("kitchen"))            return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsKitchen);
+    if (matchName("plant") || matchName("farm"))              return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FarmPlot);
+    if (matchName("herbal") || matchName("gather"))           return LaborSpriteSpec::fromBuilding(BuildingSpriteId::DesigGatherPlants);
+    if (matchName("fish"))                                    return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsFishery);
+    if (matchName("butcher") || matchName("trapper"))         return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsButcher);
+    if (matchName("doctor") || matchName("orderl") || matchName("medic") || matchName("health"))
+        return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::MedRecovery);
+    if (matchName("jewel") || matchName("gem"))               return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsJeweler);
+    if (matchName("craft"))                                   return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsCraftsdwarf);
+    if (matchName("mechan") || matchName("engin"))            return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsMechanic);
+    if (matchName("cloth") || matchName("weav"))              return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsClothier);
+    if (matchName("leather") || matchName("tanner"))          return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsLeatherworks);
+    if (matchName("animal") || matchName("kennel"))           return LaborSpriteSpec::fromBuilding(BuildingSpriteId::WsKennels);
+    if (matchName("glass"))                                   return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FurGlass);
+    if (matchName("potter") || matchName("kiln"))             return LaborSpriteSpec::fromBuilding(BuildingSpriteId::FurKiln);
+    if (matchName("haul") || matchName("clean") || matchName("chore"))
+        return LaborSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemContainer);
+
+    for (const auto& def : labor.valid_labors) {
+        if (def.labor_id >= 0 && static_cast<size_t>(def.labor_id) < kUnitLaborCount &&
+            wd.allowed_labors[static_cast<size_t>(def.labor_id)]) {
+            return resolveExpertLaborSprite(def);
+        }
+    }
+    return LaborSpriteSpec::fromIcon(IconId::Labor);
+}
+
+float calcFilterChipWidth(const char* label, bool has_icon, float scale) {
+    const char* text = (label != nullptr) ? label : "";
+    const float icon_sz = 13.0f * scale;
+    const float gap = (has_icon && text[0] != '\0') ? (5.0f * scale) : 0.0f;
+    const float pad_x = 10.0f * scale;
+    return pad_x * 2.0f + (has_icon ? icon_sz : 0.0f) + gap + ImGui::CalcTextSize(text).x;
+}
+
+void flowSameLine(float next_item_w, float spacing) {
+    const float win_right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+    const float rem = win_right - ImGui::GetItemRectMax().x;
+    if (rem >= next_item_w + spacing) {
+        ImGui::SameLine(0.0f, spacing);
     }
 }
 
@@ -713,7 +907,8 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
                            const ThemePalette& palette,
                            std::vector<UiCommand>& out_commands,
                            ImVec2* out_win_pos,
-                           ImVec2* out_win_size) {
+                           ImVec2* out_win_size,
+                           const IconAtlas* icons) {
     if (!open_) {
         return false;
     }
@@ -757,32 +952,37 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
         const auto& labor_ptr = snapshot.labor;
 
         // 1) 顶部现代标题栏 + 人口摘要 + 儿童家务开关 + 关闭按钮
+        const char* close_label = uiText(en, "× 关闭", "× Close");
+        const float close_w = ImGui::CalcTextSize(close_label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        const float hdr_row_y = ImGui::GetCursorPosY();
+
+        if (icons != nullptr) {
+            const float title_icon_sz = 20.0f * scale;
+            const ImVec2 ip0 = ImGui::GetCursorScreenPos();
+            const float icon_y_off = std::max(0.0f, (ImGui::GetFrameHeight() - title_icon_sz) * 0.5f);
+            icons->drawIcon(ImGui::GetWindowDrawList(),
+                            IconId::Labor,
+                            ImVec2(ip0.x, ip0.y + icon_y_off),
+                            ImVec2(ip0.x + title_icon_sz, ip0.y + icon_y_off + title_icon_sz),
+                            palette.col_text_primary);
+            ImGui::Dummy(ImVec2(title_icon_sz, ImGui::GetFrameHeight()));
+            ImGui::SameLine(0.0f, 7.0f * scale);
+        }
+
         if (fonts.titleFont() != nullptr) {
             ImGui::PushFont(fonts.titleFont());
         }
+        ImGui::AlignTextToFramePadding();
         ImGui::TextColored(palette.text_primary, "%s", uiText(en, "矮人职责调度矩阵", "Labor Matrix"));
         if (fonts.titleFont() != nullptr) {
             ImGui::PopFont();
         }
 
-        if (labor_ptr != nullptr) {
-            const LaborMatrixSnapshot& labor = *labor_ptr;
-            syncOptimisticGeneration(labor.labor_generation);
-
-            if (labor.automatic_professions_disabled && brush_active_) {
-                cancelBrush();
-            }
-
-            ImGui::SameLine(0.0f, 12.0f * scale);
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(palette.text_secondary,
-                               uiText(en, "成年劳力 %d · 儿童 %d", "Adults %d · Children %d"),
-                               static_cast<int>(labor.assignable_adult_count),
-                               static_cast<int>(labor.child_count));
-
-            ImGui::SameLine(0.0f, 14.0f * scale);
-            bool children_chores = effectiveChildrenDoChores(labor);
-            ImGui::BeginDisabled(labor.automatic_professions_disabled);
+        bool chore_rendered_top = false;
+        const float header_right_limit = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - close_w - 10.0f * scale;
+        auto renderChildrenChoresCheckbox = [&](const LaborMatrixSnapshot& labor_ref) {
+            bool children_chores = effectiveChildrenDoChores(labor_ref);
+            ImGui::BeginDisabled(labor_ref.automatic_professions_disabled);
             if (ImGui::Checkbox(uiText(en, "儿童分担家务", "Children Do Chores"), &children_chores)) {
                 UiCommand cmd{};
                 cmd.type = CommandType::SetChildrenDoChores;
@@ -797,18 +997,59 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
                                                "控制要塞儿童是否参与搬运、清扫与收割等基础家务",
                                                "Allow children to perform hauling, cleaning, and harvesting chores"));
             }
+        };
+
+        if (labor_ptr != nullptr) {
+            const LaborMatrixSnapshot& labor = *labor_ptr;
+            syncOptimisticGeneration(labor.labor_generation);
+
+            if (labor.automatic_professions_disabled && brush_active_) {
+                cancelBrush();
+            }
+
+            char pop_buf[96];
+            std::snprintf(pop_buf,
+                          sizeof(pop_buf),
+                          uiText(en, "成年劳力 %d · 儿童 %d", "Adults %d · Children %d"),
+                          static_cast<int>(labor.assignable_adult_count),
+                          static_cast<int>(labor.child_count));
+            const float pop_w = ImGui::CalcTextSize(pop_buf).x + (icons != nullptr ? 20.0f * scale : 0.0f);
+            if (ImGui::GetItemRectMax().x + 12.0f * scale + pop_w <= header_right_limit) {
+                ImGui::SameLine(0.0f, 12.0f * scale);
+                if (icons != nullptr) {
+                    const float pisz = 14.0f * scale;
+                    const ImVec2 pp = ImGui::GetCursorScreenPos();
+                    const float py = pp.y + (ImGui::GetFrameHeight() - pisz) * 0.5f;
+                    icons->drawIcon(ImGui::GetWindowDrawList(),
+                                    IconId::Population,
+                                    ImVec2(pp.x, py),
+                                    ImVec2(pp.x + pisz, py + pisz),
+                                    palette.col_text_secondary);
+                    ImGui::Dummy(ImVec2(pisz, ImGui::GetFrameHeight()));
+                    ImGui::SameLine(0.0f, 4.0f * scale);
+                }
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(palette.text_secondary, "%s", pop_buf);
+            }
+
+            const char* chore_lbl = uiText(en, "儿童分担家务", "Children Do Chores");
+            const float chore_w = ImGui::CalcTextSize(chore_lbl).x + ImGui::GetFrameHeight() + 10.0f * scale;
+            if (ImGui::GetItemRectMax().x + 14.0f * scale + chore_w <= header_right_limit) {
+                ImGui::SameLine(0.0f, 14.0f * scale);
+                renderChildrenChoresCheckbox(labor);
+                chore_rendered_top = true;
+            }
         }
 
-        // 右上角关闭按钮
-        ImGui::SameLine();
-        const char* close_label = uiText(en, "× 关闭", "× Close");
-        const float close_w = ImGui::CalcTextSize(close_label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        // 右上角关闭按钮（严格留在顶行右端）
         const float close_x = ImGui::GetWindowContentRegionMax().x - close_w;
-        if (close_x > ImGui::GetCursorPosX() + 6.0f * scale) {
-            ImGui::SetCursorPosX(close_x);
-        }
+        ImGui::SetCursorPos(ImVec2(std::max(ImGui::GetCursorPosX(), close_x), hdr_row_y));
         if (ImGui::Button(close_label)) {
             setOpen(false);
+        }
+
+        if (labor_ptr != nullptr && !chore_rendered_top) {
+            renderChildrenChoresCheckbox(*labor_ptr);
         }
 
         ImGui::Separator();
@@ -826,11 +1067,9 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
         const LaborMatrixSnapshot& labor = *labor_ptr;
         const bool read_only = labor.automatic_professions_disabled;
 
-        // 2) Autolabor / 只读告警横幅
+        // 2) Autolabor / 只读告警横幅（使用 calloutBanner 语义提示条）
         if (labor.automatic_professions_disabled || labor.autolabor_active) {
             const bool is_crisis = labor.automatic_professions_disabled;
-            const ImVec4 accent = is_crisis ? palette.crisis : palette.warning;
-            const ImVec4 container = is_crisis ? palette.crisis_container : palette.warning_container;
             const char* banner_txt = is_crisis
                 ? uiText(en,
                          "检测到原版自动职业已停用 (legacy autolabor 接管)，当前处于只读检视模式",
@@ -839,26 +1078,39 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
                          "检测到 DFHack labormanager (auto: 托管组) 正在运行，手动调整可能被自动重平衡",
                          "DFHack labormanager (auto: groups) detected; manual edits may be rebalanced");
 
-            const float avail_w = std::max(80.0f, ImGui::GetContentRegionAvail().x);
-            const ImVec2 txt_sz = ImGui::CalcTextSize(banner_txt, nullptr, false, avail_w - 16.0f * scale);
-            const float bh = txt_sz.y + 10.0f * scale;
-            const ImVec2 b0 = ImGui::GetCursorScreenPos();
-            const ImVec2 b1(b0.x + avail_w, b0.y + bh);
+            if (icons != nullptr) {
+                calloutBanner("##M2ReadOnlyBanner",
+                              is_crisis ? AlertSeverity::Crisis : AlertSeverity::Warning,
+                              is_crisis ? IconId::AlertCrisis : IconId::AlertWarning,
+                              banner_txt,
+                              *icons,
+                              fonts,
+                              palette,
+                              scale);
+            } else {
+                const ImVec4 accent = is_crisis ? palette.crisis : palette.warning;
+                const ImVec4 container = is_crisis ? palette.crisis_container : palette.warning_container;
+                const float avail_w = std::max(80.0f, ImGui::GetContentRegionAvail().x);
+                const ImVec2 txt_sz = ImGui::CalcTextSize(banner_txt, nullptr, false, avail_w - 16.0f * scale);
+                const float bh = txt_sz.y + 10.0f * scale;
+                const ImVec2 b0 = ImGui::GetCursorScreenPos();
+                const ImVec2 b1(b0.x + avail_w, b0.y + bh);
 
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            dl->AddRectFilled(b0, b1, ImGui::ColorConvertFloat4ToU32(container), palette.radius_control);
-            dl->AddRect(b0, b1, ImGui::ColorConvertFloat4ToU32(ImVec4(accent.x, accent.y, accent.z, 0.55f)), palette.radius_control, 0, 1.0f);
-            dl->AddText(ImGui::GetFont(),
-                        ImGui::GetFontSize(),
-                        ImVec2(b0.x + 10.0f * scale, b0.y + 5.0f * scale),
-                        palette.col_text_primary,
-                        banner_txt,
-                        nullptr,
-                        avail_w - 20.0f * scale);
-            ImGui::Dummy(ImVec2(avail_w, bh + 2.0f * scale));
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                dl->AddRectFilled(b0, b1, ImGui::ColorConvertFloat4ToU32(container), palette.radius_control);
+                dl->AddRect(b0, b1, ImGui::ColorConvertFloat4ToU32(ImVec4(accent.x, accent.y, accent.z, 0.55f)), palette.radius_control, 0, 1.0f);
+                dl->AddText(ImGui::GetFont(),
+                            ImGui::GetFontSize(),
+                            ImVec2(b0.x + 10.0f * scale, b0.y + 5.0f * scale),
+                            palette.col_text_primary,
+                            banner_txt,
+                            nullptr,
+                            avail_w - 20.0f * scale);
+                ImGui::Dummy(ImVec2(avail_w, bh + 2.0f * scale));
+            }
         }
 
-        // 3) 双视图切换 + 搜索框 + 市民状态过滤栏
+        // 3) 双视图切换 + 搜索框 + 市民状态过滤栏（全流式自动换行，高缩放/窄屏绝不越界）
         size_t modern_ui_group_count = 0;
         std::array<bool, kUnitLaborCount> auto_managed_labors{};
         for (const auto& wd : labor.work_details) {
@@ -874,9 +1126,13 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
             }
         }
 
-        auto viewButton = [&](const char* label, ViewMode target) {
+        auto viewButton = [&](const char* label, ViewMode target, IconId icon, bool first) {
+            const float chip_w = calcFilterChipWidth(label, icons != nullptr && icon != IconId::Count, scale);
+            if (!first) {
+                flowSameLine(chip_w, 5.0f * scale);
+            }
             const bool active = (view_mode_ == target);
-            if (filterChip(label, label, active, palette, scale)) {
+            if (filterChip(label, label, active, palette, scale, icon, icons)) {
                 if (view_mode_ != target) {
                     if (brush_active_) {
                         cancelBrush();
@@ -892,88 +1148,82 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
             }
         };
 
-        viewButton(uiText(en, "劳动组矩阵", "Work Details"), ViewMode::WorkDetails);
-        ImGui::SameLine(0.0f, 5.0f * scale);
-        viewButton(uiText(en, "82项精细工种", "82 Expert Labors"), ViewMode::ExpertLabors);
+        viewButton(uiText(en, "劳动组矩阵", "Work Details"), ViewMode::WorkDetails, IconId::Labor, true);
+        viewButton(uiText(en, "82项精细工种", "82 Expert Labors"), ViewMode::ExpertLabors, IconId::Mechanism, false);
 
         if (view_mode_ == ViewMode::WorkDetails && modern_ui_group_count > 0) {
-            ImGui::SameLine(0.0f, 10.0f * scale);
             char detail_lbl[64];
             std::snprintf(detail_lbl,
                           sizeof(detail_lbl),
                           uiText(en, "显示细分项(%zu)", "Show Split (%zu)"),
                           modern_ui_group_count);
+            const float cb_w = ImGui::CalcTextSize(detail_lbl).x + ImGui::GetFrameHeight() + 8.0f * scale;
+            flowSameLine(cb_w, 10.0f * scale);
             ImGui::Checkbox(detail_lbl, &show_modern_ui_groups_);
             if (ImGui::IsItemHovered()) {
                 ImGui::SetTooltip("%s", uiText(en,
-                                               "显示由专家矩阵自动拆分生成的 modern-ui: 单工种辅助劳动组",
-                                               "Show modern-ui: single-labor helper details created by the Expert view"));
+                                               "显示由专家矩阵自动拆分生成的 chronicle-ui: 单工种辅助劳动组",
+                                               "Show chronicle-ui: single-labor helper details created by the Expert view"));
             }
         }
 
-        ImGui::SameLine(0.0f, 12.0f * scale);
-        const float search_w = std::clamp(win_w * 0.22f, 140.0f * scale, 240.0f * scale);
+        const char* clear_lbl = uiText(en, "清空", "Clear");
+        const float clear_btn_w = ImGui::CalcTextSize(clear_lbl).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        const float search_w = std::clamp(win_w * 0.20f, 130.0f * scale, 220.0f * scale);
+        flowSameLine(search_w + clear_btn_w + 4.0f * scale, 10.0f * scale);
         ImGui::SetNextItemWidth(search_w);
         ImGui::InputTextWithHint("##LaborSearchInput",
                                  uiText(en, "搜索姓名 / 职业 / 当前任务...", "Search name / profession / job..."),
                                  search_buf_,
                                  sizeof(search_buf_));
         ImGui::SameLine(0.0f, 4.0f * scale);
-        if (ImGui::Button(uiText(en, "清空", "Clear"))) {
+        if (ImGui::Button(clear_lbl)) {
             search_buf_[0] = '\0';
         }
 
-        // 市民状态筛选胶囊按钮（宽度不足时自动换行）
-        const float filter_min_w = 270.0f * scale;
-        if (ImGui::GetContentRegionAvail().x > filter_min_w) {
-            ImGui::SameLine(0.0f, 10.0f * scale);
-        }
-
-        auto filterPill = [&](const char* label, CitizenFilter target) {
-            if (filterChip(label, label, citizen_filter_ == target, palette, scale)) {
+        // 市民状态筛选胶囊按钮（每枚独立流式换行）
+        auto filterPill = [&](const char* label, CitizenFilter target, IconId icon, float leading_gap) {
+            const float chip_w = calcFilterChipWidth(label, icons != nullptr && icon != IconId::Count, scale);
+            flowSameLine(chip_w, leading_gap);
+            if (filterChip(label, label, citizen_filter_ == target, palette, scale, icon, icons)) {
                 citizen_filter_ = target;
             }
         };
 
-        filterPill(uiText(en, "全部", "All"), CitizenFilter::All);
-        ImGui::SameLine(0.0f, 4.0f * scale);
-        filterPill(uiText(en, "空闲", "Idle"), CitizenFilter::Idle);
-        ImGui::SameLine(0.0f, 4.0f * scale);
-        filterPill(uiText(en, "仅做指派", "Only Assigned"), CitizenFilter::OnlyAssigned);
-        ImGui::SameLine(0.0f, 4.0f * scale);
-        filterPill(uiText(en, "军役", "Military"), CitizenFilter::Military);
-        ImGui::SameLine(0.0f, 4.0f * scale);
-        filterPill(uiText(en, "受伤或高压", "Injured / Stressed"), CitizenFilter::WoundedOrStress);
+        filterPill(uiText(en, "全部", "All"), CitizenFilter::All, IconId::Population, 10.0f * scale);
+        filterPill(uiText(en, "空闲", "Idle"), CitizenFilter::Idle, IconId::Pause, 4.0f * scale);
+        filterPill(uiText(en, "仅做指派", "Only Assigned"), CitizenFilter::OnlyAssigned, IconId::Orders, 4.0f * scale);
+        filterPill(uiText(en, "军役", "Military"), CitizenFilter::Military, IconId::Military, 4.0f * scale);
+        filterPill(uiText(en, "受伤或高压", "Injured / Stressed"), CitizenFilter::WoundedOrStress, IconId::Wounded, 4.0f * scale);
 
-        // 4) 专家视图分类过滤栏
+        // 4) 专家视图分类过滤栏（带图标 + 流式换行）
         if (view_mode_ == ViewMode::ExpertLabors) {
             struct CategoryTab {
                 ExpertCategory cat;
                 const char* zh;
                 const char* en;
+                IconId icon;
             };
             static constexpr CategoryTab kCategoryTabs[] = {
-                {ExpertCategory::All,           "全部",     "All"},
-                {ExpertCategory::MiningStone,   "采掘石工", "Mining & Stone"},
-                {ExpertCategory::Woodworking,   "伐木木工", "Woodworking"},
-                {ExpertCategory::FarmingHunt,   "农牧渔猎", "Farming & Hunt"},
-                {ExpertCategory::Healthcare,    "医疗照护", "Healthcare"},
-                {ExpertCategory::Metalsmithing, "冶金锻造", "Metalsmithing"},
-                {ExpertCategory::CraftsJewelry, "工艺珠宝", "Crafts & Gems"},
-                {ExpertCategory::Engineering,   "工程器械", "Engineering"},
-                {ExpertCategory::HaulingOther,  "搬运杂务", "Hauling & Other"},
+                {ExpertCategory::All,           "全部",     "All",            IconId::Labor},
+                {ExpertCategory::MiningStone,   "采掘石工", "Mining & Stone", IconId::Dig},
+                {ExpertCategory::Woodworking,   "伐木木工", "Woodworking",    IconId::Wood},
+                {ExpertCategory::FarmingHunt,   "农牧渔猎", "Farming & Hunt", IconId::CatFarmRoad},
+                {ExpertCategory::Healthcare,    "医疗照护", "Healthcare",     IconId::Wounded},
+                {ExpertCategory::Metalsmithing, "冶金锻造", "Metalsmithing",  IconId::CatFurnace},
+                {ExpertCategory::CraftsJewelry, "工艺珠宝", "Crafts & Gems",  IconId::Artifacts},
+                {ExpertCategory::Engineering,   "工程器械", "Engineering",    IconId::Mechanism},
+                {ExpertCategory::HaulingOther,  "搬运杂务", "Hauling & Other",IconId::Stockpile},
             };
 
             for (size_t i = 0; i < sizeof(kCategoryTabs) / sizeof(kCategoryTabs[0]); ++i) {
                 const auto& tab = kCategoryTabs[i];
                 const char* lbl = uiText(en, tab.zh, tab.en);
                 if (i > 0) {
-                    const float btn_est = ImGui::CalcTextSize(lbl).x + 22.0f * scale;
-                    if (ImGui::GetContentRegionAvail().x > btn_est) {
-                        ImGui::SameLine(0.0f, 4.0f * scale);
-                    }
+                    const float btn_est = calcFilterChipWidth(lbl, icons != nullptr && tab.icon != IconId::Count, scale);
+                    flowSameLine(btn_est, 4.0f * scale);
                 }
-                if (filterChip(lbl, lbl, expert_category_ == tab.cat, palette, scale)) {
+                if (filterChip(lbl, lbl, expert_category_ == tab.cat, palette, scale, tab.icon, icons)) {
                     if (expert_category_ != tab.cat) {
                         if (brush_active_) {
                             cancelBrush();
@@ -1176,12 +1426,23 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
 
         // 6) 虚拟化冻结矩阵主表
         const int total_cols = static_cast<int>(2 + dyn_col_count);
-        const float table_h = std::max(60.0f, ImGui::GetContentRegionAvail().y - 2.0f * scale);
-        const float col0_w = 186.0f * scale;
+        const float avail_y = ImGui::GetContentRegionAvail().y;
+        const float table_h = std::max(220.0f * scale, avail_y - 2.0f * scale);
+        const float col0_w = (icons != nullptr) ? (220.0f * scale) : (186.0f * scale);
         const float col1_w = 178.0f * scale;
-        const float dyn_col_w = (view_mode_ == ViewMode::WorkDetails) ? (82.0f * scale) : (66.0f * scale);
-        const float header_h = (view_mode_ == ViewMode::WorkDetails) ? (54.0f * scale) : (40.0f * scale);
+        const float dyn_col_w = (view_mode_ == ViewMode::WorkDetails) ? (90.0f * scale) : (76.0f * scale);
+        const float header_h = (view_mode_ == ViewMode::WorkDetails) ? (58.0f * scale) : (46.0f * scale);
         const float row_h = 30.0f * scale;
+
+        const float table_top_y = ImGui::GetCursorScreenPos().y;
+        const float win_pad_y = ImGui::GetStyle().WindowPadding.y;
+        const float table_vis_h = std::max(
+            0.0f,
+            std::min(table_top_y + table_h, wp.y + ws.y - win_pad_y) -
+                std::max(table_top_y, wp.y + win_pad_y));
+        const bool freeze_header = (table_vis_h >= header_h + row_h * 2.0f);
+        const float table_avail_w = ImGui::GetContentRegionAvail().x;
+        const int freeze_cols = (freeze_header && table_avail_w >= col0_w + col1_w + dyn_col_w * 2.0f) ? 2 : 1;
 
         char table_id[64];
         std::snprintf(table_id,
@@ -1195,7 +1456,7 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
 
         ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(3.0f * scale, 2.0f * scale));
         if (ImGui::BeginTable(table_id, total_cols, kMatrixTableFlags, ImVec2(0.0f, table_h))) {
-            ImGui::TableSetupScrollFreeze(2, 1);
+            ImGui::TableSetupScrollFreeze(freeze_cols, freeze_header ? 1 : 0);
             ImGui::TableSetupColumn("##ColCitizen", ImGuiTableColumnFlags_WidthFixed, col0_w);
             ImGui::TableSetupColumn("##ColAssign", ImGuiTableColumnFlags_WidthFixed, col1_w);
             for (size_t c = 0; c < dyn_col_count; ++c) {
@@ -1269,7 +1530,7 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
                                   is_sorted ? (sort_ascending_ ? "▲" : "▼") : "");
 
                     const float avail_w = std::max(10.0f, ImGui::GetContentRegionAvail().x);
-                    const float title_h = ImGui::GetTextLineHeight() + 4.0f * scale;
+                    const float title_h = std::max(ImGui::GetTextLineHeight() + 6.0f * scale, 22.0f * scale);
                     const ImVec2 tp = ImGui::GetCursorScreenPos();
                     ImGui::InvisibleButton("##WdHdrSort", ImVec2(avail_w, title_h));
                     const bool hdr_hovered = ImGui::IsItemHovered();
@@ -1296,7 +1557,22 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
                                           4.0f * scale);
                     }
                     dl->PushClipRect(tp, ImVec2(tp.x + avail_w, tp.y + title_h), true);
-                    dl->AddText(ImVec2(tp.x + 2.0f * scale, tp.y + 2.0f * scale),
+                    float text_off_x = 2.0f * scale;
+                    if (icons != nullptr) {
+                        const float isz = 16.0f * scale;
+                        const float iy = tp.y + (title_h - isz) * 0.5f;
+                        const LaborSpriteSpec sp = resolveWorkDetailSprite(wd, labor);
+                        if (drawLaborSprite(dl,
+                                            icons,
+                                            sp,
+                                            ImVec2(tp.x + 2.0f * scale, iy),
+                                            ImVec2(tp.x + 2.0f * scale + isz, iy + isz),
+                                            is_sorted ? palette.col_on_accent_container : palette.col_text_primary)) {
+                            text_off_x = isz + 5.0f * scale;
+                        }
+                    }
+                    const float ty = tp.y + (title_h - ImGui::GetTextLineHeight()) * 0.5f;
+                    dl->AddText(ImVec2(tp.x + text_off_x, ty),
                                 is_sorted ? palette.col_on_accent_container : palette.col_text_primary,
                                 hdr_line);
                     dl->PopClipRect();
@@ -1395,7 +1671,22 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
                                           4.0f * scale);
                     }
                     dl->PushClipRect(tp, ImVec2(tp.x + avail_w, tp.y + btn_h), true);
-                    dl->AddText(ImVec2(tp.x + 2.0f * scale, tp.y + 1.0f * scale),
+                    const float line_h = ImGui::GetTextLineHeight();
+                    float label_x = tp.x + 2.0f * scale;
+                    if (icons != nullptr) {
+                        const float isz = 15.0f * scale;
+                        const float iy = tp.y + 2.0f * scale;
+                        const LaborSpriteSpec sp = resolveExpertLaborSprite(def);
+                        if (drawLaborSprite(dl,
+                                            icons,
+                                            sp,
+                                            ImVec2(tp.x + 2.0f * scale, iy),
+                                            ImVec2(tp.x + 2.0f * scale + isz, iy + isz),
+                                            is_sorted ? palette.col_on_accent_container : palette.col_text_primary)) {
+                            label_x = tp.x + isz + 4.5f * scale;
+                        }
+                    }
+                    dl->AddText(ImVec2(label_x, tp.y + 2.0f * scale),
                                 is_sorted ? palette.col_on_accent_container : palette.col_text_primary,
                                 title.c_str());
 
@@ -1405,9 +1696,23 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
                                   uiText(en, "%d人%s", "%d%s"),
                                   static_cast<int>(col_active_counts[c]),
                                   is_sorted ? (sort_ascending_ ? " ▲" : " ▼") : "");
-                    dl->AddText(ImVec2(tp.x + 2.0f * scale, tp.y + ImGui::GetTextLineHeight() + 2.0f * scale),
+                    const float row2_y = tp.y + std::max(line_h + 3.0f * scale, 19.0f * scale);
+                    ImFont* cap_font = (fonts.captionFont() != nullptr) ? fonts.captionFont() : ImGui::GetFont();
+                    dl->AddText(cap_font,
+                                cap_font->FontSize,
+                                ImVec2(tp.x + 2.0f * scale, row2_y),
                                 palette.col_text_secondary,
                                 cnt_line);
+                    if (def.requires_tool && icons != nullptr) {
+                        const float tsz = 12.0f * scale;
+                        const float tx = tp.x + avail_w - tsz - 2.0f * scale;
+                        drawLaborSprite(dl,
+                                        icons,
+                                        resolveToolSprite(def.labor_id),
+                                        ImVec2(tx, row2_y),
+                                        ImVec2(tx + tsz, row2_y + tsz),
+                                        palette.col_accent_primary);
+                    }
                     dl->PopClipRect();
 
                     if (hdr_hovered) {
@@ -1453,65 +1758,116 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
                     ImGui::TableNextRow(ImGuiTableRowFlags_None, row_h);
                     ImGui::PushID(row.unit_id);
 
-                    // 冻结列 0：市民姓名 / 压力色条 / 状态徽章 / [定焦]
+                    // 冻结列 0：压力色条 + 22x22 职业微肖像 + 主次排版姓名/职业 + 情绪/伤病/军役微图标 + [定焦]
                     if (ImGui::TableSetColumnIndex(0)) {
                         const ImVec2 p0 = ImGui::GetCursorScreenPos();
                         const float avail_w = std::max(20.0f, ImGui::GetContentRegionAvail().x);
                         ImDrawList* dl = ImGui::GetWindowDrawList();
 
                         // 左侧迷你压力色条
-                        const float bar_w = 4.0f * scale;
+                        const float bar_w = 3.5f * scale;
                         const ImU32 st_col = stressColorU32(row.stress_tier, palette);
                         dl->AddRectFilled(ImVec2(p0.x, p0.y + 2.0f * scale),
                                           ImVec2(p0.x + bar_w, p0.y + row_h - 6.0f * scale),
                                           st_col,
                                           2.0f * scale);
 
+                        float text_x = p0.x + bar_w + 5.0f * scale;
+                        if (icons != nullptr) {
+                            const float portrait_sz = 22.0f * scale;
+                            const float px0 = p0.x + bar_w + 4.0f * scale;
+                            const float py0 = p0.y + std::max(0.0f, (row_h - 4.0f * scale - portrait_sz) * 0.5f);
+                            const ImVec2 pf0(px0, py0);
+                            const ImVec2 pf1(px0 + portrait_sz, py0 + portrait_sz);
+                            dl->AddRectFilled(pf0, pf1, palette.col_surface, 2.0f * scale);
+                            const PortraitSpriteId pid = portraitForUnit("", row.raw_profession, -1, false, 30);
+                            icons->drawPortrait(dl,
+                                                pid,
+                                                ImVec2(pf0.x + 1.0f, pf0.y + 1.0f),
+                                                ImVec2(pf1.x - 1.0f, pf1.y - 1.0f),
+                                                IM_COL32_WHITE);
+                            dl->AddRect(pf0, pf1, palette.col_brass_rim, 2.0f * scale, 0, 1.0f);
+                            text_x = pf1.x + 5.0f * scale;
+                        }
+
                         const float focus_btn_w = row.pos.valid() ? (36.0f * scale) : 0.0f;
-                        const float text_x = p0.x + bar_w + 5.0f * scale;
                         const float text_max_x = p0.x + avail_w - focus_btn_w - (row.pos.valid() ? 3.0f * scale : 0.0f);
 
-                        // 第一行：姓名 + 高亮昵称
+                        // 第一行：粗体质感姓名 + 高亮昵称
                         dl->PushClipRect(ImVec2(text_x, p0.y), ImVec2(std::max(text_x + 4.0f, text_max_x), p0.y + row_h), true);
                         const char* name_cstr = row.display_name.empty()
                             ? uiText(en, "未命名市民", "Unnamed Citizen")
                             : row.display_name.c_str();
-                        dl->AddText(ImVec2(text_x, p0.y + 1.0f * scale), palette.col_text_primary, name_cstr);
+                        ImFont* body_font = (fonts.bodyFont() != nullptr) ? fonts.bodyFont() : ImGui::GetFont();
+                        ImFont* cap_font = (fonts.captionFont() != nullptr) ? fonts.captionFont() : ImGui::GetFont();
+                        const float body_sz = body_font->FontSize;
+                        const float cap_sz = cap_font->FontSize;
+
+                        dl->AddText(body_font, body_sz, ImVec2(text_x, p0.y + 0.5f * scale), palette.col_text_primary, name_cstr);
                         if (!row.nickname.empty()) {
-                            const float name_w = ImGui::CalcTextSize(name_cstr).x;
+                            const float name_w = body_font->CalcTextSizeA(body_sz, FLT_MAX, 0.0f, name_cstr).x;
                             char nick_buf[64];
                             std::snprintf(nick_buf, sizeof(nick_buf), uiText(en, "「%s」", "\"%s\""), row.nickname.c_str());
-                            dl->AddText(ImVec2(text_x + name_w + 3.0f * scale, p0.y + 1.0f * scale),
+                            dl->AddText(cap_font,
+                                        cap_sz,
+                                        ImVec2(text_x + name_w + 3.0f * scale, p0.y + 1.5f * scale),
                                         palette.col_accent_primary,
                                         nick_buf);
                         }
 
-                        // 第二行：状态徽章（军/伤/渴/饿/困）或职业简标
-                        ImVec2 badge_cur(text_x, p0.y + ImGui::GetTextLineHeight() + 1.0f * scale);
-                        bool drew_badge = false;
-                        if (row.in_military) {
-                            drawCompactBadge(dl, badge_cur, uiText(en, "军", "Mil"), palette.col_info, palette, scale);
-                            drew_badge = true;
-                        }
-                        if (row.injured) {
-                            drawCompactBadge(dl, badge_cur, uiText(en, "伤", "Inj"), palette.col_crisis, palette, scale);
-                            drew_badge = true;
-                        }
-                        if (row.thirsty) {
-                            drawCompactBadge(dl, badge_cur, uiText(en, "渴", "Thr"), palette.col_warning, palette, scale);
-                            drew_badge = true;
-                        }
-                        if (row.hungry) {
-                            drawCompactBadge(dl, badge_cur, uiText(en, "饿", "Hng"), palette.col_warning, palette, scale);
-                            drew_badge = true;
-                        }
-                        if (row.drowsy) {
-                            drawCompactBadge(dl, badge_cur, uiText(en, "困", "Slp"), palette.col_info, palette, scale);
-                            drew_badge = true;
-                        }
-                        if (!drew_badge) {
-                            const std::string prof = svToStr(i18n.translateTerm(row.raw_profession, eff_mode));
-                            dl->AddText(badge_cur, palette.col_text_secondary, prof.c_str());
+                        // 第二行：图标化状态（情绪/伤病/军役/生理需求） + 次色缩略职业
+                        const float row2_y = p0.y + body_sz + 0.5f * scale;
+                        const std::string prof = svToStr(i18n.translateTerm(row.raw_profession, eff_mode));
+                        if (icons != nullptr) {
+                            const float msz = 12.0f * scale;
+                            float ix = text_x;
+                            auto drawMiniStatusIcon = [&](IconId iid, ImU32 tint) {
+                                icons->drawIcon(dl, iid, ImVec2(ix, row2_y), ImVec2(ix + msz, row2_y + msz), tint);
+                                ix += msz + 2.5f * scale;
+                            };
+                            drawMiniStatusIcon(stressMoodIcon(row.stress_tier), st_col);
+                            if (row.injured) {
+                                drawMiniStatusIcon(IconId::Wounded, palette.col_crisis);
+                            }
+                            if (row.in_military) {
+                                drawMiniStatusIcon(IconId::Military, palette.col_info);
+                            }
+                            if (row.thirsty) {
+                                drawMiniStatusIcon(IconId::Drink, palette.col_warning);
+                            }
+                            if (row.hungry) {
+                                drawMiniStatusIcon(IconId::Food, palette.col_warning);
+                            }
+                            if (row.drowsy) {
+                                drawMiniStatusIcon(IconId::Bed, palette.col_info);
+                            }
+                            dl->AddText(cap_font, cap_sz, ImVec2(ix + 1.5f * scale, row2_y), palette.col_text_secondary, prof.c_str());
+                        } else {
+                            ImVec2 badge_cur(text_x, row2_y);
+                            bool drew_badge = false;
+                            if (row.in_military) {
+                                drawCompactBadge(dl, badge_cur, uiText(en, "军", "Mil"), palette.col_info, palette, scale);
+                                drew_badge = true;
+                            }
+                            if (row.injured) {
+                                drawCompactBadge(dl, badge_cur, uiText(en, "伤", "Inj"), palette.col_crisis, palette, scale);
+                                drew_badge = true;
+                            }
+                            if (row.thirsty) {
+                                drawCompactBadge(dl, badge_cur, uiText(en, "渴", "Thr"), palette.col_warning, palette, scale);
+                                drew_badge = true;
+                            }
+                            if (row.hungry) {
+                                drawCompactBadge(dl, badge_cur, uiText(en, "饿", "Hng"), palette.col_warning, palette, scale);
+                                drew_badge = true;
+                            }
+                            if (row.drowsy) {
+                                drawCompactBadge(dl, badge_cur, uiText(en, "困", "Slp"), palette.col_info, palette, scale);
+                                drew_badge = true;
+                            }
+                            if (!drew_badge) {
+                                dl->AddText(cap_font, cap_sz, badge_cur, palette.col_text_secondary, prof.c_str());
+                            }
                         }
                         dl->PopClipRect();
 
@@ -1828,12 +2184,15 @@ bool M2LaborMatrix::render(const ImVec2& display_size,
                                             palette.col_warning,
                                             auto_tag);
                             } else if (def.requires_tool) {
-                                const char* tool_tag = laborToolTag(lid, en);
-                                if (tool_tag != nullptr) {
-                                    const ImVec2 tsz = ImGui::CalcTextSize(tool_tag);
-                                    dl->AddText(ImVec2(left_x + (is_active ? 12.0f * scale : 0.0f), mid_y - tsz.y * 0.5f),
-                                                palette.col_accent_primary,
-                                                tool_tag);
+                                if (icons != nullptr) {
+                                    const float tsz = 13.0f * scale;
+                                    const float tx = left_x + (is_active ? 12.0f * scale : 0.0f);
+                                    drawLaborSprite(dl,
+                                                    icons,
+                                                    resolveToolSprite(lid),
+                                                    ImVec2(tx, mid_y - tsz * 0.5f),
+                                                    ImVec2(tx + tsz, mid_y + tsz * 0.5f),
+                                                    palette.col_accent_primary);
                                 } else {
                                     dl->AddCircleFilled(ImVec2(cell_max.x - 4.0f * scale, cell_min.y + 4.0f * scale),
                                                         2.2f * scale,

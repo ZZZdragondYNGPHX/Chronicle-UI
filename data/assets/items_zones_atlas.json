@@ -1,0 +1,391 @@
+{
+  "width": 768,
+  "height": 512,
+  "cell_size": 64,
+  "icons": {
+    "item_bar": {
+      "col": 0,
+      "row": 0
+    },
+    "item_boulder": {
+      "col": 1,
+      "row": 0
+    },
+    "item_ore_economic": {
+      "col": 2,
+      "row": 0
+    },
+    "item_blocks": {
+      "col": 3,
+      "row": 0
+    },
+    "item_wood": {
+      "col": 4,
+      "row": 0
+    },
+    "item_charcoal": {
+      "col": 5,
+      "row": 0
+    },
+    "item_food_meal": {
+      "col": 6,
+      "row": 0
+    },
+    "item_drink_barrel": {
+      "col": 7,
+      "row": 0
+    },
+    "item_seeds": {
+      "col": 8,
+      "row": 0
+    },
+    "item_plant": {
+      "col": 9,
+      "row": 0
+    },
+    "item_meat_fish": {
+      "col": 10,
+      "row": 0
+    },
+    "item_cheese_egg": {
+      "col": 11,
+      "row": 0
+    },
+    "item_weapon": {
+      "col": 0,
+      "row": 1
+    },
+    "item_armor": {
+      "col": 1,
+      "row": 1
+    },
+    "item_ammo": {
+      "col": 2,
+      "row": 1
+    },
+    "item_shield": {
+      "col": 3,
+      "row": 1
+    },
+    "item_furniture": {
+      "col": 4,
+      "row": 1
+    },
+    "item_crafts": {
+      "col": 5,
+      "row": 1
+    },
+    "item_gem": {
+      "col": 6,
+      "row": 1
+    },
+    "item_coins": {
+      "col": 7,
+      "row": 1
+    },
+    "item_leather": {
+      "col": 8,
+      "row": 1
+    },
+    "item_cloth": {
+      "col": 9,
+      "row": 1
+    },
+    "item_sheet": {
+      "col": 10,
+      "row": 1
+    },
+    "item_container": {
+      "col": 11,
+      "row": 1
+    },
+    "item_animals": {
+      "col": 0,
+      "row": 2
+    },
+    "item_corpse": {
+      "col": 1,
+      "row": 2
+    },
+    "item_refuse": {
+      "col": 2,
+      "row": 2
+    },
+    "item_splint": {
+      "col": 3,
+      "row": 2
+    },
+    "item_thread": {
+      "col": 4,
+      "row": 2
+    },
+    "item_crutch": {
+      "col": 5,
+      "row": 2
+    },
+    "item_plaster": {
+      "col": 6,
+      "row": 2
+    },
+    "item_soap": {
+      "col": 7,
+      "row": 2
+    },
+    "slot_weapon": {
+      "col": 8,
+      "row": 2
+    },
+    "slot_shield": {
+      "col": 9,
+      "row": 2
+    },
+    "slot_helm": {
+      "col": 10,
+      "row": 2
+    },
+    "slot_armor": {
+      "col": 11,
+      "row": 2
+    },
+    "slot_legs": {
+      "col": 0,
+      "row": 3
+    },
+    "slot_gloves": {
+      "col": 1,
+      "row": 3
+    },
+    "slot_boots": {
+      "col": 2,
+      "row": 3
+    },
+    "slot_quiver": {
+      "col": 3,
+      "row": 3
+    },
+    "slot_pack": {
+      "col": 4,
+      "row": 3
+    },
+    "slot_flask": {
+      "col": 5,
+      "row": 3
+    },
+    "med_diagnose": {
+      "col": 6,
+      "row": 3
+    },
+    "med_recovery": {
+      "col": 7,
+      "row": 3
+    },
+    "med_immobilize": {
+      "col": 8,
+      "row": 3
+    },
+    "med_dressing": {
+      "col": 9,
+      "row": 3
+    },
+    "med_suture": {
+      "col": 10,
+      "row": 3
+    },
+    "med_crutch": {
+      "col": 11,
+      "row": 3
+    },
+    "rel_spouse": {
+      "col": 0,
+      "row": 4
+    },
+    "rel_family": {
+      "col": 1,
+      "row": 4
+    },
+    "rel_lover": {
+      "col": 2,
+      "row": 4
+    },
+    "rel_friend": {
+      "col": 3,
+      "row": 4
+    },
+    "rel_deity": {
+      "col": 4,
+      "row": 4
+    },
+    "rel_grudge": {
+      "col": 5,
+      "row": 4
+    },
+    "duty_off": {
+      "col": 6,
+      "row": 4
+    },
+    "duty_train": {
+      "col": 7,
+      "row": 4
+    },
+    "duty_defend": {
+      "col": 8,
+      "row": 4
+    },
+    "duty_patrol": {
+      "col": 9,
+      "row": 4
+    },
+    "duty_ready": {
+      "col": 10,
+      "row": 4
+    },
+    "act_focus": {
+      "col": 11,
+      "row": 4
+    },
+    "act_follow": {
+      "col": 0,
+      "row": 5
+    },
+    "act_rename": {
+      "col": 1,
+      "row": 5
+    },
+    "act_copy": {
+      "col": 2,
+      "row": 5
+    },
+    "act_suspend": {
+      "col": 3,
+      "row": 5
+    },
+    "act_deconstruct": {
+      "col": 4,
+      "row": 5
+    },
+    "act_expel": {
+      "col": 5,
+      "row": 5
+    },
+    "zone_meeting": {
+      "col": 6,
+      "row": 5
+    },
+    "zone_bedroom": {
+      "col": 7,
+      "row": 5
+    },
+    "zone_dining": {
+      "col": 8,
+      "row": 5
+    },
+    "zone_dormitory": {
+      "col": 9,
+      "row": 5
+    },
+    "zone_office": {
+      "col": 10,
+      "row": 5
+    },
+    "zone_tomb": {
+      "col": 11,
+      "row": 5
+    },
+    "zone_hospital": {
+      "col": 0,
+      "row": 6
+    },
+    "zone_temple": {
+      "col": 1,
+      "row": 6
+    },
+    "zone_tavern": {
+      "col": 2,
+      "row": 6
+    },
+    "zone_library": {
+      "col": 3,
+      "row": 6
+    },
+    "zone_guildhall": {
+      "col": 4,
+      "row": 6
+    },
+    "zone_pen_pasture": {
+      "col": 5,
+      "row": 6
+    },
+    "zone_pit_pond": {
+      "col": 6,
+      "row": 6
+    },
+    "zone_animal_train": {
+      "col": 7,
+      "row": 6
+    },
+    "zone_water_source": {
+      "col": 8,
+      "row": 6
+    },
+    "zone_gather_fruit": {
+      "col": 9,
+      "row": 6
+    },
+    "zone_sand": {
+      "col": 10,
+      "row": 6
+    },
+    "zone_clay": {
+      "col": 11,
+      "row": 6
+    },
+    "zone_fishing": {
+      "col": 0,
+      "row": 7
+    },
+    "zone_dump": {
+      "col": 1,
+      "row": 7
+    },
+    "zone_barracks": {
+      "col": 2,
+      "row": 7
+    },
+    "zone_archery": {
+      "col": 3,
+      "row": 7
+    },
+    "zone_dungeon": {
+      "col": 4,
+      "row": 7
+    },
+    "noble_mayor": {
+      "col": 5,
+      "row": 7
+    },
+    "noble_manager": {
+      "col": 6,
+      "row": 7
+    },
+    "noble_bookkeeper": {
+      "col": 7,
+      "row": 7
+    },
+    "noble_broker": {
+      "col": 8,
+      "row": 7
+    },
+    "noble_chief_med": {
+      "col": 9,
+      "row": 7
+    },
+    "noble_sheriff": {
+      "col": 10,
+      "row": 7
+    },
+    "noble_baron": {
+      "col": 11,
+      "row": 7
+    }
+  }
+}

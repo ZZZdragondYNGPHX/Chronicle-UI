@@ -22,9 +22,7 @@ constexpr ImGuiWindowFlags kOrdersWindowFlags =
     ImGuiWindowFlags_NoDecoration |
     ImGuiWindowFlags_NoMove |
     ImGuiWindowFlags_NoSavedSettings |
-    ImGuiWindowFlags_NoFocusOnAppearing |
-    ImGuiWindowFlags_NoScrollbar |
-    ImGuiWindowFlags_NoScrollWithMouse;
+    ImGuiWindowFlags_NoFocusOnAppearing;
 
 constexpr ImGuiTableFlags kOrdersTableFlags =
     ImGuiTableFlags_Borders |
@@ -91,23 +89,278 @@ const char* blockerKindLabel(OrderBlockerKind kind, bool en) noexcept {
     return uiText(en, "未知阻塞", "Unknown Blocker");
 }
 
+struct OrderSpriteSpec {
+    ItemZoneSpriteId item_zone = ItemZoneSpriteId::Count;
+    BuildingSpriteId building = BuildingSpriteId::Count;
+    IconId icon = IconId::Count;
+
+    static constexpr OrderSpriteSpec fromItemZone(ItemZoneSpriteId id) noexcept {
+        return OrderSpriteSpec{id, BuildingSpriteId::Count, IconId::Count};
+    }
+    static constexpr OrderSpriteSpec fromBuilding(BuildingSpriteId id) noexcept {
+        return OrderSpriteSpec{ItemZoneSpriteId::Count, id, IconId::Count};
+    }
+    static constexpr OrderSpriteSpec fromIcon(IconId id) noexcept {
+        return OrderSpriteSpec{ItemZoneSpriteId::Count, BuildingSpriteId::Count, id};
+    }
+};
+
+inline char asciiLowerM3(char c) noexcept {
+    return (c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c;
+}
+
+bool containsCI(std::string_view haystack, std::string_view needle) noexcept {
+    if (needle.empty()) {
+        return true;
+    }
+    if (haystack.size() < needle.size()) {
+        return false;
+    }
+    const size_t limit = haystack.size() - needle.size();
+    for (size_t i = 0; i <= limit; ++i) {
+        size_t j = 0;
+        while (j < needle.size() && asciiLowerM3(haystack[i + j]) == asciiLowerM3(needle[j])) {
+            ++j;
+        }
+        if (j == needle.size()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool drawOrderSprite(ImDrawList* dl,
+                     const IconAtlas* icons,
+                     const OrderSpriteSpec& sp,
+                     ImVec2 p0,
+                     ImVec2 p1,
+                     ImU32 icon_tint) {
+    if (dl == nullptr || icons == nullptr) {
+        return false;
+    }
+    if (sp.item_zone != ItemZoneSpriteId::Count) {
+        icons->drawItemZoneIcon(dl, sp.item_zone, p0, p1, IM_COL32_WHITE);
+        return true;
+    }
+    if (sp.building != BuildingSpriteId::Count) {
+        icons->drawBuildingIcon(dl, sp.building, p0, p1, IM_COL32_WHITE);
+        return true;
+    }
+    if (sp.icon != IconId::Count) {
+        icons->drawIcon(dl, sp.icon, p0, p1, icon_tint);
+        return true;
+    }
+    return false;
+}
+
+IconId boardStateIcon(OrderBoardState st) noexcept {
+    switch (st) {
+        case OrderBoardState::Executing:        return IconId::Play;
+        case OrderBoardState::Queued:           return IconId::SpeedFast;
+        case OrderBoardState::Blocked:          return IconId::AlertCrisis;
+        case OrderBoardState::WaitingCondition: return IconId::Pause;
+        case OrderBoardState::Unvalidated:      return IconId::AlertWarning;
+    }
+    return IconId::AlertWarning;
+}
+
+OrderSpriteSpec resolveOrderSprite(const WorkOrderCard& order) noexcept {
+    auto hasAny = [&](std::string_view needle) noexcept -> bool {
+        return containsCI(order.raw_job_key, needle) ||
+               containsCI(order.title, needle) ||
+               containsCI(order.reaction_name, needle);
+    };
+    auto hasWs = [&](std::string_view needle) noexcept -> bool {
+        return containsCI(order.workshop_name, needle);
+    };
+
+    if (hasAny("brew") || hasAny("drink") || hasAny("酿酒") || hasAny("酒"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemDrinkBarrel);
+    if (hasAny("meal") || hasAny("cook") || hasAny("熟食") || hasAny("餐"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemFoodMeal);
+    if (hasAny("charcoal") || hasAny("coke") || hasAny("coal") || hasAny("木炭") || hasAny("焦炭"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCharcoal);
+    if (hasAny("bed") || hasAny("木床") || hasAny("床"))
+        return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnBed);
+    if (hasAny("bin") || hasAny("chest") || hasAny("box") || hasAny("箱"))
+        return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnBox);
+    if (hasAny("barrel") || hasAny("pot") || hasAny("bag") || hasAny("桶") || hasAny("容器"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemContainer);
+    if (hasAny("block") || hasAny("brick") || hasAny("石砖") || hasAny("砖"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemBlocks);
+    if (hasAny("bolt") || hasAny("arrow") || hasAny("ammo") || hasAny("箭") || hasAny("弹药"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemAmmo);
+    if (hasAny("shield") || hasAny("buckler") || hasAny("盾"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemShield);
+    if (hasAny("weapon") || hasAny("sword") || hasAny("axe") || hasAny("mace") || hasAny("spear") ||
+        hasAny("hammer") || hasAny("crossbow") || hasAny("pick") || hasAny("武器") || hasAny("剑") ||
+        hasAny("斧") || hasAny("弩"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemWeapon);
+    if (hasAny("armor") || hasAny("helm") || hasAny("breastplate") || hasAny("mail") || hasAny("greaves") ||
+        hasAny("gauntlet") || hasAny("boot") || hasAny("甲") || hasAny("盔") || hasAny("靴"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemArmor);
+    if (hasAny("table") || hasAny("桌"))   return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnTable);
+    if (hasAny("chair") || hasAny("throne") || hasAny("椅")) return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnChair);
+    if (hasAny("door") || hasAny("门"))    return OrderSpriteSpec::fromBuilding(BuildingSpriteId::DoorDoor);
+    if (hasAny("coffin") || hasAny("casket") || hasAny("棺")) return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnCoffin);
+    if (hasAny("cabinet") || hasAny("柜")) return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnCabinet);
+    if (hasAny("statue") || hasAny("雕像")) return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnStatue);
+    if (hasAny("cage") || hasAny("笼"))    return OrderSpriteSpec::fromBuilding(BuildingSpriteId::DoorCage);
+    if (hasAny("mechanism") || hasAny("gear") || hasAny("机械") || hasAny("齿轮"))
+        return OrderSpriteSpec::fromBuilding(BuildingSpriteId::MechGear);
+    if (hasAny("gem") || hasAny("jewel") || hasAny("宝石"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemGem);
+    if (hasAny("craft") || hasAny("goblet") || hasAny("mug") || hasAny("工艺"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCrafts);
+    if (hasAny("smelt") || hasAny("bar") || hasAny("熔炼") || hasAny("锭"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemBar);
+    if (hasAny("cloth") || hasAny("robe") || hasAny("tunic") || hasAny("trouser") || hasAny("布") || hasAny("衣"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCloth);
+    if (hasAny("leather") || hasAny("tan") || hasAny("皮"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemLeather);
+    if (hasAny("soap") || hasAny("肥皂"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemSoap);
+    if (hasAny("splint") || hasAny("夹板"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemSplint);
+    if (hasAny("crutch") || hasAny("拐杖"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCrutch);
+    if (hasAny("plaster") || hasAny("石膏"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemPlaster);
+    if (hasAny("thread") || hasAny("线"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemThread);
+    if (hasAny("cheese") || hasAny("奶酪"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCheeseEgg);
+    if (hasAny("butcher") || hasAny("meat") || hasAny("fish") || hasAny("屠宰") || hasAny("鱼"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemMeatFish);
+
+    // 按车间名兜底
+    if (hasWs("carpenter") || hasWs("木工")) return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsCarpenter);
+    if (hasWs("mason") || hasWs("石工"))     return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsMason);
+    if (hasWs("metal") || hasWs("forge") || hasWs("锻")) return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsMetalsmith);
+    if (hasWs("smelt") || hasWs("熔炉"))     return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurSmelter);
+    if (hasWs("kiln") || hasWs("窑"))        return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurKiln);
+    if (hasWs("glass") || hasWs("玻璃"))     return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurGlass);
+    if (hasWs("still") || hasWs("酿酒"))     return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsStill);
+    if (hasWs("kitchen") || hasWs("厨房"))   return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsKitchen);
+    if (hasWs("craft") || hasWs("工艺"))     return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsCraftsdwarf);
+    if (hasWs("jewel") || hasWs("珠宝"))     return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsJeweler);
+    if (hasWs("mechan") || hasWs("机械"))    return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsMechanic);
+    if (hasWs("cloth") || hasWs("裁缝"))     return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsClothier);
+    if (hasWs("leather") || hasWs("制革"))   return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsLeatherworks);
+    if (hasWs("bowyer") || hasWs("制弓"))    return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsBowyer);
+    if (hasWs("farmer") || hasWs("农"))      return OrderSpriteSpec::fromBuilding(BuildingSpriteId::WsFarmer);
+    return OrderSpriteSpec::fromIcon(IconId::Orders);
+}
+
+OrderSpriteSpec resolveConditionItemSprite(const OrderItemConditionView& cond) noexcept {
+    const std::string_view k = cond.item_key;
+    const std::string_view s = cond.summary;
+    auto has = [&](std::string_view n) noexcept -> bool {
+        return containsCI(k, n) || containsCI(s, n);
+    };
+    if (has("drink") || has("酒"))           return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemDrinkBarrel);
+    if (has("food") || has("meal") || has("食")) return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemFoodMeal);
+    if (has("charcoal") || has("coal") || has("fuel") || has("炭")) return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCharcoal);
+    if (has("wood") || has("log") || has("木"))  return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemWood);
+    if (has("bed") || has("床"))             return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnBed);
+    if (has("bin") || has("box") || has("箱")) return OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnBox);
+    if (has("barrel") || has("pot") || has("container") || has("桶") || has("容器"))
+        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemContainer);
+    if (has("block") || has("砖"))           return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemBlocks);
+    if (has("bar") || has("metal") || has("锭")) return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemBar);
+    if (has("boulder") || has("stone") || has("石")) return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemBoulder);
+    if (has("plant") || has("植物"))         return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemPlant);
+    if (has("seed") || has("种"))            return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemSeeds);
+    if (has("weapon") || has("武器"))        return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemWeapon);
+    if (has("armor") || has("甲"))           return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemArmor);
+    if (has("shield") || has("盾"))          return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemShield);
+    if (has("ammo") || has("bolt") || has("箭")) return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemAmmo);
+    if (has("cloth") || has("布"))           return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCloth);
+    if (has("leather") || has("皮"))         return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemLeather);
+    if (has("gem") || has("宝石"))           return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemGem);
+    if (has("soap") || has("肥皂"))          return OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemSoap);
+    return OrderSpriteSpec::fromItemZone(itemZoneSpriteForStockCategory(k));
+}
+
+void drawIconStatusPill(ImDrawList* dl,
+                        ImVec2 pos,
+                        IconId icon,
+                        const IconAtlas* icons,
+                        const char* text,
+                        ImU32 accent_col,
+                        const ThemePalette& palette,
+                        float scale,
+                        ImVec2* out_size) {
+    if (icons == nullptr || icon == IconId::Count) {
+        drawStatusPill(dl, pos, text, accent_col, palette, scale, out_size);
+        return;
+    }
+    const ImVec2 txt_sz = ImGui::CalcTextSize(text);
+    const float icon_sz = 12.0f * scale;
+    const float icon_gap = 4.0f * scale;
+    const float pad_x = 6.0f * scale;
+    const float pad_y = 2.0f * scale;
+    const float pill_w = pad_x * 2.0f + icon_sz + icon_gap + txt_sz.x;
+    const float pill_h = std::max(icon_sz, txt_sz.y) + pad_y * 2.0f;
+    const ImVec2 p0(std::floor(pos.x), std::floor(pos.y));
+    const ImVec2 p1(p0.x + std::ceil(pill_w), p0.y + std::ceil(pill_h));
+
+    const ImVec4 af = ImGui::ColorConvertU32ToFloat4(accent_col);
+    const ImU32 fill = ImGui::ColorConvertFloat4ToU32(
+        ImVec4(af.x * 0.22f + palette.surface_container.x * 0.78f,
+               af.y * 0.22f + palette.surface_container.y * 0.78f,
+               af.z * 0.22f + palette.surface_container.z * 0.78f,
+               0.96f));
+    const float rounding = std::min(palette.radius_chip, pill_h * 0.35f);
+    dl->AddRectFilled(p0, p1, fill, rounding);
+    dl->AddRect(p0, p1, accent_col, rounding, 0, 1.0f);
+
+    const float cy = (p0.y + p1.y) * 0.5f;
+    const float ix = p0.x + pad_x;
+    icons->drawIcon(dl, icon, ImVec2(ix, cy - icon_sz * 0.5f), ImVec2(ix + icon_sz, cy + icon_sz * 0.5f), accent_col);
+    dl->AddText(ImVec2(ix + icon_sz + icon_gap, cy - txt_sz.y * 0.5f), palette.col_text_primary, text);
+
+    if (out_size != nullptr) {
+        *out_size = ImVec2(p1.x - p0.x, p1.y - p0.y);
+    }
+}
+
+float calcFilterChipWidthM3(const char* label, bool has_icon, float scale) {
+    const char* text = (label != nullptr) ? label : "";
+    const float icon_sz = 13.0f * scale;
+    const float gap = (has_icon && text[0] != '\0') ? (5.0f * scale) : 0.0f;
+    const float pad_x = 10.0f * scale;
+    return pad_x * 2.0f + (has_icon ? icon_sz : 0.0f) + gap + ImGui::CalcTextSize(text).x;
+}
+
+void flowSameLineM3(float next_item_w, float spacing) {
+    const float win_right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+    const float rem = win_right - ImGui::GetItemRectMax().x;
+    if (rem >= next_item_w + spacing) {
+        ImGui::SameLine(0.0f, spacing);
+    }
+}
+
 struct QuickTemplateSpec {
     OrderQuickTemplate tpl;
     const char* zh_label;
     const char* en_label;
+    const char* zh_short;
+    const char* en_short;
+    OrderSpriteSpec sprite;
     int32_t default_amount;
     int32_t default_threshold;
     OrderFrequency default_freq;
 };
 
 constexpr QuickTemplateSpec kQuickTemplates[] = {
-    {OrderQuickTemplate::BrewDrinksFromPlants, "植物酿酒 (维持酒水)", "Brew Drinks from Plants", 20, 80, OrderFrequency::Daily},
-    {OrderQuickTemplate::PrepareLavishMeals,   "丰盛熟食 (维持食物)", "Prepare Lavish Meals",    15, 60, OrderFrequency::Daily},
-    {OrderQuickTemplate::MakeCharcoal,         "烧制木炭 (维持燃料)", "Make Charcoal",           10, 30, OrderFrequency::Daily},
-    {OrderQuickTemplate::ConstructWoodenBeds,  "木床维持 (保障床位)", "Construct Wooden Beds",   5,  5,  OrderFrequency::Monthly},
-    {OrderQuickTemplate::ConstructWoodenBins,  "木储物箱 (保障收纳)", "Construct Wooden Bins",   5,  10, OrderFrequency::Monthly},
-    {OrderQuickTemplate::MakeWoodenBarrels,    "木桶维持 (保障容器)", "Make Wooden Barrels",     5,  10, OrderFrequency::Monthly},
-    {OrderQuickTemplate::ConstructRockBlocks,  "石砖维持 (保障建材)", "Construct Rock Blocks",   20, 40, OrderFrequency::Daily},
+    {OrderQuickTemplate::BrewDrinksFromPlants, "植物酿酒 (维持酒水)", "Brew Drinks from Plants", "酿酒", "Brew",    OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemDrinkBarrel), 20, 80, OrderFrequency::Daily},
+    {OrderQuickTemplate::PrepareLavishMeals,   "丰盛熟食 (维持食物)", "Prepare Lavish Meals",    "熟食", "Meals",   OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemFoodMeal),    15, 60, OrderFrequency::Daily},
+    {OrderQuickTemplate::MakeCharcoal,         "烧制木炭 (维持燃料)", "Make Charcoal",           "木炭", "Coal",    OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemCharcoal),    10, 30, OrderFrequency::Daily},
+    {OrderQuickTemplate::ConstructWoodenBeds,  "木床维持 (保障床位)", "Construct Wooden Beds",   "木床", "Beds",    OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnBed),         5,  5,  OrderFrequency::Monthly},
+    {OrderQuickTemplate::ConstructWoodenBins,  "木储物箱 (保障收纳)", "Construct Wooden Bins",   "木箱", "Bins",    OrderSpriteSpec::fromBuilding(BuildingSpriteId::FurnBox),         5,  10, OrderFrequency::Monthly},
+    {OrderQuickTemplate::MakeWoodenBarrels,    "木桶维持 (保障容器)", "Make Wooden Barrels",     "木桶", "Barrels", OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemContainer),   5,  10, OrderFrequency::Monthly},
+    {OrderQuickTemplate::ConstructRockBlocks,  "石砖维持 (保障建材)", "Construct Rock Blocks",   "石砖", "Blocks",  OrderSpriteSpec::fromItemZone(ItemZoneSpriteId::ItemBlocks),      20, 40, OrderFrequency::Daily},
 };
 
 const QuickTemplateSpec& getQuickTemplateSpec(OrderQuickTemplate tpl) noexcept {
@@ -378,25 +631,93 @@ void M3WorkOrders::applyOptimisticReorder(const WorkOrdersSnapshot& orders,
 
 void M3WorkOrders::renderQuickCreateBar(float scale,
                                         const WorkOrdersSnapshot& orders,
+                                        const FontManager& fonts,
                                         const ThemePalette& palette,
+                                        const IconAtlas* icons,
                                         std::vector<UiCommand>& out_commands) {
     const bool en = t_m3_en;
     const float avail_w = ImGui::GetContentRegionAvail().x;
-    const bool compact = (avail_w < 840.0f * scale);
 
     ImGui::PushStyleColor(ImGuiCol_ChildBg, palette.surface_container);
-    const float bar_h = compact ? (62.0f * scale) : (34.0f * scale);
     if (ImGui::BeginChild("##M3QuickCreateBar",
-                          ImVec2(0.0f, bar_h),
-                          ImGuiChildFlags_Borders,
+                          ImVec2(0.0f, 0.0f),
+                          ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY,
                           ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) {
+        // 第一行：7 大高频补货图文快捷卡片（流式自动换行，一秒辨识）
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(palette.accent_primary, "%s", uiText(en, "快速维持:", "Quick Standing:"));
+        ImGui::TextColored(palette.accent_primary, "%s", uiText(en, "快捷补货:", "Quick Restock:"));
 
-        ImGui::SameLine(0.0f, 6.0f * scale);
+        for (size_t i = 0; i < sizeof(kQuickTemplates) / sizeof(kQuickTemplates[0]); ++i) {
+            const auto& sp = kQuickTemplates[i];
+            const char* short_lbl = uiText(en, sp.zh_short, sp.en_short);
+            const char* full_lbl = uiText(en, sp.zh_label, sp.en_label);
+            const bool active = (quick_template_ == sp.tpl);
+
+            const float icon_sz = (icons != nullptr) ? (20.0f * scale) : 0.0f;
+            const float gap = (icons != nullptr) ? (5.0f * scale) : 0.0f;
+            const ImVec2 txt_sz = ImGui::CalcTextSize(short_lbl);
+            const float pad_x = 8.0f * scale;
+            const float card_w = std::max(64.0f * scale, pad_x * 2.0f + icon_sz + gap + txt_sz.x);
+            const float card_h = 26.0f * scale;
+
+            flowSameLineM3(card_w, 5.0f * scale);
+
+            char card_id[48];
+            std::snprintf(card_id, sizeof(card_id), "##QuickTplCard_%zu", i);
+            const bool clicked = ImGui::InvisibleButton(card_id, ImVec2(card_w, card_h));
+            const bool hovered = ImGui::IsItemHovered();
+            if (clicked) {
+                quick_template_ = sp.tpl;
+                quick_amount_ = sp.default_amount;
+                quick_threshold_ = sp.default_threshold;
+                quick_freq_ = sp.default_freq;
+            }
+
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const ImVec2 p0 = ImGui::GetItemRectMin();
+            const ImVec2 p1 = ImGui::GetItemRectMax();
+            const float rounding = palette.radius_card;
+            const ImU32 bg = active
+                ? palette.col_accent_container
+                : (hovered ? palette.col_surface_high : palette.col_surface_low);
+            const ImU32 rim = active
+                ? palette.col_accent_primary
+                : (hovered ? palette.col_outline_strong : palette.col_outline_subtle);
+            dl->AddRectFilled(p0, p1, bg, rounding);
+            dl->AddRect(p0, p1, rim, rounding, 0, active ? 1.5f : 1.0f);
+
+            float cx = p0.x + pad_x;
+            const float cy = (p0.y + p1.y) * 0.5f;
+            if (icons != nullptr) {
+                drawOrderSprite(dl,
+                                icons,
+                                sp.sprite,
+                                ImVec2(cx, cy - icon_sz * 0.5f),
+                                ImVec2(cx + icon_sz, cy + icon_sz * 0.5f),
+                                palette.col_text_primary);
+                cx += icon_sz + gap;
+            }
+            dl->AddText(ImVec2(cx, cy - txt_sz.y * 0.5f),
+                        active ? palette.col_on_accent_container : palette.col_text_primary,
+                        short_lbl);
+
+            if (hovered) {
+                ImGui::BeginTooltip();
+                ImGui::TextColored(palette.accent_primary, "%s", full_lbl);
+                ImGui::TextColored(palette.text_secondary,
+                                   uiText(en, "默认单批 %d · 阈值 <= %d · 周期 %s", "Default Batch %d · Stock <= %d · %s"),
+                                   sp.default_amount,
+                                   sp.default_threshold,
+                                   frequencyLabel(sp.default_freq, en));
+                ImGui::EndTooltip();
+            }
+        }
+
+        // 第二行：模板下拉 + 单批 / 阈值 / 周期 + 创建主按钮（全流式换行）
         const QuickTemplateSpec& cur_spec = getQuickTemplateSpec(quick_template_);
         const char* cur_tpl_lbl = uiText(en, cur_spec.zh_label, cur_spec.en_label);
-        ImGui::SetNextItemWidth(std::min(210.0f * scale, std::max(140.0f * scale, avail_w * 0.24f)));
+        const float combo_w = std::min(210.0f * scale, std::max(140.0f * scale, avail_w * 0.24f));
+        ImGui::SetNextItemWidth(combo_w);
         if (ImGui::BeginCombo("##QuickTplCombo", cur_tpl_lbl)) {
             for (const auto& sp : kQuickTemplates) {
                 const bool sel = (sp.tpl == quick_template_);
@@ -413,24 +734,25 @@ void M3WorkOrders::renderQuickCreateBar(float scale,
             ImGui::EndCombo();
         }
 
-        if (!compact) {
-            ImGui::SameLine(0.0f, 8.0f * scale);
-        }
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "单批", "Batch"));
-        ImGui::SameLine(0.0f, 4.0f * scale);
         const auto& input_style = ImGui::GetStyle();
         const float quantity_width = ImGui::CalcTextSize("99999").x +
             2.0f * input_style.FramePadding.x +
             2.0f * (ImGui::GetFrameHeight() + input_style.ItemInnerSpacing.x);
+
+        const char* batch_lbl = uiText(en, "单批", "Batch");
+        flowSameLineM3(ImGui::CalcTextSize(batch_lbl).x + 4.0f * scale + quantity_width, 8.0f * scale);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(palette.text_secondary, "%s", batch_lbl);
+        ImGui::SameLine(0.0f, 4.0f * scale);
         ImGui::SetNextItemWidth(quantity_width);
         if (ImGui::InputInt("##QuickAmt", &quick_amount_, 1, 5)) {
             quick_amount_ = std::clamp(quick_amount_, 1, kMaxOrderAmount);
         }
 
-        ImGui::SameLine(0.0f, 8.0f * scale);
+        const char* thresh_lbl = uiText(en, "至多 (<=)", "At Most (<=)");
+        flowSameLineM3(ImGui::CalcTextSize(thresh_lbl).x + 4.0f * scale + quantity_width, 8.0f * scale);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "至多 (<=)", "At Most (<=)"));
+        ImGui::TextColored(palette.text_secondary, "%s", thresh_lbl);
         ImGui::SameLine(0.0f, 4.0f * scale);
         ImGui::SetNextItemWidth(quantity_width);
         if (ImGui::InputInt("##QuickThreshold", &quick_threshold_, 5, 20)) {
@@ -442,11 +764,13 @@ void M3WorkOrders::renderQuickCreateBar(float scale,
                                            "Trigger automatically when available stock is at most (<=) this value; 0 disables threshold"));
         }
 
-        ImGui::SameLine(0.0f, 8.0f * scale);
+        const char* freq_lbl = uiText(en, "周期", "Cycle");
+        const float freq_combo_w = 74.0f * scale;
+        flowSameLineM3(ImGui::CalcTextSize(freq_lbl).x + 4.0f * scale + freq_combo_w, 8.0f * scale);
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(palette.text_secondary, "%s", uiText(en, "周期", "Cycle"));
+        ImGui::TextColored(palette.text_secondary, "%s", freq_lbl);
         ImGui::SameLine(0.0f, 4.0f * scale);
-        ImGui::SetNextItemWidth(74.0f * scale);
+        ImGui::SetNextItemWidth(freq_combo_w);
         if (ImGui::BeginCombo("##QuickFreqCombo", frequencyLabel(quick_freq_, en))) {
             constexpr OrderFrequency kFreqs[] = {
                 OrderFrequency::OneTime,
@@ -467,15 +791,33 @@ void M3WorkOrders::renderQuickCreateBar(float scale,
             ImGui::EndCombo();
         }
 
-        ImGui::SameLine(0.0f, 10.0f * scale);
-        ImGui::PushStyleColor(ImGuiCol_Button, palette.healthy_container);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                              ImVec4(palette.healthy.x * 0.42f + palette.surface_container.x * 0.58f,
-                                     palette.healthy.y * 0.42f + palette.surface_container.y * 0.58f,
-                                     palette.healthy.z * 0.42f + palette.surface_container.z * 0.58f,
-                                     1.0f));
-        ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
-        if (ImGui::Button(uiText(en, "＋ 创建维持工单", "+ Create Standing Order"))) {
+        const char* create_lbl = uiText(en, "＋ 创建维持工单", "+ Create Standing Order");
+        const float create_w = ImGui::CalcTextSize(create_lbl).x + (icons != nullptr ? 42.0f * scale : 20.0f * scale);
+        flowSameLineM3(create_w, 10.0f * scale);
+        bool create_clicked = false;
+        if (icons != nullptr) {
+            create_clicked = iconActionButton(create_lbl,
+                                              IconId::Orders,
+                                              create_lbl,
+                                              true,
+                                              palette.col_healthy,
+                                              *icons,
+                                              fonts,
+                                              palette,
+                                              scale,
+                                              ImVec2(0.0f, ImGui::GetFrameHeight()));
+        } else {
+            ImGui::PushStyleColor(ImGuiCol_Button, palette.healthy_container);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                                  ImVec4(palette.healthy.x * 0.42f + palette.surface_container.x * 0.58f,
+                                         palette.healthy.y * 0.42f + palette.surface_container.y * 0.58f,
+                                         palette.healthy.z * 0.42f + palette.surface_container.z * 0.58f,
+                                         1.0f));
+            ImGui::PushStyleColor(ImGuiCol_Border, palette.healthy);
+            create_clicked = ImGui::Button(create_lbl);
+            ImGui::PopStyleColor(3);
+        }
+        if (create_clicked) {
             UiCommand cmd{};
             cmd.type = CommandType::CreateQuickWorkOrder;
             cmd.order_template = quick_template_;
@@ -489,7 +831,6 @@ void M3WorkOrders::renderQuickCreateBar(float scale,
             feedback_msg_ = std::string(uiText(en, "已提交创建维持工单: ", "Submitted standing order: ")) + cur_tpl_lbl;
             feedback_expire_time_ = ImGui::GetTime() + 4.0;
         }
-        ImGui::PopStyleColor(3);
         if (ImGui::IsItemHovered() && !orders.has_appointed_manager) {
             ImGui::SetTooltip("%s", uiText(en,
                                            "提示：工单可先入队，但任命总管并配置办公桌后才会自动审批执行",
@@ -507,6 +848,7 @@ void M3WorkOrders::renderQueuePane(float width,
                                    const ModConfig& config,
                                    const I18nManager& i18n,
                                    const ThemePalette& palette,
+                                   const IconAtlas* icons,
                                    std::vector<UiCommand>& out_commands) {
     const bool en = i18n.isEnglishUi();
     const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
@@ -641,7 +983,7 @@ void M3WorkOrders::renderQueuePane(float width,
                 }
                 ImGui::EndDisabled();
 
-                // 列 1: 工单标题（整行点击选中 + 拖拽目标探测）
+                // 列 1: 产物/车间 20x20 图标 + 工单标题（整行点击选中 + 拖拽目标探测）
                 ImGui::TableSetColumnIndex(1);
                 const std::string title_str = svToStr(
                     i18n.translateTerm(order.title.empty() ? std::string_view(order.raw_job_key)
@@ -649,6 +991,21 @@ void M3WorkOrders::renderQueuePane(float width,
                                        eff_mode));
 
                 const ImVec2 row_min_screen = ImGui::GetCursorScreenPos();
+                if (icons != nullptr) {
+                    const float isz = 20.0f * scale;
+                    const ImVec2 ip0(row_min_screen.x, row_min_screen.y + 1.0f * scale);
+                    const ImVec2 ip1(ip0.x + isz, ip0.y + isz);
+                    ImDrawList* dl = ImGui::GetWindowDrawList();
+                    dl->AddRectFilled(ip0, ip1, palette.col_surface, 2.0f * scale);
+                    drawOrderSprite(dl,
+                                    icons,
+                                    resolveOrderSprite(order),
+                                    ImVec2(ip0.x + 1.0f, ip0.y + 1.0f),
+                                    ImVec2(ip1.x - 1.0f, ip1.y - 1.0f),
+                                    palette.col_text_primary);
+                    dl->AddRect(ip0, ip1, palette.col_outline_subtle, 2.0f * scale, 0, 1.0f);
+                    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + isz + 5.0f * scale);
+                }
                 if (ImGui::Selectable(title_str.c_str(),
                                       is_selected,
                                       ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap,
@@ -729,18 +1086,20 @@ void M3WorkOrders::renderQueuePane(float width,
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextColored(palette.text_secondary, "%s", frequencyLabel(effectiveFrequency(order), en));
 
-                // 列 4: 五态药丸 + 根因徽章
+                // 列 4: 带语义图标的五态药丸 + 根因徽章
                 ImGui::TableSetColumnIndex(4);
                 const ImU32 st_col = boardStateColorU32(order.board_state, palette);
                 const ImVec2 pill_pos = ImGui::GetCursorScreenPos();
                 ImVec2 pill_sz{};
-                drawStatusPill(ImGui::GetWindowDrawList(),
-                               ImVec2(pill_pos.x, pill_pos.y + 1.0f * scale),
-                               boardStateLabel(order.board_state, en),
-                               st_col,
-                               palette,
-                               scale,
-                               &pill_sz);
+                drawIconStatusPill(ImGui::GetWindowDrawList(),
+                                   ImVec2(pill_pos.x, pill_pos.y + 1.0f * scale),
+                                   boardStateIcon(order.board_state),
+                                   icons,
+                                   boardStateLabel(order.board_state, en),
+                                   st_col,
+                                   palette,
+                                   scale,
+                                   &pill_sz);
                 ImGui::Dummy(ImVec2(pill_sz.x, pill_sz.y + 2.0f * scale));
 
                 if (!order.blocker_reason.empty()) {
@@ -812,6 +1171,7 @@ void M3WorkOrders::renderDetailPane(float width,
                                     const I18nManager& i18n,
                                     const FontManager& fonts,
                                     const ThemePalette& palette,
+                                    const IconAtlas* icons,
                                     std::vector<UiCommand>& out_commands) {
     const bool en = i18n.isEnglishUi();
     const GlossaryMode eff_mode = i18n.effectiveGlossaryMode(config.glossary_mode);
@@ -863,82 +1223,139 @@ void M3WorkOrders::renderDetailPane(float width,
                                                    : std::string_view(order.title),
                                eff_mode));
 
-        // 1) 工单标题与状态徽章
-        if (fonts.titleFont() != nullptr) {
-            ImGui::PushFont(fonts.titleFont());
+        // 1) 顶部工单名片卡（产物/车间图标 + 标题 + 语义图标状态药丸 + 进度统计）
+        {
+            const ImVec2 hdr_p0 = ImGui::GetCursorScreenPos();
+            const float card_w = std::max(120.0f * scale, ImGui::GetContentRegionAvail().x);
+            ImDrawList* dl = ImGui::GetWindowDrawList();
+            const float pad = 8.0f * scale;
+            const float sprite_sz = (icons != nullptr) ? (30.0f * scale) : 0.0f;
+
+            ImGui::BeginGroup();
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + pad);
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + pad * 0.75f);
+
+            if (icons != nullptr) {
+                const ImVec2 sp0 = ImGui::GetCursorScreenPos();
+                const ImVec2 sp1(sp0.x + sprite_sz, sp0.y + sprite_sz);
+                dl->AddRectFilled(sp0, sp1, palette.col_surface, 2.5f * scale);
+                drawOrderSprite(dl,
+                                icons,
+                                resolveOrderSprite(order),
+                                ImVec2(sp0.x + 2.0f * scale, sp0.y + 2.0f * scale),
+                                ImVec2(sp1.x - 2.0f * scale, sp1.y - 2.0f * scale),
+                                palette.col_text_primary);
+                dl->AddRect(sp0, sp1, palette.col_brass_rim, 2.5f * scale, 0, 1.25f);
+                ImGui::Dummy(ImVec2(sprite_sz, sprite_sz));
+                ImGui::SameLine(0.0f, 8.0f * scale);
+            }
+
+            ImGui::BeginGroup();
+            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + std::max(80.0f * scale, card_w - sprite_sz - pad * 3.0f));
+            if (fonts.titleFont() != nullptr) {
+                ImGui::PushFont(fonts.titleFont());
+            }
+            ImGui::TextColored(palette.text_primary, "#%d  %s", order.order_id, title_str.c_str());
+            if (fonts.titleFont() != nullptr) {
+                ImGui::PopFont();
+            }
+            ImGui::PopTextWrapPos();
+
+            const ImVec2 pill_pos = ImGui::GetCursorScreenPos();
+            ImVec2 pill_sz{};
+            drawIconStatusPill(dl,
+                               pill_pos,
+                               boardStateIcon(order.board_state),
+                               icons,
+                               boardStateLabel(order.board_state, en),
+                               boardStateColorU32(order.board_state, palette),
+                               palette,
+                               scale,
+                               &pill_sz);
+            ImGui::Dummy(pill_sz);
+
+            char kpi_buf[96];
+            std::snprintf(kpi_buf,
+                          sizeof(kpi_buf),
+                          uiText(en, "进行中: %d · 挂起: %d · 剩余: %d", "Active: %d · Suspended: %d · Left: %d"),
+                          order.active_job_count,
+                          order.suspended_job_count,
+                          static_cast<int>(order.amount_left));
+            flowSameLineM3(ImGui::CalcTextSize(kpi_buf).x + pad, 8.0f * scale);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(palette.text_secondary, "%s", kpi_buf);
+
+            if (!order.reaction_name.empty()) {
+                const std::string react_tr = svToStr(i18n.translateTerm(order.reaction_name, eff_mode));
+                ImGui::TextColored(palette.text_secondary, uiText(en, "反应配方: %s", "Reaction: %s"), react_tr.c_str());
+            }
+            ImGui::EndGroup();
+            ImGui::Dummy(ImVec2(0.0f, pad * 0.6f));
+            ImGui::EndGroup();
+
+            const ImVec2 hdr_p1(hdr_p0.x + card_w, std::max(hdr_p0.y + 44.0f * scale, ImGui::GetItemRectMax().y));
+            dl->AddRect(hdr_p0, hdr_p1, palette.col_outline_subtle, palette.radius_card, 0, 1.0f);
+            dl->AddLine(ImVec2(hdr_p0.x + 2.0f, hdr_p0.y + 1.0f),
+                        ImVec2(hdr_p1.x - 2.0f, hdr_p0.y + 1.0f),
+                        palette.col_brass_rim,
+                        1.0f);
         }
-        ImGui::TextWrapped("#%d  %s", order.order_id, title_str.c_str());
-        if (fonts.titleFont() != nullptr) {
-            ImGui::PopFont();
-        }
 
-        const ImVec2 pill_pos = ImGui::GetCursorScreenPos();
-        ImVec2 pill_sz{};
-        drawStatusPill(ImGui::GetWindowDrawList(),
-                       pill_pos,
-                       boardStateLabel(order.board_state, en),
-                       boardStateColorU32(order.board_state, palette),
-                       palette,
-                       scale,
-                       &pill_sz);
-        ImGui::Dummy(pill_sz);
-
-        ImGui::SameLine(0.0f, 8.0f * scale);
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(palette.text_secondary,
-                           uiText(en, "进行中: %d · 挂起: %d · 剩余: %d", "Active: %d · Suspended: %d · Left: %d"),
-                           order.active_job_count,
-                           order.suspended_job_count,
-                           static_cast<int>(order.amount_left));
-
-        if (!order.reaction_name.empty()) {
-            const std::string react_tr = svToStr(i18n.translateTerm(order.reaction_name, eff_mode));
-            ImGui::TextColored(palette.text_secondary, uiText(en, "反应配方: %s", "Reaction: %s"), react_tr.c_str());
-        }
-
-        // 2) 根因诊断卡片（只要存在阻塞或未审批即醒目呈现）
+        // 2) 根因诊断提示条（使用 calloutBanner 高亮呈现）
         if (order.board_state == OrderBoardState::Blocked ||
             order.board_state == OrderBoardState::Unvalidated ||
             !order.blocker_reason.empty()) {
             ImGui::Spacing();
-            const ImVec4 accent = (order.board_state == OrderBoardState::Blocked) ? palette.crisis : palette.warning;
-            const ImU32 accent_u32 = ImGui::ColorConvertFloat4ToU32(accent);
-            const ImVec2 box_p0 = ImGui::GetCursorScreenPos();
-            const float box_w = std::max(120.0f * scale, ImGui::GetContentRegionAvail().x);
+            const bool is_blocked = (order.board_state == OrderBoardState::Blocked);
             const std::string diag_text = !order.blocker_reason.empty()
-                ? order.blocker_reason
+                ? (std::string(blockerKindLabel(order.blocker_kind, en)) + " — " + order.blocker_reason)
                 : std::string(blockerKindLabel(order.blocker_kind, en));
-            const ImVec2 txt_sz = ImGui::CalcTextSize(diag_text.c_str(), nullptr, false, box_w - 22.0f * scale);
-            const float box_h = std::max(40.0f * scale, txt_sz.y + 26.0f * scale);
+            if (icons != nullptr) {
+                calloutBanner("##M3DetailBlocker",
+                              is_blocked ? AlertSeverity::Crisis : AlertSeverity::Warning,
+                              is_blocked ? IconId::AlertCrisis : IconId::AlertWarning,
+                              diag_text.c_str(),
+                              *icons,
+                              fonts,
+                              palette,
+                              scale);
+            } else {
+                const ImVec4 accent = is_blocked ? palette.crisis : palette.warning;
+                const ImU32 accent_u32 = ImGui::ColorConvertFloat4ToU32(accent);
+                const ImVec2 box_p0 = ImGui::GetCursorScreenPos();
+                const float box_w = std::max(120.0f * scale, ImGui::GetContentRegionAvail().x);
+                const ImVec2 txt_sz = ImGui::CalcTextSize(diag_text.c_str(), nullptr, false, box_w - 22.0f * scale);
+                const float box_h = std::max(40.0f * scale, txt_sz.y + 26.0f * scale);
 
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            const ImVec2 box_p1(box_p0.x + box_w, box_p0.y + box_h);
-            dl->AddRectFilled(box_p0,
-                              box_p1,
-                              ImGui::ColorConvertFloat4ToU32(
-                                  ImVec4(accent.x * 0.18f + palette.surface_container_low.x * 0.82f,
-                                         accent.y * 0.18f + palette.surface_container_low.y * 0.82f,
-                                         accent.z * 0.18f + palette.surface_container_low.z * 0.82f,
-                                         0.95f)),
-                              3.5f * scale);
-            dl->AddRectFilled(box_p0,
-                              ImVec2(box_p0.x + 4.0f * scale, box_p1.y),
-                              accent_u32,
-                              3.5f * scale,
-                              ImDrawFlags_RoundCornersLeft);
-            dl->AddRect(box_p0, box_p1, accent_u32, 3.5f * scale, 0, 1.0f);
+                ImDrawList* dl = ImGui::GetWindowDrawList();
+                const ImVec2 box_p1(box_p0.x + box_w, box_p0.y + box_h);
+                dl->AddRectFilled(box_p0,
+                                  box_p1,
+                                  ImGui::ColorConvertFloat4ToU32(
+                                      ImVec4(accent.x * 0.18f + palette.surface_container_low.x * 0.82f,
+                                             accent.y * 0.18f + palette.surface_container_low.y * 0.82f,
+                                             accent.z * 0.18f + palette.surface_container_low.z * 0.82f,
+                                             0.95f)),
+                                  3.5f * scale);
+                dl->AddRectFilled(box_p0,
+                                  ImVec2(box_p0.x + 4.0f * scale, box_p1.y),
+                                  accent_u32,
+                                  3.5f * scale,
+                                  ImDrawFlags_RoundCornersLeft);
+                dl->AddRect(box_p0, box_p1, accent_u32, 3.5f * scale, 0, 1.0f);
 
-            dl->AddText(ImVec2(box_p0.x + 10.0f * scale, box_p0.y + 4.0f * scale),
-                        accent_u32,
-                        blockerKindLabel(order.blocker_kind, en));
-            dl->AddText(ImGui::GetFont(),
-                        ImGui::GetFontSize(),
-                        ImVec2(box_p0.x + 10.0f * scale, box_p0.y + 20.0f * scale),
-                        palette.col_text_primary,
-                        diag_text.c_str(),
-                        nullptr,
-                        box_w - 18.0f * scale);
-            ImGui::Dummy(ImVec2(box_w, box_h + 2.0f * scale));
+                dl->AddText(ImVec2(box_p0.x + 10.0f * scale, box_p0.y + 4.0f * scale),
+                            accent_u32,
+                            blockerKindLabel(order.blocker_kind, en));
+                dl->AddText(ImGui::GetFont(),
+                            ImGui::GetFontSize(),
+                            ImVec2(box_p0.x + 10.0f * scale, box_p0.y + 20.0f * scale),
+                            palette.col_text_primary,
+                            diag_text.c_str(),
+                            nullptr,
+                            box_w - 18.0f * scale);
+                ImGui::Dummy(ImVec2(box_w, box_h + 2.0f * scale));
+            }
         }
 
         ImGui::Separator();
@@ -1121,10 +1538,11 @@ void M3WorkOrders::renderDetailPane(float width,
         ImGui::Spacing();
         ImGui::Separator();
 
-        // 5) 快捷操作按钮行
+        // 5) 快捷操作按钮行（流式换行，窄屏绝不裁切删除按钮）
         const bool has_jobs = (order.active_job_count + order.suspended_job_count > 0);
+        const char* susp_lbl = eff_susp ? uiText(en, "恢复任务", "Resume Jobs") : uiText(en, "挂起任务", "Suspend Jobs");
         ImGui::BeginDisabled(!has_jobs);
-        if (ImGui::Button(eff_susp ? uiText(en, "恢复任务", "Resume Jobs") : uiText(en, "挂起任务", "Suspend Jobs"))) {
+        if (ImGui::Button(susp_lbl)) {
             const bool next_susp = !eff_susp;
             UiCommand cmd{};
             cmd.type = CommandType::SetWorkOrderJobsSuspended;
@@ -1140,8 +1558,9 @@ void M3WorkOrders::renderDetailPane(float width,
                                   : uiText(en, "当前尚无关联车间任务可挂起/恢复", "No active workshop jobs to suspend or resume"));
         }
 
-        ImGui::SameLine(0.0f, 5.0f * scale);
-        if (ImGui::Button(uiText(en, "重验条件", "Recheck"))) {
+        const char* recheck_lbl = uiText(en, "重验条件", "Recheck");
+        flowSameLineM3(ImGui::CalcTextSize(recheck_lbl).x + 16.0f * scale, 5.0f * scale);
+        if (ImGui::Button(recheck_lbl)) {
             UiCommand cmd{};
             cmd.type = CommandType::RecheckWorkOrder;
             cmd.order_id = order.order_id;
@@ -1151,8 +1570,9 @@ void M3WorkOrders::renderDetailPane(float width,
             feedback_expire_time_ = ImGui::GetTime() + 3.0;
         }
 
-        ImGui::SameLine(0.0f, 5.0f * scale);
-        if (ImGui::Button(uiText(en, "复制工单", "Duplicate"))) {
+        const char* dup_lbl = uiText(en, "复制工单", "Duplicate");
+        flowSameLineM3(ImGui::CalcTextSize(dup_lbl).x + 16.0f * scale, 5.0f * scale);
+        if (ImGui::Button(dup_lbl)) {
             UiCommand cmd{};
             cmd.type = CommandType::DuplicateWorkOrder;
             cmd.order_id = order.order_id;
@@ -1164,7 +1584,8 @@ void M3WorkOrders::renderDetailPane(float width,
             feedback_expire_time_ = ImGui::GetTime() + 3.0;
         }
 
-        ImGui::SameLine(0.0f, 8.0f * scale);
+        const char* del_lbl = uiText(en, "删除工单", "Delete");
+        flowSameLineM3(ImGui::CalcTextSize(del_lbl).x + 16.0f * scale, 8.0f * scale);
         ImGui::PushStyleColor(ImGuiCol_Button,
                               ImVec4(palette.crisis.x * 0.28f + palette.surface_container_low.x * 0.72f,
                                      palette.crisis.y * 0.28f + palette.surface_container_low.y * 0.72f,
@@ -1176,7 +1597,7 @@ void M3WorkOrders::renderDetailPane(float width,
                                      palette.crisis.z * 0.45f + palette.surface_container_low.z * 0.55f,
                                      1.0f));
         ImGui::PushStyleColor(ImGuiCol_Border, palette.crisis);
-        if (ImGui::Button(uiText(en, "删除工单", "Delete"))) {
+        if (ImGui::Button(del_lbl)) {
             UiCommand cmd{};
             cmd.type = CommandType::DeleteWorkOrder;
             cmd.order_id = order.order_id;
@@ -1189,7 +1610,7 @@ void M3WorkOrders::renderDetailPane(float width,
         ImGui::Spacing();
         ImGui::Separator();
 
-        // 6) 物品库存条件自然语言卡片
+        // 6) 物品库存条件自然语言卡片（带状态与物品小图标）
         ImGui::TextColored(palette.accent_primary, uiText(en, "物品库存条件 (%zu)", "Item Conditions (%zu)"), order.item_conditions.size());
         if (order.item_conditions.empty()) {
             ImGui::TextColored(palette.text_secondary, "%s",
@@ -1205,7 +1626,7 @@ void M3WorkOrders::renderDetailPane(float width,
 
                 const ImVec2 cp0 = ImGui::GetCursorScreenPos();
                 const float cw = std::max(100.0f * scale, ImGui::GetContentRegionAvail().x);
-                const float ch = 26.0f * scale;
+                const float ch = 28.0f * scale;
                 const ImVec2 cp1(cp0.x + cw, cp0.y + ch);
                 ImDrawList* dl = ImGui::GetWindowDrawList();
                 drawCardSection(dl, cp0, cp1, palette, scale, false);
@@ -1213,11 +1634,42 @@ void M3WorkOrders::renderDetailPane(float width,
 
                 const ImVec2 icon_center(cp0.x + 12.0f * scale, cp0.y + ch * 0.5f);
                 if (!evaluated) {
-                    dl->AddCircleFilled(icon_center, 4.0f * scale, palette.col_info);
+                    if (icons != nullptr) {
+                        const float ssz = 12.0f * scale;
+                        icons->drawIcon(dl,
+                                        IconId::AlertInfo,
+                                        ImVec2(icon_center.x - ssz * 0.5f, icon_center.y - ssz * 0.5f),
+                                        ImVec2(icon_center.x + ssz * 0.5f, icon_center.y + ssz * 0.5f),
+                                        palette.col_info);
+                    } else {
+                        dl->AddCircleFilled(icon_center, 4.0f * scale, palette.col_info);
+                    }
                 } else if (cond.satisfied_hint) {
                     drawVectorCheck(dl, icon_center, 9.0f * scale, palette.col_healthy, 2.0f * scale);
                 } else {
-                    dl->AddCircleFilled(icon_center, 4.0f * scale, palette.col_warning);
+                    if (icons != nullptr) {
+                        const float ssz = 12.0f * scale;
+                        icons->drawIcon(dl,
+                                        IconId::AlertWarning,
+                                        ImVec2(icon_center.x - ssz * 0.5f, icon_center.y - ssz * 0.5f),
+                                        ImVec2(icon_center.x + ssz * 0.5f, icon_center.y + ssz * 0.5f),
+                                        palette.col_warning);
+                    } else {
+                        dl->AddCircleFilled(icon_center, 4.0f * scale, palette.col_warning);
+                    }
+                }
+
+                float text_start_x = cp0.x + 22.0f * scale;
+                if (icons != nullptr) {
+                    const float isz = 16.0f * scale;
+                    const float iy = cp0.y + (ch - isz) * 0.5f;
+                    drawOrderSprite(dl,
+                                    icons,
+                                    resolveConditionItemSprite(cond),
+                                    ImVec2(text_start_x, iy),
+                                    ImVec2(text_start_x + isz, iy + isz),
+                                    palette.col_text_primary);
+                    text_start_x += isz + 5.0f * scale;
                 }
 
                 char stock_buf[64];
@@ -1237,12 +1689,12 @@ void M3WorkOrders::renderDetailPane(float width,
                             cond_col,
                             stock_buf);
 
-                const float text_max_w = std::max(40.0f * scale, cw - ssz.x - 36.0f * scale);
-                dl->PushClipRect(ImVec2(cp0.x + 22.0f * scale, cp0.y),
-                                 ImVec2(cp0.x + 22.0f * scale + text_max_w, cp0.y + ch),
+                const float text_max_w = std::max(40.0f * scale, (cp0.x + cw - ssz.x - 14.0f * scale) - text_start_x);
+                dl->PushClipRect(ImVec2(text_start_x, cp0.y),
+                                 ImVec2(text_start_x + text_max_w, cp0.y + ch),
                                  true);
                 const ImVec2 dsz = ImGui::CalcTextSize(desc.c_str());
-                dl->AddText(ImVec2(cp0.x + 22.0f * scale, cp0.y + (ch - dsz.y) * 0.5f),
+                dl->AddText(ImVec2(text_start_x, cp0.y + (ch - dsz.y) * 0.5f),
                             palette.col_text_primary,
                             desc.c_str());
                 dl->PopClipRect();
@@ -1332,7 +1784,8 @@ bool M3WorkOrders::render(const ImVec2& display_size,
                           const ThemePalette& palette,
                           std::vector<UiCommand>& out_commands,
                           ImVec2* out_win_pos,
-                          ImVec2* out_win_size) {
+                          ImVec2* out_win_size,
+                          const IconAtlas* icons) {
     if (!open_) {
         return false;
     }
@@ -1377,71 +1830,103 @@ bool M3WorkOrders::render(const ImVec2& display_size,
         const ScopedM3En en_guard(en);
         const auto& orders_ptr = snapshot.orders;
 
-        // 1) 顶部标题 + 管理员状态徽章 + 关闭按钮
+        // 1) 顶部标题（配 IconId::Orders） + 管理员状态徽章 + 关闭按钮
+        const char* close_label = uiText(en, "× 关闭", "× Close");
+        const float close_w = ImGui::CalcTextSize(close_label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        const float hdr_row_y = ImGui::GetCursorPosY();
+
+        if (icons != nullptr) {
+            const float isz = 20.0f * scale;
+            const ImVec2 ip0 = ImGui::GetCursorScreenPos();
+            const float iy = ip0.y + std::max(0.0f, (ImGui::GetFrameHeight() - isz) * 0.5f);
+            icons->drawIcon(ImGui::GetWindowDrawList(),
+                            IconId::Orders,
+                            ImVec2(ip0.x, iy),
+                            ImVec2(ip0.x + isz, iy + isz),
+                            palette.col_text_primary);
+            ImGui::Dummy(ImVec2(isz, ImGui::GetFrameHeight()));
+            ImGui::SameLine(0.0f, 7.0f * scale);
+        }
+
         if (fonts.titleFont() != nullptr) {
             ImGui::PushFont(fonts.titleFont());
         }
+        ImGui::AlignTextToFramePadding();
         ImGui::TextColored(palette.text_primary, "%s", uiText(en, "工单与车间流水线", "Work Orders"));
         if (fonts.titleFont() != nullptr) {
             ImGui::PopFont();
         }
 
+        std::string mgr_pill_text;
+        ImU32 mgr_pill_col = palette.col_healthy;
+        bool mgr_rendered_top = false;
+        auto drawMgrPill = [&]() {
+            if (icons != nullptr) {
+                const float nsz = 16.0f * scale;
+                const ImVec2 np0 = ImGui::GetCursorScreenPos();
+                const float ny = np0.y + std::max(0.0f, (ImGui::GetFrameHeight() - nsz) * 0.5f);
+                icons->drawItemZoneIcon(ImGui::GetWindowDrawList(),
+                                        ItemZoneSpriteId::NobleManager,
+                                        ImVec2(np0.x, ny),
+                                        ImVec2(np0.x + nsz, ny + nsz),
+                                        IM_COL32_WHITE);
+                ImGui::Dummy(ImVec2(nsz, ImGui::GetFrameHeight()));
+                ImGui::SameLine(0.0f, 4.0f * scale);
+            }
+            const ImVec2 badge_pos = ImGui::GetCursorScreenPos();
+            ImVec2 badge_sz{};
+            drawStatusPill(ImGui::GetWindowDrawList(),
+                           ImVec2(badge_pos.x, badge_pos.y + 2.0f * scale),
+                           mgr_pill_text.c_str(),
+                           mgr_pill_col,
+                           palette,
+                           scale,
+                           &badge_sz);
+            ImGui::Dummy(badge_sz);
+        };
+
         if (orders_ptr != nullptr) {
             const WorkOrdersSnapshot& orders = *orders_ptr;
             syncOptimisticGeneration(orders.orders_generation, orders);
 
-            ImGui::SameLine(0.0f, 12.0f * scale);
-            const ImVec2 badge_pos = ImGui::GetCursorScreenPos();
-            ImVec2 badge_sz{};
             if (!orders.has_appointed_manager) {
-                drawStatusPill(ImGui::GetWindowDrawList(),
-                               badge_pos,
-                               uiText(en,
-                                      "未任命总管（管理员）— 工单无法自动审批",
-                                      "No Manager Appointed — Orders Cannot Auto-Validate"),
-                               palette.col_crisis,
-                               palette,
-                               scale,
-                               &badge_sz);
+                mgr_pill_text = uiText(en,
+                                       "未任命总管（管理员）— 工单无法自动审批",
+                                       "No Manager Appointed — Orders Cannot Auto-Validate");
+                mgr_pill_col = palette.col_crisis;
             } else if (!orders.manager_has_office) {
                 std::string mgr_tr = orders.manager_name.empty()
                     ? std::string(uiText(en, "总管", "Manager"))
                     : svToStr(i18n.translateTerm(orders.manager_name, eff_mode));
-                std::string lbl = mgr_tr + uiText(en, " 缺少办公桌椅（审批受限）", " missing office (validation limited)");
-                drawStatusPill(ImGui::GetWindowDrawList(),
-                               badge_pos,
-                               lbl.c_str(),
-                               palette.col_warning,
-                               palette,
-                               scale,
-                               &badge_sz);
+                mgr_pill_text = mgr_tr + uiText(en, " 缺少办公桌椅（审批受限）", " missing office (validation limited)");
+                mgr_pill_col = palette.col_warning;
             } else {
                 std::string mgr_tr = orders.manager_name.empty()
                     ? std::string(uiText(en, "总管", "Manager"))
                     : svToStr(i18n.translateTerm(orders.manager_name, eff_mode));
-                std::string lbl = std::string(uiText(en, "总管: ", "Manager: ")) + mgr_tr +
-                                  uiText(en, " · 办公桌就绪", " · Office Ready");
-                drawStatusPill(ImGui::GetWindowDrawList(),
-                               badge_pos,
-                               lbl.c_str(),
-                               palette.col_healthy,
-                               palette,
-                               scale,
-                               &badge_sz);
+                mgr_pill_text = std::string(uiText(en, "总管: ", "Manager: ")) + mgr_tr +
+                                uiText(en, " · 办公桌就绪", " · Office Ready");
+                mgr_pill_col = palette.col_healthy;
             }
-            ImGui::Dummy(badge_sz);
+
+            const float header_right_limit = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x - close_w - 10.0f * scale;
+            const float est_pill_w = ImGui::CalcTextSize(mgr_pill_text.c_str()).x + (icons != nullptr ? 34.0f * scale : 16.0f * scale);
+            if (ImGui::GetItemRectMax().x + 12.0f * scale + est_pill_w <= header_right_limit) {
+                ImGui::SameLine(0.0f, 12.0f * scale);
+                drawMgrPill();
+                mgr_rendered_top = true;
+            }
         }
 
-        // 右上角关闭按钮
-        ImGui::SameLine();
-        const char* close_label = uiText(en, "× 关闭", "× Close");
-        const float close_w = ImGui::CalcTextSize(close_label).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+        // 右上角关闭按钮（固定留在顶行右侧）
         const float close_x = ImGui::GetWindowContentRegionMax().x - close_w;
-        if (close_x > ImGui::GetCursorPosX() + 6.0f * scale) {
-            ImGui::SetCursorPosX(close_x);
-        }
+        ImGui::SetCursorPos(ImVec2(std::max(ImGui::GetCursorPosX(), close_x), hdr_row_y));
         if (ImGui::Button(close_label)) {
             setOpen(false);
+        }
+
+        if (orders_ptr != nullptr && !mgr_rendered_top && !mgr_pill_text.empty()) {
+            drawMgrPill();
         }
 
         ImGui::Separator();
@@ -1457,51 +1942,35 @@ bool M3WorkOrders::render(const ImVec2& display_size,
 
         const WorkOrdersSnapshot& orders = *orders_ptr;
 
-        // 2) 五态药丸计数筛选器 + 搜索框
-        auto stateFilterPill = [&](const char* name, int32_t count, StateFilter target, ImU32 accent) {
+        // 2) 五态带图标筛选胶囊 + 搜索框（全流式自动换行）
+        auto stateFilterPill = [&](const char* name, int32_t count, StateFilter target, IconId icon, bool first) {
             const bool active = (state_filter_ == target);
             char buf[64];
             std::snprintf(buf, sizeof(buf), "%s %d", name, static_cast<int>(count));
-            ImVec4 af = ImGui::ColorConvertU32ToFloat4(accent);
-            if (active) {
-                ImGui::PushStyleColor(ImGuiCol_Button,
-                                      ImVec4(af.x * 0.28f + palette.surface_container.x * 0.72f,
-                                             af.y * 0.28f + palette.surface_container.y * 0.72f,
-                                             af.z * 0.28f + palette.surface_container.z * 0.72f,
-                                             1.0f));
-                ImGui::PushStyleColor(ImGuiCol_Border, af);
-            } else {
-                ImGui::PushStyleColor(ImGuiCol_Button, palette.surface_container);
-                ImGui::PushStyleColor(ImGuiCol_Border, palette.outline_subtle);
+            const float chip_w = calcFilterChipWidthM3(buf, icons != nullptr && icon != IconId::Count, scale);
+            if (!first) {
+                flowSameLineM3(chip_w, 4.0f * scale);
             }
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, palette.radius_chip);
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-            if (ImGui::Button(buf)) {
+            if (filterChip(buf, buf, active, palette, scale, icon, icons)) {
                 state_filter_ = target;
             }
-            ImGui::PopStyleVar(2);
-            ImGui::PopStyleColor(2);
         };
 
-        stateFilterPill(uiText(en, "全部", "All"), orders.total_orders, StateFilter::All, palette.col_accent_primary);
-        ImGui::SameLine(0.0f, 4.0f * scale);
-        stateFilterPill(uiText(en, "执行中", "Active"), orders.executing_count, StateFilter::Executing, palette.col_healthy);
-        ImGui::SameLine(0.0f, 4.0f * scale);
-        stateFilterPill(uiText(en, "排队中", "Queued"), orders.queued_count, StateFilter::Queued, palette.col_info);
-        ImGui::SameLine(0.0f, 4.0f * scale);
-        stateFilterPill(uiText(en, "生产受阻", "Blocked"), orders.blocked_count, StateFilter::Blocked, palette.col_crisis);
-        ImGui::SameLine(0.0f, 4.0f * scale);
-        stateFilterPill(uiText(en, "等待条件", "Waiting"), orders.waiting_count, StateFilter::WaitingCondition, IM_COL32(36, 91, 99, 255));
-        ImGui::SameLine(0.0f, 4.0f * scale);
-        stateFilterPill(uiText(en, "未审批", "Unchecked"), orders.unvalidated_count, StateFilter::Unvalidated, palette.col_warning);
+        stateFilterPill(uiText(en, "全部", "All"), orders.total_orders, StateFilter::All, IconId::Orders, true);
+        stateFilterPill(uiText(en, "执行中", "Active"), orders.executing_count, StateFilter::Executing, IconId::Play, false);
+        stateFilterPill(uiText(en, "排队中", "Queued"), orders.queued_count, StateFilter::Queued, IconId::SpeedFast, false);
+        stateFilterPill(uiText(en, "生产受阻", "Blocked"), orders.blocked_count, StateFilter::Blocked, IconId::AlertCrisis, false);
+        stateFilterPill(uiText(en, "等待条件", "Waiting"), orders.waiting_count, StateFilter::WaitingCondition, IconId::Pause, false);
+        stateFilterPill(uiText(en, "未审批", "Unchecked"), orders.unvalidated_count, StateFilter::Unvalidated, IconId::AlertWarning, false);
 
         // 搜索框靠右或折行
         const float search_w = std::min(200.0f * scale, std::max(120.0f * scale, win_w * 0.18f));
-        const float rem_x = ImGui::GetContentRegionAvail().x;
-        if (rem_x > search_w + 30.0f * scale) {
+        const float clear_extra = (search_buf_[0] != '\0') ? (26.0f * scale) : 0.0f;
+        const float win_right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+        const float rem_after_pills = win_right - ImGui::GetItemRectMax().x;
+        if (rem_after_pills >= search_w + clear_extra + 16.0f * scale) {
             ImGui::SameLine();
-            ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - search_w -
-                                 (search_buf_[0] != '\0' ? 24.0f * scale : 0.0f));
+            ImGui::SetCursorPosX(ImGui::GetWindowContentRegionMax().x - search_w - clear_extra);
         }
         ImGui::SetNextItemWidth(search_w);
         ImGui::InputTextWithHint("##M3Search",
@@ -1515,8 +1984,95 @@ bool M3WorkOrders::render(const ImVec2& display_size,
             }
         }
 
-        // 3) 快速维持模板创建条
-        renderQuickCreateBar(scale, orders, palette, out_commands);
+        // 2.5) 存在受阻或未审批工单时，顶部展示醒目 calloutBanner 汇总阻塞根因
+        if (orders.blocked_count > 0 || orders.unvalidated_count > 0) {
+            bool has_mgr = (!orders.has_appointed_manager || !orders.manager_has_office);
+            bool has_ws = false;
+            bool has_labor = false;
+            bool has_susp = false;
+            bool has_reag = false;
+            for (const auto& o : orders.orders) {
+                if (pending_deleted_ids_.find(o.order_id) != pending_deleted_ids_.end()) {
+                    continue;
+                }
+                switch (o.blocker_kind) {
+                    case OrderBlockerKind::MissingManager:         has_mgr = true; break;
+                    case OrderBlockerKind::MissingWorkshop:
+                    case OrderBlockerKind::WorkshopProfileBlocked: has_ws = true; break;
+                    case OrderBlockerKind::NoAssignedLaborer:      has_labor = true; break;
+                    case OrderBlockerKind::JobsSuspended:          has_susp = true; break;
+                    case OrderBlockerKind::MissingReagent:         has_reag = true; break;
+                    case OrderBlockerKind::None:                   break;
+                }
+            }
+            std::string causes;
+            auto addCause = [&](const char* c) {
+                if (!causes.empty()) {
+                    causes += "/";
+                }
+                causes += c;
+            };
+            if (has_mgr)   addCause(uiText(en, "缺管理员", "Manager"));
+            if (has_ws)    addCause(uiText(en, "车间受限", "Workshop"));
+            if (has_labor) addCause(uiText(en, "缺工种", "Labor"));
+            if (has_susp)  addCause(uiText(en, "任务挂起", "Suspended"));
+            if (has_reag)  addCause(uiText(en, "缺原料", "Reagent"));
+
+            std::string summary;
+            if (orders.blocked_count > 0) {
+                char sbuf[128];
+                std::snprintf(sbuf,
+                              sizeof(sbuf),
+                              uiText(en, "%d 条工单生产受阻", "%d order(s) blocked"),
+                              static_cast<int>(orders.blocked_count));
+                summary = sbuf;
+                if (orders.unvalidated_count > 0) {
+                    char ubuf[64];
+                    std::snprintf(ubuf,
+                                  sizeof(ubuf),
+                                  uiText(en, " · %d 条待审批", " · %d unvalidated"),
+                                  static_cast<int>(orders.unvalidated_count));
+                    summary += ubuf;
+                }
+            } else {
+                char ubuf[128];
+                std::snprintf(ubuf,
+                              sizeof(ubuf),
+                              uiText(en, "%d 条工单待总管审批", "%d order(s) awaiting validation"),
+                              static_cast<int>(orders.unvalidated_count));
+                summary = ubuf;
+            }
+            if (!causes.empty()) {
+                summary += " · ";
+                summary += causes;
+            }
+
+            const bool is_crisis = (orders.blocked_count > 0);
+            const char* banner_act = (is_crisis && state_filter_ != StateFilter::Blocked)
+                ? uiText(en, "筛选受阻", "Show Blocked")
+                : ((!is_crisis && state_filter_ != StateFilter::Unvalidated)
+                       ? uiText(en, "筛选未审批", "Show Unchecked")
+                       : nullptr);
+            if (icons != nullptr) {
+                if (calloutBanner("##M3TopBlockerBanner",
+                                  is_crisis ? AlertSeverity::Crisis : AlertSeverity::Warning,
+                                  is_crisis ? IconId::AlertCrisis : IconId::AlertWarning,
+                                  summary.c_str(),
+                                  *icons,
+                                  fonts,
+                                  palette,
+                                  scale,
+                                  banner_act,
+                                  false)) {
+                    state_filter_ = is_crisis ? StateFilter::Blocked : StateFilter::Unvalidated;
+                }
+            } else {
+                ImGui::TextColored(is_crisis ? palette.crisis : palette.warning, "! %s", summary.c_str());
+            }
+        }
+
+        // 3) 快速维持模板创建条（7 大高频图文卡片 + 参数配置）
+        renderQuickCreateBar(scale, orders, fonts, palette, icons, out_commands);
 
         // 即时操作反馈条
         if (!feedback_msg_.empty() && ImGui::GetTime() < feedback_expire_time_) {
@@ -1595,22 +2151,24 @@ bool M3WorkOrders::render(const ImVec2& display_size,
 
         // 5) 响应式分栏：宽屏左右分栏，窄屏上下分栏
         const ImVec2 avail = ImGui::GetContentRegionAvail();
-        const float body_h = std::max(100.0f * scale, avail.y - 4.0f * scale);
         const bool side_by_side = (avail.x >= 860.0f * scale);
 
         if (side_by_side) {
+            const float body_h = std::max(200.0f * scale, avail.y - 4.0f * scale);
             const float gap = 8.0f * scale;
             const float detail_w = std::clamp(avail.x * 0.37f, 320.0f * scale, 480.0f * scale);
             const float queue_w = std::max(260.0f * scale, avail.x - detail_w - gap);
-            renderQueuePane(queue_w, body_h, scale, orders, config, i18n, palette, out_commands);
+            renderQueuePane(queue_w, body_h, scale, orders, config, i18n, palette, icons, out_commands);
             ImGui::SameLine(0.0f, gap);
-            renderDetailPane(detail_w, body_h, scale, orders, config, i18n, fonts, palette, out_commands);
+            renderDetailPane(detail_w, body_h, scale, orders, config, i18n, fonts, palette, icons, out_commands);
         } else {
-            const float gap = 6.0f * scale;
-            const float queue_h = std::max(90.0f * scale, (body_h - gap) * 0.54f);
-            const float detail_h = std::max(80.0f * scale, body_h - gap - queue_h);
-            renderQueuePane(avail.x, queue_h, scale, orders, config, i18n, palette, out_commands);
-            renderDetailPane(avail.x, detail_h, scale, orders, config, i18n, fonts, palette, out_commands);
+            const float gap = ImGui::GetStyle().ItemSpacing.y;
+            const float min_pane_h = 180.0f * scale;
+            const float stacked_h = std::max(min_pane_h * 2.0f + gap, avail.y - 4.0f * scale);
+            const float queue_h = std::max(min_pane_h, (stacked_h - gap) * 0.54f);
+            const float detail_h = std::max(min_pane_h, stacked_h - gap - queue_h);
+            renderQueuePane(avail.x, queue_h, scale, orders, config, i18n, palette, icons, out_commands);
+            renderDetailPane(avail.x, detail_h, scale, orders, config, i18n, fonts, palette, icons, out_commands);
         }
 
     }

@@ -2,7 +2,9 @@
 
 #include "font_manager.h"
 #include "i18n.h"
+#include "icon_atlas.h"
 #include "modern_ui/contracts.h"
+#include "modern_widgets.h"
 #include "theme.h"
 
 #include "imgui.h"
@@ -10,10 +12,15 @@
 #include <array>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
 namespace modern_ui {
+
+// 将建筑类型键或名称映射为古籍淡彩建筑图集精灵（未命中回退 WsCraftsdwarf）
+BuildingSpriteId buildingSpriteForRawTypeName(std::string_view raw_type_name,
+                                              std::string_view display_or_raw_name = {}) noexcept;
 
 enum class M8UnitTab : uint8_t {
     EmotionsNeeds = 0,
@@ -69,7 +76,8 @@ public:
                              const ThemePalette& palette,
                              std::vector<UiCommand>& out_commands,
                              ImVec2* out_pos,
-                             ImVec2* out_size);
+                             ImVec2* out_size,
+                             const IconAtlas* icons = nullptr);
 
     bool renderBuildingInspector(const ImVec2& display_size,
                                  float top_bar_h,
@@ -83,7 +91,8 @@ public:
                                  std::vector<UiCommand>& out_commands,
                                  ImVec2* out_pos,
                                  ImVec2* out_size,
-                                 int32_t* out_open_zone_drawer_id = nullptr);
+                                 int32_t* out_open_zone_drawer_id = nullptr,
+                                 const IconAtlas* icons = nullptr);
 
     bool renderStocksKitchen(const ImVec2& display_size,
                              float top_bar_h,
@@ -96,7 +105,8 @@ public:
                              const ThemePalette& palette,
                              std::vector<UiCommand>& out_commands,
                              ImVec2* out_pos,
-                             ImVec2* out_size);
+                             ImVec2* out_size,
+                             const IconAtlas* icons = nullptr);
 
 private:
     void syncUnitDraft(const Phase8UnitInspectorSnapshot& u);
@@ -132,6 +142,10 @@ private:
     int32_t synced_unit_id_ = -1;
     uint64_t synced_unit_gen_ = 0;
     std::array<char, 64> unit_nick_buf_{};
+    bool unit_rename_open_ = false;
+    BodyRegion unit_selected_body_region_ = BodyRegion::Count;
+    bool unit_show_all_skills_ = false;
+    int unit_selected_doll_slot_ = -1;
 
     // 建筑检视状态
     bool bld_open_ = false;

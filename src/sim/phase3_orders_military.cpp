@@ -1744,7 +1744,7 @@ collectOrdersAndMilitary(uint64_t orders_generation, uint64_t military_generatio
 }
 
 bool executePhase3Command(const UiCommand& cmd,DFHack::color_ostream& out) {
-    const auto reject=[&](const char* reason){out.printerr("modern-ui: {}\n",reason);return false;};
+    const auto reject=[&](const char* reason){out.printerr("chronicle-ui: {}\n",reason);return false;};
     if(!World::IsSiteLoaded() || !world || !plotinfo) return reject("Phase 3 commands require a loaded fortress site.");
     pruneReservations();
     if(cmd.type>=CommandType::SetSquadRoutine && cmd.type<=CommandType::EnqueueMissingEquipOrders) {
@@ -1783,7 +1783,7 @@ bool executePhase3Command(const UiCommand& cmd,DFHack::color_ostream& out) {
                 // global matching of surplus, before planning the next order.
                 allocatePending(equipment.needs,&created);
             }
-            if(!changed) out.print("modern-ui: no net craftable equipment shortage after pending work orders.\n");
+            if(!changed) out.print("chronicle-ui: no net craftable equipment shortage after pending work orders.\n");
             return changed;
         }
         if(cmd.routine_idx<0 || static_cast<size_t>(cmd.routine_idx)>=plotinfo->alerts.routines.size() || !plotinfo->alerts.routines[cmd.routine_idx] ||

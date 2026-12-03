@@ -3,6 +3,8 @@
 #include "ui/font_manager.h"
 #include "ui/icon_atlas.h"
 #include "ui/m1_hud.h"
+#include "ui/modern_widgets.h"
+#include "lodepng.h"
 #include <SDL.h>
 #include "imgui_impl_sdlrenderer2.h"
 #include "imgui_internal.h"
@@ -339,7 +341,8 @@ void phase2LaborMatrix() {
     miners.cannot_be_everybody=miners.no_modify=true;miners.allowed_labors[0]=true;
     auto& planters=detail("Planters",WorkDetailMode::Everybody,1);planters.no_modify=true;planters.allowed_labors[39]=true;
     auto& managed=detail("auto:Laborers",WorkDetailMode::Everybody,2);managed.is_autolabor_managed=true;managed.allowed_labors[1]=managed.allowed_labors[15]=true;
-    auto& carpenter=detail("modern-ui:CARPENTER",WorkDetailMode::OnlySelected,3);carpenter.is_modern_ui_managed=true;carpenter.allowed_labors[11]=true;
+    auto& carpenter=detail("chronicle-ui:CARPENTER",WorkDetailMode::OnlySelected,3);carpenter.is_modern_ui_managed=true;carpenter.allowed_labors[11]=true;
+    auto& legacy_mason=detail("modern-ui:MASONRY",WorkDetailMode::OnlySelected,4);legacy_mason.is_modern_ui_managed=true;legacy_mason.allowed_labors[15]=true;
     f.snapshot.labor=labor;
     ImGuiMemFreeFunc free_fn;
     ImGui::GetAllocatorFunctions(&phase3Allocator,&free_fn,&phase3AllocatorData);
@@ -432,6 +435,21 @@ void phase2LaborMatrix() {
     require(!f.button(u0x,u0y+130,false),"native submenu owns brush release");f.frame(2);
     require(f.commands.empty(),"native submenu cannot issue labor commands");
     f.snapshot.in_dwarfmode_default=true;f.frame(3);phase3Click(f,"##ModernUiTopBar","职责");f.frame(3);
+    phase3Click(f,"##ModernUiLaborMatrix","显示细分项(2)");f.frame(3);
+    auto captureHdrTooltip=[&](int col_id) {
+        const auto p=phase3Locate(f,"##LaborMatrixTbl_","##WdHdrSort",{col_id});
+        f.motion(static_cast<int>(p.x),static_cast<int>(p.y));f.frame(2);
+        ImGuiContextHook hook;hook.Type=ImGuiContextHookType_NewFramePost;
+        hook.Callback=[](ImGuiContext*,ImGuiContextHook*){ImGui::LogToBuffer();GImGui->LogWindow=nullptr;};
+        const auto id=ImGui::AddContextHook(GImGui,&hook);f.frame();ImGui::RemoveContextHook(GImGui,id);
+        std::string txt=GImGui->LogBuffer.c_str();ImGui::LogFinish();return txt;
+    };
+    const std::string new_hdr=captureHdrTooltip(10003);
+    const std::string legacy_hdr=captureHdrTooltip(10004);
+    require(new_hdr.find("细·")!=std::string::npos&&new_hdr.find("chronicle-ui:CARPENTER")!=std::string::npos,
+            "chronicle-ui: managed work detail renders with 细· prefix");
+    require(legacy_hdr.find("细·")!=std::string::npos&&legacy_hdr.find("modern-ui:MASONRY")!=std::string::npos,
+            "legacy modern-ui: managed work detail renders with 细· prefix");
     auto escape=[&](bool down) {
         SDL_Event e{};e.type=down?SDL_KEYDOWN:SDL_KEYUP;e.key.windowID=SDL_GetWindowID(f.window);
         e.key.keysym.sym=SDLK_ESCAPE;e.key.keysym.scancode=SDL_SCANCODE_ESCAPE;
@@ -1677,7 +1695,7 @@ void phase5HotkeysAndMultiRes() {
             const ImVec2 rebound_settings_pt = phase3Locate(f, "##ModernUiTopBar", "设置[F11]");
             const std::string txt = captureRenderedText(f);
             require(rebound_settings_pt.x > 0.0f && rebound_settings_pt.y > 0.0f &&
-                    txt.find("显示现代主界面 [F11]") != std::string::npos,
+                    txt.find("显示编年史主界面 [F11]") != std::string::npos,
                     "dynamic HUD labels reflect F11 immediately");
         }
 
@@ -1726,13 +1744,13 @@ void phase5HotkeysAndMultiRes() {
             f.frame(1);
         }
 
-        // F11 隐藏 HUD，验证唤醒胶囊文案为 现代界面 [F11]，再按 F11 恢复
+        // F11 隐藏 HUD，验证唤醒胶囊文案为 编年史界面 [F11]，再按 F11 恢复
         require(sendKey(f, SDLK_F11, true) && sendKey(f, SDLK_F11, false), "F11 hides HUD");
         f.frame(2);
         require(activeWin("##ModernUiWakeCapsule"), "wake capsule active after F11");
         {
             const std::string txt = captureRenderedText(f);
-            require(txt.find("现代界面 [F11]") != std::string::npos, "wake capsule renders dynamic [F11]");
+            require(txt.find("编年史界面 [F11]") != std::string::npos, "wake capsule renders dynamic [F11]");
         }
         require(sendKey(f, SDLK_F11, true) && sendKey(f, SDLK_F11, false), "F11 restores HUD");
         f.frame(2);
@@ -1759,11 +1777,11 @@ void phase5HotkeysAndMultiRes() {
                     return c.type == CommandType::SaveConfig && c.config_payload.hotkeys.toggle_hud.empty();
                 }),
                 "SaveConfig payload persists empty unbound toggle_hud");
-        phase3Click(f, "##ModernUiSettingsDrawer", "显示现代主界面");
+        phase3Click(f, "##ModernUiSettingsDrawer", "显示编年史主界面");
         f.frame(2);
         require(!f.frontend.currentConfig().hud_visible && activeWin("##ModernUiWakeCapsule"),
                 "unchecking checkbox hides HUD into unbound wake capsule");
-        phase3Click(f, "##ModernUiWakeCapsule", "现代界面");
+        phase3Click(f, "##ModernUiWakeCapsule", "编年史界面");
         f.frame(2);
         require(f.frontend.currentConfig().hud_visible && activeWin("##ModernUiTopBar"),
                 "unbound wake capsule remains clickable to restore HUD");
@@ -5653,17 +5671,19 @@ void phase9CivicTradeLedgers() {
         SDL_DestroyTexture(target_texture);
     }
 
-    // 2. 多分辨率 (1280x800 .. 3840x2160) 与 ui_scale (0.85 .. 2.0) 布局不越界校验
+    // 2. 多分辨率 (1024x768 .. 3840x2160) 与 ui_scale (0.85 .. 2.0) 布局不越界校验
     struct ResScaleCase {
         int w;
         int h;
         float scale;
+        bool english_ui;
     };
-    for (const auto& tc : std::array<ResScaleCase, 4>{{
-             {1280, 800, 0.85f},
-             {1280, 800, 2.0f},
-             {1920, 1080, 1.0f},
-             {3840, 2160, 2.0f},
+    for (const auto& tc : std::array<ResScaleCase, 5>{{
+             {1024, 768, 2.0f, true},
+             {1280, 800, 0.85f, false},
+             {1280, 800, 2.0f, false},
+             {1920, 1080, 1.0f, false},
+             {3840, 2160, 2.0f, false},
          }}) {
         Fixture f(tc.w, tc.h);
         auto target_texture = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET, 1, 1);
@@ -5680,14 +5700,30 @@ void phase9CivicTradeLedgers() {
         multi_dip->active_meeting = true;
         multi_dip->meeting_index = 0;
         multi_dip->diplomat_civ_id = 1;
-        multi_dip->diplomat_civ_name = "母国群山王国";
+        multi_dip->diplomat_civ_name = tc.english_ui ? "The Mountainhome" : "母国群山王国";
         multi_dip->diplomat_name = "Liaison Kadol";
         multi_dip->can_edit_import_requests = true;
         multi_dip->can_conclude_meeting = true;
+        multi_dip->pending_petition_count = 1;
+        {
+            PetitionEntry pet{};
+            pet.agreement_id = 910;
+            pet.is_pending = true;
+            pet.kind_key = "Temple";
+            pet.applicant_name = tc.english_ui ? "Priest Nil" : "祭司尼尔";
+            pet.applicant_race = "Dwarf";
+            pet.target_detail = tc.english_ui ? "Temple of the Forge" : "锻造之神殿堂";
+            pet.tier = 1;
+            pet.year = 105;
+            pet.can_approve = true;
+            pet.can_reject = true;
+            multi_dip->petitions.push_back(pet);
+        }
         f.snapshot.diplomacy = multi_dip;
 
         ModConfig config;
         config.ui_scale = tc.scale;
+        config.ui_language = tc.english_ui ? UiLanguage::EnUs : UiLanguage::ZhCn;
         config.custom_font_path = testLatinFontPath();
         ImGuiMemFreeFunc free_fn;
         ImGui::GetAllocatorFunctions(&phase3Allocator, &free_fn, &phase3AllocatorData);
@@ -5718,7 +5754,7 @@ void phase9CivicTradeLedgers() {
                 r.Min.y >= top_h - 0.5f && r.Max.y <= static_cast<float>(tc.h) - bot_h + 0.5f,
                 "M9 panel bounds must remain strictly within [0,W] x [top_bar_h, H-bottom_reserve]");
 
-        // 切换至外交页签（含活跃会谈），验证三个子区在所有分辨率与 2.0x 缩放下均严格不越出 M9 面板边界
+        // 切换至外交页签（含活跃会谈与待批请愿），逐一滚动至三个子区并实证每个子区均完整落入视口且不越界
         SDL_Event y_down = down;
         y_down.key.keysym.sym = SDLK_y;
         y_down.key.keysym.scancode = SDL_SCANCODE_Y;
@@ -5731,13 +5767,151 @@ void phase9CivicTradeLedgers() {
 
         m9 = phase3Window("##ModernUiM9CivicTrade");
         const ImRect m9_clip = m9->InnerClipRect;
+        ImGuiWindow* dip_scroll = phase3Window("##M9DipScroll");
+        require(dip_scroll != nullptr, "Diplomacy tab must render ##M9DipScroll container");
+        const ImRect sr = dip_scroll->Rect();
+        require(sr.GetHeight() > 0.0f &&
+                sr.Min.x >= m9_clip.Min.x - 0.5f && sr.Max.x <= m9_clip.Max.x + 0.5f &&
+                sr.Min.y >= m9_clip.Min.y - 0.5f && sr.Max.y <= m9_clip.Max.y + 0.5f,
+                "Diplomacy ##M9DipScroll must stay strictly within ##ModernUiM9CivicTrade bounds");
+
+        auto scrollDipToChild = [&](const char* child_name) {
+            ImGuiWindow* sc = phase3Window("##M9DipScroll");
+            ImGuiWindow* ch = phase3Window(child_name);
+            const float target_y = std::clamp(
+                sc->Scroll.y + (ch->Pos.y - sc->InnerClipRect.Min.y),
+                0.0f,
+                sc->ScrollMax.y);
+            sc->Scroll.y = target_y;
+            sc->ScrollTarget.y = FLT_MAX;
+            f.frame(2);
+        };
+
         for (const char* child_name : {"##M9DipMeeting", "##M9DipPetitions", "##M9DipRelations"}) {
+            scrollDipToChild(child_name);
+            m9 = phase3Window("##ModernUiM9CivicTrade");
+            const ImRect cur_m9_clip = m9->InnerClipRect;
+            dip_scroll = phase3Window("##M9DipScroll");
+            const ImRect cur_s_clip = dip_scroll->InnerClipRect;
             ImGuiWindow* child = phase3Window(child_name);
             const ImRect cr = child->Rect();
+            const ImRect clipped = child->OuterRectClipped;
             require(cr.GetHeight() > 0.0f &&
-                    cr.Min.x >= m9_clip.Min.x - 0.5f && cr.Max.x <= m9_clip.Max.x + 0.5f &&
-                    cr.Min.y >= m9_clip.Min.y - 0.5f && cr.Max.y <= m9_clip.Max.y + 0.5f,
-                    "Diplomacy child pane must stay strictly within ##ModernUiM9CivicTrade bounds");
+                    clipped.GetHeight() > 0.0f &&
+                    cr.GetHeight() <= cur_s_clip.GetHeight() + 0.5f &&
+                    cr.Min.x >= cur_s_clip.Min.x - 0.5f && cr.Max.x <= cur_s_clip.Max.x + 0.5f &&
+                    cr.Min.y >= cur_s_clip.Min.y - 0.5f && cr.Max.y <= cur_s_clip.Max.y + 0.5f &&
+                    clipped.Min.y >= cur_m9_clip.Min.y - 0.5f && clipped.Max.y <= cur_m9_clip.Max.y + 0.5f,
+                    "Diplomacy child pane must be fully visible within ##M9DipScroll and ##ModernUiM9CivicTrade bounds when scrolled into view");
+        }
+
+        // 1024x768 @ 2.0 英文外交页：滚入请愿子窗并横向滚至操作列，验证 Approve/Reject 完整矩形与真实点击派发
+        if (tc.w == 1024 && tc.h == 768 && tc.english_ui) {
+            scrollDipToChild("##M9DipPetitions");
+            ImGuiWindow* pet_win = phase3Window("##M9DipPetitions");
+            ImGuiWindow* pet_tbl = phase3Window("##M9PetitionsTable");
+            ImGuiWindow* sc_dbg = phase3Window("##M9DipScroll");
+            if (pet_win->ScrollMax.y > 0.5f) {
+                char buf[256];
+                std::snprintf(buf, sizeof(buf),
+                              "1024x768@2.0 ##M9DipPetitions nested scroll: scroll_h=%.1f pet_h=%.1f pet_scroll_max=%.1f tbl_h=%.1f",
+                              sc_dbg->InnerClipRect.GetHeight(), pet_win->Size.y, pet_win->ScrollMax.y, pet_tbl->Size.y);
+                throw std::runtime_error(buf);
+            }
+            pet_tbl->Scroll.x = pet_tbl->ScrollMax.x;
+            pet_tbl->ScrollTarget.x = FLT_MAX;
+            f.frame(2);
+
+            m9 = phase3Window("##ModernUiM9CivicTrade");
+            const ImRect cur_m9_clip = m9->InnerClipRect;
+            pet_tbl = phase3Window("##M9PetitionsTable");
+            const ImRect tbl_clip = pet_tbl->InnerClipRect;
+            ImGuiTable* tbl = ImGui::TableFindByID(pet_tbl->ChildId);
+            require(tbl != nullptr && tbl->ColumnsCount == 6,
+                    "1024x768@2.0 ##M9PetitionsTable must resolve 6 columns");
+            const ImRect action_col_clip = tbl->Columns[5].ClipRect;
+
+            auto locateItemRect = [&](const char* window, const char* label, std::initializer_list<int> ids) -> ImRect {
+                ImGuiWindow* w = phase3Window(window);
+                ImGuiID seed = w->ChildId && (std::string(window).find("Table") != std::string::npos ||
+                                              std::string(window).find("Grid") != std::string::npos ||
+                                              std::string(window).find("Matrix") != std::string::npos)
+                                   ? w->ChildId
+                                   : w->ID;
+                for (int id : ids) seed = ImHashData(&id, sizeof(id), seed);
+                f.motion(0, 0);
+                GImGui->DebugLocateId = ImHashStr(label, 0, seed);
+                GImGui->DebugLocateFrames = 2;
+                f.frame();
+                if (GImGui->DebugLocateId != 0) {
+                    throw std::runtime_error(std::string("missing widget: ") + window + " / " + label);
+                }
+                auto* dl = ImGui::GetForegroundDrawList();
+                require(dl->VtxBuffer.Size >= 8, "locator must draw its rectangle");
+                ImVec2 lo = dl->VtxBuffer[0].pos, hi = lo;
+                for (int i = 1; i < 8; ++i) {
+                    const auto p = dl->VtxBuffer[i].pos;
+                    lo.x = std::min(lo.x, p.x);
+                    lo.y = std::min(lo.y, p.y);
+                    hi.x = std::max(hi.x, p.x);
+                    hi.y = std::max(hi.y, p.y);
+                }
+                // DebugLocateItemResolveWithLastItem expands item_data.Rect by 3.0f and AddRect adds 0.5f stroke
+                ImRect item_rect(lo, hi);
+                item_rect.Expand(-3.5f);
+                return item_rect;
+            };
+
+            const ImRect approve_rect = locateItemRect("##M9PetitionsTable", "Approve##PetApprove", {910});
+            const ImRect reject_rect = locateItemRect("##M9PetitionsTable", "Reject##PetReject", {910});
+            require(approve_rect.GetWidth() > 10.0f && approve_rect.GetHeight() > 10.0f &&
+                    approve_rect.Min.x >= action_col_clip.Min.x - 0.5f &&
+                    approve_rect.Max.x <= action_col_clip.Max.x + 0.5f &&
+                    approve_rect.Min.x >= tbl_clip.Min.x - 0.5f &&
+                    approve_rect.Max.x <= tbl_clip.Max.x + 0.5f &&
+                    approve_rect.Min.y >= tbl_clip.Min.y - 0.5f &&
+                    approve_rect.Max.y <= tbl_clip.Max.y + 0.5f &&
+                    approve_rect.Min.x >= cur_m9_clip.Min.x - 0.5f &&
+                    approve_rect.Max.x <= cur_m9_clip.Max.x + 0.5f &&
+                    approve_rect.Min.y >= cur_m9_clip.Min.y - 0.5f &&
+                    approve_rect.Max.y <= cur_m9_clip.Max.y + 0.5f,
+                    "1024x768@2.0 English Approve##PetApprove full rect must stay within Action column, table clip, and m9_clip");
+            require(reject_rect.GetWidth() > 10.0f && reject_rect.GetHeight() > 10.0f &&
+                    reject_rect.Min.x >= action_col_clip.Min.x - 0.5f &&
+                    reject_rect.Max.x <= action_col_clip.Max.x + 0.5f &&
+                    reject_rect.Min.x >= tbl_clip.Min.x - 0.5f &&
+                    reject_rect.Max.x <= tbl_clip.Max.x + 0.5f &&
+                    reject_rect.Min.y >= tbl_clip.Min.y - 0.5f &&
+                    reject_rect.Max.y <= tbl_clip.Max.y + 0.5f &&
+                    reject_rect.Min.x >= cur_m9_clip.Min.x - 0.5f &&
+                    reject_rect.Max.x <= cur_m9_clip.Max.x + 0.5f &&
+                    reject_rect.Min.y >= cur_m9_clip.Min.y - 0.5f &&
+                    reject_rect.Max.y <= cur_m9_clip.Max.y + 0.5f,
+                    "1024x768@2.0 English Reject##PetReject full rect must stay within Action column, table clip, and m9_clip");
+
+            // 真实鼠标点击 Approve##PetApprove -> ResolvePetition(910, true)
+            f.commands.clear();
+            {
+                const ImVec2 center = approve_rect.GetCenter();
+                f.click(static_cast<int>(center.x), static_cast<int>(center.y));
+                require(f.commands.size() == 1 &&
+                        f.commands[0].type == CommandType::ResolvePetition &&
+                        f.commands[0].phase9.agreement_id == 910 &&
+                        f.commands[0].phase9.approve_petition,
+                        "1024x768@2.0 English mouse click on Approve##PetApprove emits ResolvePetition(910, true)");
+            }
+
+            // 真实鼠标点击 Reject##PetReject -> ResolvePetition(910, false)
+            f.commands.clear();
+            {
+                const ImVec2 center = reject_rect.GetCenter();
+                f.click(static_cast<int>(center.x), static_cast<int>(center.y));
+                require(f.commands.size() == 1 &&
+                        f.commands[0].type == CommandType::ResolvePetition &&
+                        f.commands[0].phase9.agreement_id == 910 &&
+                        !f.commands[0].phase9.approve_petition,
+                        "1024x768@2.0 English mouse click on Reject##PetReject emits ResolvePetition(910, false)");
+            }
         }
 
         SDL_SetRenderTarget(f.renderer, nullptr);
@@ -7896,7 +8070,7 @@ void phaseBilingualAndDfcnParsing() {
         f.frame(2);
         {
             const std::string settings_txt = captureRenderedText(f);
-            require(settings_txt.find("Modern UI Settings & Telemetry") != std::string::npos &&
+            require(settings_txt.find("Chronicle UI Settings") != std::string::npos &&
                     settings_txt.find("UI Language") != std::string::npos &&
                     settings_txt.find("Appearance & Layout") != std::string::npos,
                     "English settings drawer renders English headings");
@@ -8105,7 +8279,7 @@ void phaseBilingualAndDfcnParsing() {
             require(f.frontend.localizationStatus().resolved_ui_language == UiLanguage::ZhCn,
                     "resolved UI language switches to ZhCn immediately");
             const std::string zh_txt = captureRenderedText(f);
-            require(zh_txt.find("现代界面设置与遥测") != std::string::npos,
+            require(zh_txt.find("编年史界面设置") != std::string::npos,
                     "settings drawer renders Chinese on the very next frame");
         }
 
@@ -8126,7 +8300,7 @@ void phaseBilingualAndDfcnParsing() {
             require(f.frontend.localizationStatus().resolved_ui_language == UiLanguage::EnUs,
                     "resolved UI language switches back to EnUs immediately");
             const std::string en_txt = captureRenderedText(f);
-            require(en_txt.find("Modern UI Settings & Telemetry") != std::string::npos,
+            require(en_txt.find("Chronicle UI Settings") != std::string::npos,
                     "settings drawer renders English on the very next frame");
             assertNoChinese(en_txt, "Settings Drawer after switching back to EnUs");
         }
@@ -8298,6 +8472,672 @@ void phaseBilingualAndDfcnParsing() {
         ImGui::SetCurrentContext(nullptr);
     }
 }
+
+void phaseV1bMultiAtlasAndModernWidgets() {
+    // 1. 严格校验枚举总数与向后兼容契约
+    require(static_cast<size_t>(IconId::Count) == 56u, "IconId::Count must stay strictly 56");
+    require(static_cast<size_t>(BuildingSpriteId::Count) == 120u, "BuildingSpriteId::Count must be 120");
+    require(static_cast<size_t>(PortraitSpriteId::Count) == 32u, "PortraitSpriteId::Count must be 32");
+    require(static_cast<size_t>(ItemZoneSpriteId::Count) == 96u, "ItemZoneSpriteId::Count must be 96");
+
+    // 2. 校验全部领域映射辅助函数（挖掘 25 / 蓝图全量 + 自定义车间熔炉 / 肖像 / 库存 / 活动区 23 / 装备槽位 10）
+    {
+        require(buildingSpriteForDesignation(DesignationTool::None) == BuildingSpriteId::Count,
+                "DesignationTool::None maps to BuildingSpriteId::Count");
+        std::array<bool, static_cast<size_t>(BuildingSpriteId::Count)> seen_desig{};
+        for (int t = 1; t <= 25; ++t) {
+            const BuildingSpriteId sid = buildingSpriteForDesignation(static_cast<DesignationTool>(t));
+            require(sid != BuildingSpriteId::Count, "every DesignationTool maps to a valid BuildingSpriteId");
+            const size_t idx = static_cast<size_t>(sid);
+            require(!seen_desig[idx], "all 25 DesignationTool entries map to distinct BuildingSpriteIds");
+            seen_desig[idx] = true;
+        }
+
+        require(buildingSpriteForBlueprint(BlueprintKind::None, 0) == BuildingSpriteId::Count,
+                "BlueprintKind::None maps to BuildingSpriteId::Count");
+        require(buildingSpriteForBlueprint(BlueprintKind::Construction, 1) == BuildingSpriteId::ConsWall &&
+                buildingSpriteForBlueprint(BlueprintKind::Construction, 0) == BuildingSpriteId::ConsFortification &&
+                buildingSpriteForBlueprint(BlueprintKind::Construction, 31) == BuildingSpriteId::ConsTrackRampEW,
+                "Construction subtypes map to exact BuildingSpriteIds");
+        require(buildingSpriteForBlueprint(BlueprintKind::Workshop, 0) == BuildingSpriteId::WsCarpenter &&
+                buildingSpriteForBlueprint(BlueprintKind::Workshop, 22) == BuildingSpriteId::WsMillstone &&
+                buildingSpriteForBlueprint(BlueprintKind::Workshop, 23) == BuildingSpriteId::WsCraftsdwarf &&
+                buildingSpriteForBlueprint(BlueprintKind::Workshop, 999) == BuildingSpriteId::WsCraftsdwarf,
+                "Workshop subtypes and custom workshops map accurately");
+        require(buildingSpriteForBlueprint(BlueprintKind::Furnace, 0) == BuildingSpriteId::FurWood &&
+                buildingSpriteForBlueprint(BlueprintKind::Furnace, 6) == BuildingSpriteId::FurMagmaKiln &&
+                buildingSpriteForBlueprint(BlueprintKind::Furnace, 7) == BuildingSpriteId::FurSmelter &&
+                buildingSpriteForBlueprint(BlueprintKind::Furnace, 999) == BuildingSpriteId::FurSmelter,
+                "Furnace subtypes and custom furnaces map accurately");
+        require(buildingSpriteForBlueprint(BlueprintKind::Furniture, 1) == BuildingSpriteId::FurnBed &&
+                buildingSpriteForBlueprint(BlueprintKind::Furniture, 6) == BuildingSpriteId::FurnTradeDepot &&
+                buildingSpriteForBlueprint(BlueprintKind::Furniture, 8) == BuildingSpriteId::DoorDoor &&
+                buildingSpriteForBlueprint(BlueprintKind::Furniture, 17) == BuildingSpriteId::DoorGemWindow,
+                "Furniture and door subtypes map accurately");
+        require(buildingSpriteForBlueprint(BlueprintKind::FarmPlot, 4) == BuildingSpriteId::FarmPlot &&
+                buildingSpriteForBlueprint(BlueprintKind::RoadDirt, 20) == BuildingSpriteId::RoadDirt &&
+                buildingSpriteForBlueprint(BlueprintKind::RoadPaved, 21) == BuildingSpriteId::RoadPaved &&
+                buildingSpriteForBlueprint(BlueprintKind::Bridge, 19) == BuildingSpriteId::Bridge,
+                "Farm, road, and bridge blueprints map accurately");
+        require(buildingSpriteForBlueprint(BlueprintKind::Trap, 0) == BuildingSpriteId::TrapLever &&
+                buildingSpriteForBlueprint(BlueprintKind::Trap, 5) == BuildingSpriteId::TrapTrackStop &&
+                buildingSpriteForBlueprint(BlueprintKind::SiegeEngine, 0) == BuildingSpriteId::SiegeCatapult &&
+                buildingSpriteForBlueprint(BlueprintKind::SiegeEngine, 2) == BuildingSpriteId::SiegeBoltThrower &&
+                buildingSpriteForBlueprint(BlueprintKind::Mechanical, 40) == BuildingSpriteId::MechGear &&
+                buildingSpriteForBlueprint(BlueprintKind::Mechanical, 50) == BuildingSpriteId::MechRollers,
+                "Trap, siege engine, and mechanical blueprints map accurately");
+
+        require(portraitForUnit("Dwarf", "Miner", 1, false, 45) == PortraitSpriteId::DwarfMinerM &&
+                portraitForUnit("Dwarf", "Miner", 0, false, 45) == PortraitSpriteId::DwarfMinerF &&
+                portraitForUnit("Dwarf", "Mayor", 0, false, 60) == PortraitSpriteId::DwarfNobleF &&
+                portraitForUnit("Dwarf", "Marksdwarf", 1, false, 30) == PortraitSpriteId::DwarfMarksmanM &&
+                portraitForUnit("Dwarf", "Axedwarf", 0, false, 30) == PortraitSpriteId::DwarfSoldierMeleeF &&
+                portraitForUnit("Dwarf", "Chief Medical Dwarf", 1, false, 50) == PortraitSpriteId::DwarfDoctorScholarM &&
+                portraitForUnit("Dwarf", "Child", 1, false, 7) == PortraitSpriteId::DwarfChild &&
+                portraitForUnit("Dwarf", "Baby", 0, false, 0) == PortraitSpriteId::DwarfBaby &&
+                portraitForUnit("Human", "Poet", 1, false, 28) == PortraitSpriteId::VisitorHuman &&
+                portraitForUnit("Elf", "Merchant", 0, false, 120) == PortraitSpriteId::VisitorElf &&
+                portraitForUnit("Goblin", "Spearman", 1, false, 40) == PortraitSpriteId::HostileGoblin &&
+                portraitForUnit("Forgotten Beast", "", -1, false, 200) == PortraitSpriteId::HostileBeast &&
+                portraitForUnit("War Dog", "", 1, true, 4) == PortraitSpriteId::AnimalDog &&
+                portraitForUnit("Cat", "", 0, true, 3) == PortraitSpriteId::AnimalCat &&
+                portraitForUnit("Alpaca", "", 0, true, 5) == PortraitSpriteId::AnimalLivestock &&
+                portraitForUnit("Dwarf", "Wood Burner", 1, false, 40) == PortraitSpriteId::DwarfSmithM &&
+                portraitForUnit("Dwarf", "Wood Burner", 0, false, 40) == PortraitSpriteId::DwarfSmithF &&
+                portraitForUnit("Dwarf", "Carpenter", 1, false, 40) == PortraitSpriteId::DwarfCarpenterM &&
+                portraitForUnit("BIRD_CASSOWARY", "", 0, true, 3) == PortraitSpriteId::AnimalFowlWild &&
+                portraitForUnit("SOW", "", 0, true, 3) == PortraitSpriteId::AnimalLivestock &&
+                portraitForUnit("Cave Crocodile", "", 1, true, 8) == PortraitSpriteId::AnimalFowlWild,
+                "portraitForUnit covers dwarf genders/roles, children, visitors, hostiles, and animals");
+
+        require(itemZoneSpriteForStockCategory("BAR") == ItemZoneSpriteId::ItemBar &&
+                itemZoneSpriteForStockCategory("BOULDER") == ItemZoneSpriteId::ItemBoulder &&
+                itemZoneSpriteForStockCategory("BLOCKS") == ItemZoneSpriteId::ItemBlocks &&
+                itemZoneSpriteForStockCategory("WOOD") == ItemZoneSpriteId::ItemWood &&
+                itemZoneSpriteForStockCategory("FOOD") == ItemZoneSpriteId::ItemFoodMeal &&
+                itemZoneSpriteForStockCategory("DRINK") == ItemZoneSpriteId::ItemDrinkBarrel &&
+                itemZoneSpriteForStockCategory("SEEDS") == ItemZoneSpriteId::ItemSeeds &&
+                itemZoneSpriteForStockCategory("PLANT") == ItemZoneSpriteId::ItemPlant &&
+                itemZoneSpriteForStockCategory("WEAPON") == ItemZoneSpriteId::ItemWeapon &&
+                itemZoneSpriteForStockCategory("ARMOR") == ItemZoneSpriteId::ItemArmor &&
+                itemZoneSpriteForStockCategory("FURNITURE") == ItemZoneSpriteId::ItemFurniture &&
+                itemZoneSpriteForStockCategory("GEM") == ItemZoneSpriteId::ItemGem &&
+                itemZoneSpriteForStockCategory("CONTAINER") == ItemZoneSpriteId::ItemContainer &&
+                itemZoneSpriteForStockCategory("soap") == ItemZoneSpriteId::ItemSoap &&
+                itemZoneSpriteForStockCategory("OTHER") == ItemZoneSpriteId::ItemCrafts,
+                "itemZoneSpriteForStockCategory maps standard and lowercase keys");
+
+        std::array<bool, static_cast<size_t>(ItemZoneSpriteId::Count)> seen_zones{};
+        for (int z = 0; z <= 22; ++z) {
+            const ItemZoneSpriteId zid = itemZoneSpriteForCivzone(static_cast<CivzoneKind>(z));
+            require(zid != ItemZoneSpriteId::Count, "every CivzoneKind maps to valid ItemZoneSpriteId");
+            const size_t idx = static_cast<size_t>(zid);
+            require(!seen_zones[idx], "all 23 CivzoneKind values map to distinct ItemZoneSpriteIds");
+            seen_zones[idx] = true;
+        }
+
+        std::array<bool, static_cast<size_t>(ItemZoneSpriteId::Count)> seen_slots{};
+        for (size_t s = 0; s < kEquipSlotCount; ++s) {
+            const ItemZoneSpriteId sid = itemZoneSpriteForEquipSlot(s);
+            require(sid != ItemZoneSpriteId::Count, "every equip slot 0..9 maps to valid ItemZoneSpriteId");
+            const size_t idx = static_cast<size_t>(sid);
+            require(!seen_slots[idx], "all 10 equip slots map to distinct ItemZoneSpriteIds");
+            seen_slots[idx] = true;
+        }
+        require(itemZoneSpriteForEquipSlot(kEquipSlotCount) == ItemZoneSpriteId::Count,
+                "out-of-range equip slot maps to ItemZoneSpriteId::Count");
+    }
+
+    // 3. 多图集真实 PNG+JSON 加载、3 级 Mip 切换、缺格回退与无图集优雅退化实证
+    struct TempAssetDir {
+        std::filesystem::path root;
+        TempAssetDir() {
+            const auto unique = "modern-ui-v1b-atlas-" + std::to_string(
+#if defined(_WIN32)
+                GetCurrentProcessId()
+#else
+                getpid()
+#endif
+            );
+            root = std::filesystem::temp_directory_path() / unique;
+            std::error_code ec;
+            std::filesystem::remove_all(root, ec);
+            std::filesystem::create_directories(root / "data" / "chronicle-ui" / "assets", ec);
+            require(!ec, "create temporary atlas asset directory");
+        }
+        ~TempAssetDir() {
+            std::error_code ec;
+            std::filesystem::remove_all(root, ec);
+        }
+    };
+
+    auto writeTestAtlas = [](const std::filesystem::path& assets_dir,
+                             const std::string& base_name,
+                             const std::vector<std::string>& keys) {
+        constexpr unsigned kW = 256;
+        constexpr unsigned kH = 256;
+        std::vector<unsigned char> rgba(static_cast<size_t>(kW) * static_cast<size_t>(kH) * 4u, 255u);
+        for (unsigned y = 0; y < kH; ++y) {
+            for (unsigned x = 0; x < kW; ++x) {
+                const size_t off = (static_cast<size_t>(y) * kW + x) * 4u;
+                rgba[off + 0u] = static_cast<unsigned char>((x * 3u) & 0xFFu);
+                rgba[off + 1u] = static_cast<unsigned char>((y * 3u) & 0xFFu);
+                rgba[off + 2u] = 0x90u;
+                rgba[off + 3u] = 0xFFu;
+            }
+        }
+        const auto png_path = assets_dir / (base_name + ".png");
+        require(lodepng::encode(png_path.string(), rgba, kW, kH) == 0, "encode temp test atlas PNG");
+
+        const auto json_path = assets_dir / (base_name + ".json");
+        std::ofstream out(json_path, std::ios::trunc);
+        require(out.is_open(), "create temp test atlas JSON");
+        out << "{\n  \"width\": 256,\n  \"height\": 256,\n  \"cell_size\": 64,\n  \"icons\": {\n";
+        for (size_t i = 0; i < keys.size(); ++i) {
+            const int col = static_cast<int>(i % 4u);
+            const int row = static_cast<int>(i / 4u);
+            out << "    \"" << keys[i] << "\": { \"col\": " << col << ", \"row\": " << row << " }";
+            if (i + 1 < keys.size()) {
+                out << ",";
+            }
+            out << "\n";
+        }
+        out << "  }\n}\n";
+    };
+
+    {
+        Fixture f(1024, 768);
+        ImGuiContext* prev_ctx = ImGui::GetCurrentContext();
+        ImGuiContext* ctx = ImGui::CreateContext();
+        ImGui::SetCurrentContext(ctx);
+        ImGuiIO& io = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.DisplaySize = ImVec2(1024.0f, 768.0f);
+        io.DeltaTime = 1.0f / 60.0f;
+        io.Fonts->AddFontDefault();
+        io.Fonts->Build();
+
+        // 3a. 无图集实例绘制全部 3 套新精灵时优雅退化为清晰矢量，不崩溃、不空白、无纹理 Quad
+        {
+            IconAtlas empty_atlas;
+            require(!empty_atlas.hasAtlas() && !empty_atlas.hasBuildingsAtlas() &&
+                    !empty_atlas.hasPortraitsAtlas() && !empty_atlas.hasItemsZonesAtlas(),
+                    "uninitialized IconAtlas reports all optional atlases unloaded");
+
+            ImGui::NewFrame();
+            ImDrawList* dl = ImGui::GetBackgroundDrawList();
+            const int vtx_before = dl->VtxBuffer.Size;
+            empty_atlas.drawBuildingIcon(dl, BuildingSpriteId::DesigMine, ImVec2(0, 0), ImVec2(32, 32));
+            empty_atlas.drawBuildingIcon(dl, BuildingSpriteId::WsMetalsmith, ImVec2(36, 0), ImVec2(68, 32));
+            empty_atlas.drawBuildingIcon(dl, BuildingSpriteId::MechGear, ImVec2(72, 0), ImVec2(104, 32));
+            empty_atlas.drawPortrait(dl, PortraitSpriteId::DwarfMinerM, ImVec2(0, 40), ImVec2(48, 88));
+            empty_atlas.drawPortrait(dl, PortraitSpriteId::AnimalDog, ImVec2(52, 40), ImVec2(100, 88));
+            empty_atlas.drawItemZoneIcon(dl, ItemZoneSpriteId::ItemBar, ImVec2(0, 96), ImVec2(32, 128));
+            empty_atlas.drawItemZoneIcon(dl, ItemZoneSpriteId::SlotWeapon, ImVec2(36, 96), ImVec2(68, 128));
+            empty_atlas.drawItemZoneIcon(dl, ItemZoneSpriteId::ZoneHospital, ImVec2(72, 96), ImVec2(104, 128));
+            empty_atlas.drawItemZoneIcon(dl, ItemZoneSpriteId::NobleMayor, ImVec2(108, 96), ImVec2(140, 128));
+            require(dl->VtxBuffer.Size > vtx_before + 40,
+                    "fallback vector rendering emits geometry for all 3 new sprite families");
+            for (int i = 0; i < dl->CmdBuffer.Size; ++i) {
+                require(dl->CmdBuffer[i].GetTexID() == 0,
+                        "fallback vector drawing emits untextured primitives");
+            }
+            ImGui::EndFrame();
+        }
+
+        // 3b. 通过 game_root 加载临时构建的 3 套真实扩展图集并校验 3 级 Mip 切换 + 缺格回退
+        TempAssetDir tmp_dir;
+        const auto assets_dir = tmp_dir.root / "data" / "chronicle-ui" / "assets";
+        writeTestAtlas(assets_dir, "buildings_atlas", {"desig_mine", "ws_carpenter", "fur_smelter", "mech_gear"});
+        writeTestAtlas(assets_dir, "portraits_atlas", {"dwarf_miner_m", "dwarf_noble_f", "animal_dog"});
+        writeTestAtlas(assets_dir, "items_zones_atlas", {"item_bar", "slot_weapon", "zone_hospital", "noble_mayor"});
+
+        IconAtlas atlas;
+        require(atlas.init(f.renderer, tmp_dir.root.string(), ""),
+                "IconAtlas loads ui_atlas + all 3 optional temp atlases cleanly");
+        require(atlas.hasAtlas() && atlas.hasIconMips(), "ui_atlas + mips stay intact");
+        require(atlas.hasBuildingsAtlas() && atlas.hasBuildingsMips(),
+                "buildings_atlas loaded with 3-level mips");
+        require(atlas.hasPortraitsAtlas() && atlas.hasPortraitsMips(),
+                "portraits_atlas loaded with 3-level mips");
+        require(atlas.hasItemsZonesAtlas() && atlas.hasItemsZonesMips(),
+                "items_zones_atlas loaded with 3-level mips");
+
+        auto collectDistinctTextures = [](ImDrawList* dl) {
+            std::vector<ImTextureID> tids;
+            for (int i = 0; i < dl->CmdBuffer.Size; ++i) {
+                const ImDrawCmd& cmd = dl->CmdBuffer[i];
+                if (cmd.ElemCount > 0 && cmd.GetTexID() != 0 &&
+                    std::find(tids.begin(), tids.end(), cmd.GetTexID()) == tids.end()) {
+                    tids.push_back(cmd.GetTexID());
+                }
+            }
+            return tids;
+        };
+
+        // 分别在 16px / 32px / 56px 尺寸下校验 3 套扩展图集各自切换出 3 张独立 Mip 纹理
+        for (int kind = 0; kind < 3; ++kind) {
+            ImGui::NewFrame();
+            ImDrawList* dl = ImGui::GetForegroundDrawList();
+            if (kind == 0) {
+                atlas.drawBuildingIcon(dl, BuildingSpriteId::DesigMine, ImVec2(0, 0), ImVec2(16, 16));
+                atlas.drawBuildingIcon(dl, BuildingSpriteId::DesigMine, ImVec2(24, 0), ImVec2(56, 32));
+                atlas.drawBuildingIcon(dl, BuildingSpriteId::DesigMine, ImVec2(64, 0), ImVec2(120, 56));
+            } else if (kind == 1) {
+                atlas.drawPortrait(dl, PortraitSpriteId::DwarfMinerM, ImVec2(0, 0), ImVec2(16, 16));
+                atlas.drawPortrait(dl, PortraitSpriteId::DwarfMinerM, ImVec2(24, 0), ImVec2(56, 32));
+                atlas.drawPortrait(dl, PortraitSpriteId::DwarfMinerM, ImVec2(64, 0), ImVec2(120, 56));
+            } else {
+                atlas.drawItemZoneIcon(dl, ItemZoneSpriteId::ItemBar, ImVec2(0, 0), ImVec2(16, 16));
+                atlas.drawItemZoneIcon(dl, ItemZoneSpriteId::ItemBar, ImVec2(24, 0), ImVec2(56, 32));
+                atlas.drawItemZoneIcon(dl, ItemZoneSpriteId::ItemBar, ImVec2(64, 0), ImVec2(120, 56));
+            }
+            require(collectDistinctTextures(dl).size() == 3u,
+                    "each optional atlas selects 3 distinct 1x/0.5x/0.25x mip textures by draw size");
+            ImGui::EndFrame();
+        }
+
+        // 已加载图集中缺失的槽位仍应回退到清晰矢量，不发纹理 Quad 且不空白
+        {
+            ImGui::NewFrame();
+            ImDrawList* dl = ImGui::GetBackgroundDrawList();
+            const int vtx_before = dl->VtxBuffer.Size;
+            atlas.drawBuildingIcon(dl, BuildingSpriteId::MechRollers, ImVec2(0, 0), ImVec2(32, 32));
+            require(dl->VtxBuffer.Size > vtx_before, "missing slot in loaded atlas falls back to vector glyph");
+            require(collectDistinctTextures(dl).empty(), "missing slot fallback emits no textured quad");
+            ImGui::EndFrame();
+        }
+
+        // 3c. 彩色图集 Mip 透明边缘邻色扩散（不泛白）与严格单格不跨格渗色实证
+        {
+            TempAssetDir color_mip_dir;
+            const auto color_assets = color_mip_dir.root / "data" / "chronicle-ui" / "assets";
+            constexpr unsigned kW = 256;
+            constexpr unsigned kH = 256;
+            std::vector<unsigned char> rgba(static_cast<size_t>(kW) * static_cast<size_t>(kH) * 4u, 0u);
+            // cell (0,0) = [0..63, 0..63]：中心深蓝色块 [16..47, 16..47] + 右边界色块 [60..63, 24..39]
+            // cell (1,0) = [64..127, 0..63]：全透明，用于验证绝不跨格渗色
+            for (unsigned y = 16; y < 48; ++y) {
+                for (unsigned x = 16; x < 48; ++x) {
+                    const size_t off = (static_cast<size_t>(y) * kW + x) * 4u;
+                    rgba[off + 0u] = 20u;
+                    rgba[off + 1u] = 40u;
+                    rgba[off + 2u] = 180u;
+                    rgba[off + 3u] = 255u;
+                }
+            }
+            for (unsigned y = 24; y < 40; ++y) {
+                for (unsigned x = 60; x < 64; ++x) {
+                    const size_t off = (static_cast<size_t>(y) * kW + x) * 4u;
+                    rgba[off + 0u] = 20u;
+                    rgba[off + 1u] = 40u;
+                    rgba[off + 2u] = 180u;
+                    rgba[off + 3u] = 255u;
+                }
+            }
+            require(lodepng::encode((color_assets / "buildings_atlas.png").string(), rgba, kW, kH) == 0,
+                    "encode color mip bleed test atlas PNG");
+            {
+                std::ofstream out(color_assets / "buildings_atlas.json", std::ios::trunc);
+                require(out.is_open(), "create color mip bleed test atlas JSON");
+                out << "{\n  \"width\": 256,\n  \"height\": 256,\n  \"cell_size\": 64,\n"
+                    << "  \"icons\": {\n"
+                    << "    \"desig_mine\": { \"col\": 0, \"row\": 0 },\n"
+                    << "    \"ws_carpenter\": { \"col\": 1, \"row\": 0 }\n"
+                    << "  }\n}\n";
+            }
+
+            IconAtlas color_atlas;
+            require(color_atlas.init(f.renderer, color_mip_dir.root.string(), ""),
+                    "load color mip bleed test atlas");
+            require(color_atlas.hasBuildingsAtlas() && color_atlas.hasBuildingsMips(),
+                    "color mip bleed test atlas generates 0.5x and 0.25x mips");
+
+            ImGui::NewFrame();
+            ImDrawList* dl = ImGui::GetForegroundDrawList();
+            color_atlas.drawBuildingIcon(dl, BuildingSpriteId::DesigMine, ImVec2(0, 0), ImVec2(32, 32));
+            const auto half_tids = collectDistinctTextures(dl);
+            require(half_tids.size() == 1u, "32px draw selects single 0.5x mip texture");
+            SDL_Texture* mip_half = reinterpret_cast<SDL_Texture*>(static_cast<uintptr_t>(half_tids[0]));
+            ImGui::EndFrame();
+
+            ImGui::NewFrame();
+            dl = ImGui::GetForegroundDrawList();
+            color_atlas.drawBuildingIcon(dl, BuildingSpriteId::DesigMine, ImVec2(0, 0), ImVec2(16, 16));
+            const auto quarter_tids = collectDistinctTextures(dl);
+            require(quarter_tids.size() == 1u, "16px draw selects single 0.25x mip texture");
+            SDL_Texture* mip_quarter = reinterpret_cast<SDL_Texture*>(static_cast<uintptr_t>(quarter_tids[0]));
+            ImGui::EndFrame();
+
+            auto readTexturePixels = [&](SDL_Texture* tex, int expected_w, int expected_h) {
+                int tw = 0, th = 0;
+                require(SDL_QueryTexture(tex, nullptr, nullptr, &tw, &th) == 0 &&
+                        tw == expected_w && th == expected_h,
+                        "query color mip texture dimensions");
+                SDL_Texture* target = SDL_CreateTexture(f.renderer, SDL_PIXELFORMAT_ABGR8888,
+                                                        SDL_TEXTUREACCESS_TARGET, tw, th);
+                require(target != nullptr, "create readback render target");
+                SDL_BlendMode old_blend = SDL_BLENDMODE_BLEND;
+                SDL_GetTextureBlendMode(tex, &old_blend);
+                SDL_SetTextureBlendMode(tex, SDL_BLENDMODE_NONE);
+                SDL_Texture* prev_target = SDL_GetRenderTarget(f.renderer);
+                require(SDL_SetRenderTarget(f.renderer, target) == 0, "bind readback target");
+                require(SDL_RenderCopy(f.renderer, tex, nullptr, nullptr) == 0, "copy mip texture for readback");
+                std::vector<unsigned char> pixels(static_cast<size_t>(tw) * static_cast<size_t>(th) * 4u, 0u);
+                require(SDL_RenderReadPixels(f.renderer, nullptr, SDL_PIXELFORMAT_ABGR8888,
+                                             pixels.data(), tw * 4) == 0,
+                        "read back mip texture pixels");
+                SDL_SetRenderTarget(f.renderer, prev_target);
+                SDL_SetTextureBlendMode(tex, old_blend);
+                SDL_DestroyTexture(target);
+                return pixels;
+            };
+
+            const auto half_px = readTexturePixels(mip_half, 128, 128);
+            auto pxAt = [](const std::vector<unsigned char>& buf, int stride_w, int x, int y) {
+                const size_t o = (static_cast<size_t>(y) * static_cast<size_t>(stride_w) +
+                                  static_cast<size_t>(x)) * 4u;
+                return std::array<unsigned char, 4>{buf[o + 0u], buf[o + 1u], buf[o + 2u], buf[o + 3u]};
+            };
+            // 0.5x Mip：色块在 [8..23, 8..23]，相邻 1px/2px 透明像素应保持邻色 (20,40,180,0) 而非纯白
+            const auto half_adj1 = pxAt(half_px, 128, 7, 15);
+            const auto half_adj2 = pxAt(half_px, 128, 6, 15);
+            require(half_adj1[0] == 20u && half_adj1[1] == 40u && half_adj1[2] == 180u && half_adj1[3] == 0u,
+                    "0.5x color mip bleeds neighbor RGB into adjacent alpha==0 pixel instead of white");
+            require(half_adj2[0] == 20u && half_adj2[1] == 40u && half_adj2[2] == 180u && half_adj2[3] == 0u,
+                    "0.5x color mip 2nd-pass bleed preserves neighbor RGB with alpha==0");
+            // 跨格隔离：cell (0,0) 右缘有色块 [30..31, 12..19]，相邻 cell (1,0) 的 (32,15) 绝不可渗色
+            const auto next_cell_px = pxAt(half_px, 128, 32, 15);
+            require(next_cell_px[0] == 0u && next_cell_px[1] == 0u &&
+                    next_cell_px[2] == 0u && next_cell_px[3] == 0u,
+                    "0.5x color mip bleed stays strictly within single cell without cross-cell leak");
+
+            // 0.25x Mip：色块在 [4..11, 4..11]，相邻透明像素 (3,7) 保持邻色 (20,40,180,0)
+            const auto quarter_px = readTexturePixels(mip_quarter, 64, 64);
+            const auto quarter_adj = pxAt(quarter_px, 64, 3, 7);
+            require(quarter_adj[0] == 20u && quarter_adj[1] == 40u &&
+                    quarter_adj[2] == 180u && quarter_adj[3] == 0u,
+                    "0.25x color mip bleeds neighbor RGB into adjacent alpha==0 pixel instead of white");
+            color_atlas.shutdown(true);
+        }
+
+        // 4. 校验 6 大高阶现代视觉积木渲染与交互
+        FontManager fonts;
+        const ThemePalette pal = applyTheme(ThemeId::AgedParchment, 1.0f);
+
+        auto runWidgetFrame = [&](ImVec2 mouse_pos, bool mouse_down, auto&& body_fn) {
+            io.MousePos = mouse_pos;
+            io.MouseDown[0] = mouse_down;
+            ImGui::NewFrame();
+            ImGui::SetNextWindowPos(ImVec2(20.0f, 20.0f));
+            ImGui::SetNextWindowSize(ImVec2(760.0f, 680.0f));
+            require(ImGui::Begin("##V1bWidgetHarness", nullptr,
+                                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings),
+                    "begin widget harness window");
+            body_fn();
+            ImGui::End();
+            ImGui::Render();
+        };
+
+        // 4a. drawEntityHeroHeader 布局与裁剪校验
+        EntityHeroLayout hero_layout{};
+        runWidgetFrame(ImVec2(0, 0), false, [&]() {
+            EntityHeroSpec hero{};
+            hero.title = "Urist McMiner — Legendary Stoneworker With A Very Long Title";
+            hero.subtitle = "Fortress Miner · Age 45";
+            hero.portrait = PortraitSpriteId::DwarfMinerM;
+            hero.status_ring_col = pal.col_healthy;
+            hero.badges[0] = {"Happy", pal.col_healthy};
+            hero.badges[1] = {"Miner", pal.col_brass_rim};
+            hero.badges[2] = {"On Duty", pal.col_info};
+            hero.badge_count = 5; // 验证内部钳位至 3 不越界
+            hero_layout = drawEntityHeroHeader(hero, atlas, fonts, pal, 1.0f, 620.0f);
+        });
+        require(hero_layout.card_max.x - hero_layout.card_min.x >= 619.0f &&
+                hero_layout.card_max.y > hero_layout.card_min.y + 50.0f &&
+                hero_layout.action_min.x > hero_layout.card_min.x + 120.0f &&
+                hero_layout.action_max.x <= hero_layout.card_max.x &&
+                hero_layout.action_max.y <= hero_layout.card_max.y,
+                "drawEntityHeroHeader returns valid card and right-side action bounds");
+
+        // 4a-narrow. 窄卡下 action_rect 不得反转，且长徽章不得覆压右侧操作区
+        EntityHeroLayout narrow_hero{};
+        bool badge_overflowed_action = false;
+        runWidgetFrame(ImVec2(0, 0), false, [&]() {
+            EntityHeroSpec tiny{};
+            tiny.title = "Narrow Dwarf";
+            tiny.portrait = PortraitSpriteId::DwarfMinerM;
+            narrow_hero = drawEntityHeroHeader(tiny, atlas, fonts, pal, 1.0f, 84.0f);
+
+            EntityHeroSpec crowded{};
+            crowded.title = "Crowded Badges";
+            crowded.portrait = PortraitSpriteId::DwarfMinerM;
+            crowded.action_area_width = 120.0f;
+            crowded.badges[0] = {"VeryLongStatusBadgeAlpha", pal.col_healthy};
+            crowded.badges[1] = {"VeryLongStatusBadgeBeta", pal.col_warning};
+            crowded.badges[2] = {"VeryLongStatusBadgeGamma", pal.col_crisis};
+            crowded.badge_count = 3;
+            ImDrawList* wdl = ImGui::GetWindowDrawList();
+            const int vtx_start = wdl->VtxBuffer.Size;
+            const EntityHeroLayout crowded_layout = drawEntityHeroHeader(crowded, atlas, fonts, pal, 1.0f, 340.0f);
+            for (int i = vtx_start; i < wdl->VtxBuffer.Size; ++i) {
+                const auto& v = wdl->VtxBuffer[i];
+                if ((v.col == pal.col_warning || v.col == pal.col_crisis) &&
+                    v.pos.x > crowded_layout.action_min.x - 1.0f) {
+                    badge_overflowed_action = true;
+                }
+            }
+        });
+        require(narrow_hero.action_max.x >= narrow_hero.action_min.x &&
+                narrow_hero.action_max.y >= narrow_hero.action_min.y,
+                "drawEntityHeroHeader never returns an inverted action rect on narrow cards");
+        require(!badge_overflowed_action,
+                "drawEntityHeroHeader stops drawing badges before overlapping the right action area");
+
+        // 4b. visualCardTile 渲染、激活态 2px 朱砂红框与点击校验
+        ImVec2 card_center(0, 0);
+        bool card_clicked = false;
+        bool active_card_has_vermilion_rim = false;
+        auto drawCards = [&]() {
+            VisualCardSpec c1{};
+            c1.label = "Carpenter's Workshop";
+            c1.corner_badge = "3x3";
+            c1.building_sprite = BuildingSpriteId::WsCarpenter;
+            c1.active = true;
+            c1.has_status_dot = true;
+            c1.status_dot_col = pal.col_healthy;
+            if (visualCardTile("##V1bCard1", c1, atlas, fonts, pal, 1.0f)) {
+                card_clicked = true;
+            }
+            const ImVec2 r0 = ImGui::GetItemRectMin();
+            const ImVec2 r1 = ImGui::GetItemRectMax();
+            card_center = ImVec2((r0.x + r1.x) * 0.5f, (r0.y + r1.y) * 0.5f);
+            ImDrawList* wdl = ImGui::GetWindowDrawList();
+            for (int i = 0; i < wdl->VtxBuffer.Size; ++i) {
+                const auto& v = wdl->VtxBuffer[i];
+                if (v.col == pal.col_accent_primary &&
+                    v.pos.x >= r0.x - 3.0f && v.pos.x <= r1.x + 3.0f &&
+                    v.pos.y >= r0.y - 3.0f && v.pos.y <= r1.y + 3.0f) {
+                    active_card_has_vermilion_rim = true;
+                    break;
+                }
+            }
+            ImGui::SameLine();
+            VisualCardSpec c2{};
+            c2.label = "Hospital";
+            c2.item_zone_sprite = ItemZoneSpriteId::ZoneHospital;
+            (void)visualCardTile("##V1bCard2", c2, atlas, fonts, pal, 1.0f);
+            ImGui::SameLine();
+            VisualCardSpec c3{};
+            c3.label = "Dig";
+            c3.icon = IconId::Dig;
+            (void)visualCardTile("##V1bCard3", c3, atlas, fonts, pal, 1.0f);
+        };
+        runWidgetFrame(ImVec2(0, 0), false, drawCards);
+        require(active_card_has_vermilion_rim, "active visualCardTile renders vermilion accent border");
+        runWidgetFrame(card_center, true, drawCards);
+        runWidgetFrame(card_center, false, drawCards);
+        require(card_clicked, "clicking visualCardTile returns true");
+
+        // 4c. paperDollSlot 40x40 尺寸、7 档品质色框、空槽/磨损与点击校验
+        ImVec2 slot_center(0, 0);
+        ImVec2 slot_size_measured(0, 0);
+        bool slot_clicked = false;
+        auto drawSlots = [&]() {
+            for (int q = 0; q <= 6; ++q) {
+                if (q > 0) ImGui::SameLine();
+                char sid[32];
+                std::snprintf(sid, sizeof(sid), "##V1bDoll%d", q);
+                PaperDollSlotSpec sp{};
+                sp.slot_silhouette = ItemZoneSpriteId::SlotWeapon;
+                sp.item_icon = ItemZoneSpriteId::ItemBar;
+                sp.equipped = (q > 0);
+                sp.selected = (q == 6);
+                sp.quality = q;
+                sp.wear = q % 4;
+                const bool hit = paperDollSlot(sid, sp, atlas, fonts, pal, 1.0f);
+                if (q == 0) {
+                    const ImVec2 r0 = ImGui::GetItemRectMin();
+                    const ImVec2 r1 = ImGui::GetItemRectMax();
+                    slot_size_measured = ImVec2(r1.x - r0.x, r1.y - r0.y);
+                    slot_center = ImVec2((r0.x + r1.x) * 0.5f, (r0.y + r1.y) * 0.5f);
+                    if (hit) slot_clicked = true;
+                }
+            }
+        };
+        runWidgetFrame(ImVec2(0, 0), false, drawSlots);
+        require(std::fabs(slot_size_measured.x - 40.0f) < 0.5f &&
+                std::fabs(slot_size_measured.y - 40.0f) < 0.5f,
+                "paperDollSlot uses exact 40x40*scale dimensions");
+        runWidgetFrame(slot_center, true, drawSlots);
+        runWidgetFrame(slot_center, false, drawSlots);
+        require(slot_clicked, "clicking paperDollSlot returns true");
+
+        // 4d. drawBodySilhouetteDiagram 6 分区悬停高亮、点击选中与再次点击取消选中校验
+        std::array<BodyRegionSeverity, static_cast<size_t>(BodyRegion::Count)> body_sev = {
+            BodyRegionSeverity::Healthy,
+            BodyRegionSeverity::Treated,
+            BodyRegionSeverity::Wounded,
+            BodyRegionSeverity::Critical,
+            BodyRegionSeverity::Healthy,
+            BodyRegionSeverity::Wounded,
+        };
+        BodyRegion body_sel = BodyRegion::Count;
+        BodyRegion body_hov = BodyRegion::Count;
+        ImVec2 body_origin(0, 0);
+        bool body_changed = false;
+        auto drawBody = [&]() {
+            body_origin = ImGui::GetCursorScreenPos();
+            body_changed = drawBodySilhouetteDiagram("V1bBody", body_sev, &body_sel, pal, 1.0f,
+                                                     ImVec2(120.0f, 140.0f), &body_hov);
+        };
+        runWidgetFrame(ImVec2(0, 0), false, drawBody);
+        const ImVec2 head_pt(body_origin.x + 120.0f * 0.50f, body_origin.y + 140.0f * 0.18f);
+        runWidgetFrame(head_pt, false, drawBody);
+        require(body_hov == BodyRegion::Head, "hovering head region reports BodyRegion::Head");
+        runWidgetFrame(head_pt, true, drawBody);
+        runWidgetFrame(head_pt, false, drawBody);
+        require(body_changed && body_sel == BodyRegion::Head,
+                "clicking head region selects BodyRegion::Head and returns true");
+        // 再次点击同一部位取消选中
+        runWidgetFrame(head_pt, true, drawBody);
+        runWidgetFrame(head_pt, false, drawBody);
+        require(body_changed && body_sel == BodyRegion::Count,
+                "clicking selected head region again deselects back to BodyRegion::Count");
+
+        // 4e. calloutBanner 语义提示条与右侧快捷修复按钮点击校验
+        ImVec2 banner_btn_pt(0, 0);
+        bool banner_clicked = false;
+        auto drawBanners = [&]() {
+            (void)calloutBanner("V1bInfo", AlertSeverity::Info, IconId::Count,
+                                "All workshops operational.", atlas, fonts, pal, 1.0f, nullptr, false, 520.0f);
+            const ImVec2 p_start = ImGui::GetCursorScreenPos();
+            if (calloutBanner("V1bCrisis", AlertSeverity::Crisis, IconId::AlertCrisis,
+                              "Missing manager office for pending work orders.", atlas, fonts, pal, 1.0f,
+                              "Assign Office", true, 520.0f)) {
+                banner_clicked = true;
+            }
+            const ImVec2 p_end = ImGui::GetCursorScreenPos();
+            banner_btn_pt = ImVec2(p_start.x + 520.0f - 48.0f, (p_start.y + p_end.y) * 0.5f - 2.0f);
+        };
+        runWidgetFrame(ImVec2(0, 0), false, drawBanners);
+        runWidgetFrame(banner_btn_pt, true, drawBanners);
+        runWidgetFrame(banner_btn_pt, false, drawBanners);
+        require(banner_clicked, "clicking calloutBanner quick-fix button returns true");
+
+        // 4e-overflow. calloutBanner 超长按钮文案截断/裁剪不溢出按钮边界
+        bool banner_btn_has_text = false;
+        bool banner_btn_text_overflow = false;
+        runWidgetFrame(ImVec2(0, 0), false, [&]() {
+            ImDrawList* wdl = ImGui::GetWindowDrawList();
+            const ImVec2 b_p0 = ImGui::GetCursorScreenPos();
+            const int vtx_start = wdl->VtxBuffer.Size;
+            (void)calloutBanner("V1bLongBtn", AlertSeverity::Warning, IconId::AlertWarning,
+                                "Workshop queue blocked.", atlas, fonts, pal, 1.0f,
+                                "Assign Chief Manager Office Immediately To Resolve All Blocked Orders",
+                                true, 240.0f);
+            const float btn_max_x = b_p0.x + 240.0f - 10.0f;
+            const float btn_min_x = btn_max_x - 240.0f * 0.42f;
+            for (int i = vtx_start; i < wdl->VtxBuffer.Size; ++i) {
+                const auto& v = wdl->VtxBuffer[i];
+                if (v.col == pal.col_on_seal) {
+                    banner_btn_has_text = true;
+                    if (v.pos.x < btn_min_x - 0.5f || v.pos.x > btn_max_x + 0.5f) {
+                        banner_btn_text_overflow = true;
+                    }
+                }
+            }
+        });
+        require(banner_btn_has_text && !banner_btn_text_overflow,
+                "calloutBanner truncates and clips overly long action labels within button bounds");
+
+        // 4f. drawBipolarAttributeBar 正向松绿 / 负向赭红 / 中位数零偏 + 窄宽不越界校验
+        bool saw_positive_green = false;
+        bool saw_negative_red = false;
+        bool bipolar_overflowed_width = false;
+        runWidgetFrame(ImVec2(0, 0), false, [&]() {
+            const ImVec2 pos_p0 = ImGui::GetCursorScreenPos();
+            drawBipolarAttributeBar("Strength", 1600, 1000, 0, 2000, fonts, pal, 1.0f, 400.0f);
+            const ImVec2 neg_p0 = ImGui::GetCursorScreenPos();
+            drawBipolarAttributeBar("Willpower", 350, 1000, 0, 2000, fonts, pal, 1.0f, 400.0f);
+            drawBipolarAttributeBar("Agility", 1000, 1000, 0, 2000, fonts, pal, 1.0f, 400.0f, "Median");
+
+            ImDrawList* wdl = ImGui::GetWindowDrawList();
+            for (int i = 0; i < wdl->VtxBuffer.Size; ++i) {
+                const auto& v = wdl->VtxBuffer[i];
+                if (v.col == pal.col_healthy && v.pos.y >= pos_p0.y && v.pos.y <= neg_p0.y) {
+                    saw_positive_green = true;
+                }
+                if (v.col == pal.col_crisis && v.pos.y >= neg_p0.y) {
+                    saw_negative_red = true;
+                }
+            }
+
+            const ImVec2 narrow_p0 = ImGui::GetCursorScreenPos();
+            const int narrow_vtx_start = wdl->VtxBuffer.Size;
+            drawBipolarAttributeBar("Endurance", 1800, 1000, 0, 2000, fonts, pal, 1.0f, 110.0f);
+            for (int i = narrow_vtx_start; i < wdl->VtxBuffer.Size; ++i) {
+                if (wdl->VtxBuffer[i].pos.x > narrow_p0.x + 110.0f + 0.5f) {
+                    bipolar_overflowed_width = true;
+                }
+            }
+        });
+        require(saw_positive_green && saw_negative_red,
+                "drawBipolarAttributeBar fills pine-green above median and ochre-red below median");
+        require(!bipolar_overflowed_width,
+                "drawBipolarAttributeBar keeps track and value strictly within width budget");
+
+        // 清理全部图集纹理并验证释放状态
+        atlas.shutdown(true);
+        require(!atlas.hasAtlas() && !atlas.hasBuildingsAtlas() &&
+                !atlas.hasPortraitsAtlas() && !atlas.hasItemsZonesAtlas() &&
+                !atlas.hasBuildingsMips() && !atlas.hasPortraitsMips() && !atlas.hasItemsZonesMips(),
+                "IconAtlas shutdown cleanly releases all 4 atlases and their mip levels");
+
+        ImGui::DestroyContext(ctx);
+        ImGui::SetCurrentContext(prev_ctx);
+    }
+}
 }
 int main(int argc,char** argv) {
     try {
@@ -8330,6 +9170,7 @@ int main(int argc,char** argv) {
             std::cout << "Running astraHighFixesAndDeviceResetRegression()" << std::endl; astraHighFixesAndDeviceResetRegression();
             std::cout << "Running fontAtlas200ScaleAndCompactGlyphs()" << std::endl; fontAtlas200ScaleAndCompactGlyphs();
             std::cout << "Running phaseBilingualAndDfcnParsing()" << std::endl; phaseBilingualAndDfcnParsing();
+            std::cout << "Running phaseV1bMultiAtlasAndModernWidgets()" << std::endl; phaseV1bMultiAtlasAndModernWidgets();
 #if defined(_WIN32)
             const intptr_t child_rc=_spawnl(_P_WAIT,argv[0],argv[0],"--default-font",nullptr);
             require(child_rc==0,"default font fallback subprocess");

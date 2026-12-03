@@ -438,6 +438,10 @@ struct SelectedUnitCard {
     bool injured = false;
     WorldCoord pos;
     std::vector<SkillBadge> top_skills;
+    std::string race_name;
+    int8_t sex = -1; // 0=雌, 1=雄, -1=未知
+    bool is_animal = false;
+    int32_t age_years = 30;
 };
 
 struct SelectedBuildingCard {
@@ -483,7 +487,7 @@ struct WorkDetailSnapshot {
     bool no_modify = false;          // 原版内置组不可改结构/不可删标志
     bool cannot_be_everybody = false;// 矿工/樵夫/猎人等禁止设为 Everybody
     bool is_autolabor_managed = false;  // 组名以 "auto:" 开头（DFHack labormanager 托管）
-    bool is_modern_ui_managed = false;  // 组名以 "modern-ui:" 开头（专家矩阵单工种持久化组）
+    bool is_modern_ui_managed = false;  // 组名以 "chronicle-ui:"（兼容旧 "modern-ui:"）开头（专家矩阵单工种持久化组）
     std::array<bool, kUnitLaborCount> allowed_labors{};
     std::vector<int32_t> assigned_unit_ids; // 升序排列的成员 unit_id 列表
 };

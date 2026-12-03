@@ -5,7 +5,7 @@
 #include "sim/phase8_zones_inspector_stocks.h"
 #include "sim/phase9_civic_trade_ledgers.h"
 #include "sim/phase10_lifecycle.h"
-#include "shim/dfhooks_modern_ui.h"
+#include "shim/dfhooks_chronicle_ui.h"
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -30,12 +30,12 @@ struct TempDirectory {
 #if defined(_WIN32)
         std::random_device random;
         for(int attempt=0;attempt<128;++attempt) {
-            path=std::filesystem::temp_directory_path()/("modern-ui-values-"+std::to_string(random()));
+            path=std::filesystem::temp_directory_path()/("chronicle-ui-values-"+std::to_string(random()));
             if(std::filesystem::create_directory(path)) return;
         }
         throw std::runtime_error("Cannot create test directory");
 #else
-        char pattern[]="/tmp/modern-ui-values-XXXXXX"; auto p=mkdtemp(pattern); if(!p) throw std::runtime_error("mkdtemp failed"); path=p;
+        char pattern[]="/tmp/chronicle-ui-values-XXXXXX"; auto p=mkdtemp(pattern); if(!p) throw std::runtime_error("mkdtemp failed"); path=p;
 #endif
     }
     ~TempDirectory() { std::error_code ignored; std::filesystem::remove_all(path,ignored); }
@@ -439,6 +439,7 @@ int main() {
         hotkeys.toggle_orders=""; hotkeys.toggle_labor="";
         require(normalizeAndValidateHotkeys(hotkeys,hot_error),"multiple unbound actions valid");
         TempDirectory tmp; ConfigStore store(tmp.path); ModConfig config; std::string error;
+        require(store.path()==tmp.path/"dfhack-config"/"chronicle-ui.json","Chronicle UI config path");
         require(store.load(config,error),"missing config must use defaults");
         require(config.theme==ThemeId::AgedParchment && !config.compact_icon_dock && config.minimap_visible,
                 "default theme and dock/minimap preferences");
@@ -635,21 +636,21 @@ int main() {
         // The shim treats SDL_Event as opaque and must never dereference it.
         auto event=reinterpret_cast<SDL_Event*>(&v);
         require(!dfhooks_sdl_event(event),"unregistered callback");
-        modern_ui_register_sdl_event_callback(consume);
+        chronicle_ui_register_sdl_event_callback(consume);
         require(dfhooks_sdl_event(event)&&!dfhooks_sdl_event(nullptr),"event forwarding and null guard");
-        modern_ui_register_sdl_event_callback(nullptr); require(!dfhooks_sdl_event(event),"callback unregister");
+        chronicle_ui_register_sdl_event_callback(nullptr); require(!dfhooks_sdl_event(event),"callback unregister");
         dfhooks_sdl_loop(); require(loop_calls==0,"unregistered SDL loop is a no-op");
-        modern_ui_register_sdl_loop_callback(tick);
+        chronicle_ui_register_sdl_loop_callback(tick);
         dfhooks_sdl_loop(); dfhooks_sdl_loop();
         require(loop_calls==2,"registered SDL loop fires exactly once per call");
-        modern_ui_register_sdl_loop_callback(nullptr);
+        chronicle_ui_register_sdl_loop_callback(nullptr);
         loop_calls=0; dfhooks_sdl_loop();
         require(loop_calls==0,"unregistered SDL loop clears the callback");
         dfhooks_update(); require(loop_calls==0,"unregistered sim update is a no-op");
-        modern_ui_register_sim_update_callback(tick);
+        chronicle_ui_register_sim_update_callback(tick);
         dfhooks_update(); dfhooks_update();
         require(loop_calls==2,"registered sim update fires once per call");
-        modern_ui_register_sim_update_callback(nullptr);
+        chronicle_ui_register_sim_update_callback(nullptr);
         loop_calls=0; dfhooks_update();
         require(loop_calls==0,"unregistered sim update clears the callback");
         std::cout<<"backend value boundaries passed\n";

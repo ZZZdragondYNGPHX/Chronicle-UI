@@ -3112,6 +3112,9 @@ void phase8ZonesInspectorStocks() {
         require(i18n.translateTerm("Tetrahedrite", GlossaryMode::GlossaryLookup) == "黝铜矿", "Phase 8 Tetrahedrite translation");
         require(i18n.translateTerm("STRENGTH", GlossaryMode::GlossaryLookup) == "力量", "Phase 8 STRENGTH translation");
         require(i18n.translateTerm("PrayOrMeditate", GlossaryMode::GlossaryLookup) == "祈祷冥想", "Phase 8 PrayOrMeditate translation");
+        require(i18n.translateTerm("BeCreative", GlossaryMode::GlossaryLookup) == "发挥创造力", "inspector need enum is translated");
+        require(i18n.translateTerm("relation chat", GlossaryMode::GlossaryLookup) == "交谈或探访", "inspector thought category is translated");
+        require(i18n.translateTerm("relation chat", GlossaryMode::Original) == "relation chat", "original thought category is preserved");
         require(matchesTextOrPinyin("肥满菇", "fmg") && matchesTextOrPinyin("肥满菇", "feimangu"), "Phase 8 pinyin 肥满菇");
         require(matchesTextOrPinyin("黝铜矿", "ytk") && matchesTextOrPinyin("黝铜矿", "youtongkuang"), "Phase 8 pinyin 黝铜矿");
         require(matchesTextOrPinyin("祈祷冥想", "qdmx") && matchesTextOrPinyin("祈祷冥想", "qidaomingxiang"), "Phase 8 pinyin 祈祷冥想");
@@ -6501,8 +6504,8 @@ void chineseGlyphs(Fixture& f) {
         ImFont* font=io.FontDefault;
         for(const ImWchar ch:{0x8bcd,0x8868,0x539f,0x6587})
             require((font->FindGlyphNoFallback(ch)!=nullptr)==cjk,"CJK glyph coverage matches the positive/negative control");
-        if(cjk) for(const ImWchar ch:{0x2190,0x2191,0x2192,0x2193,0x2264,0x2265,0x263c})
-            require(font->FindGlyphNoFallback(ch)!=nullptr,"UI arrows and comparison symbols are loaded into the font atlas");
+        if(cjk) for(const ImWchar ch:{0x2190,0x2191,0x2192,0x2193,0x2264,0x2265,0x263c,0x2640,0x2642})
+            require(font->FindGlyphNoFallback(ch)!=nullptr,"UI arrows, comparisons, quality and sex symbols are loaded into the font atlas");
         std::vector<Uint32> bitmaps[2];
         for(int i=0;i<2;++i) {
             SDL_SetRenderDrawColor(f.renderer,0,0,0,255);SDL_RenderClear(f.renderer);

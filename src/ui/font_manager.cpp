@@ -171,7 +171,7 @@ bool FontManager::rebuild(float ui_scale,
     static const ImVector<ImWchar> ui_ranges = [atlas] {
         ImFontGlyphRangesBuilder builder;
         builder.AddRanges(atlas->GetGlyphRangesChineseFull());
-        builder.AddText("←↑→↓≤≥☼");
+        builder.AddText("←↑→↓≤≥☼♀♂");
         ImVector<ImWchar> ranges;
         builder.BuildRanges(&ranges);
         return ranges;
@@ -180,7 +180,7 @@ bool FontManager::rebuild(float ui_scale,
     static const ImVector<ImWchar> compact_ui_ranges = [atlas] {
         ImFontGlyphRangesBuilder builder;
         builder.AddRanges(atlas->GetGlyphRangesChineseSimplifiedCommon());
-        builder.AddText("←↑→↓≤≥☼·•—…「」『』【】《》矮凿锤锻窖熔炉盾矛弩掘蓄曜驿栈厩阱闸厢舆拟帧渲"
+        builder.AddText("←↑→↓≤≥☼♀♂·•—…「」『』【】《》矮凿锤锻窖熔炉盾矛弩掘蓄曜驿栈厩阱闸厢舆拟帧渲"
                         "伦冥凹卓囚坞垛垩婴孵宠屉屏崩崽嵌巢徽拽挚擎擒昵晰杖枢栅棱棺椁槛樵沛泞泵渊溃"
                         "溢滞濒烹爵牦狩玄琢瓷皿盔矢砂砧砸硅碱祈祷篷糙绷综缚胫荚菇褐谍账轴辑逻酪钾铋"
                         "锌锚锭镁镍镐镶阈阉雌靴靶鞣颁频饪驯骸黏黝龛");
@@ -254,8 +254,8 @@ bool FontManager::rebuild(float ui_scale,
                     caption_font_ = body_font_;
                 }
 
-                // DFCN's CJK font omits the native masterwork quality marker.
-                static const ImWchar quality_ranges[] = {0x263c, 0x263c, 0};
+                // DFCN's CJK font omits native quality and item sex markers.
+                static const ImWchar symbol_ranges[] = {0x263c, 0x263c, 0x2640, 0x2640, 0x2642, 0x2642, 0};
                 for (const char* symbols : {"/usr/share/fonts/inter/Inter.ttc",
                                             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                                             "/usr/share/fonts/TTF/DejaVuSans.ttf",
@@ -266,18 +266,18 @@ bool FontManager::rebuild(float ui_scale,
                     ImFontConfig symbol_cfg = base_cfg;
                     symbol_cfg.MergeMode = true;
                     symbol_cfg.DstFont = body_font_;
-                    atlas->AddFontFromFileTTF(symbols, body_size, &symbol_cfg, quality_ranges);
+                    atlas->AddFontFromFileTTF(symbols, body_size, &symbol_cfg, symbol_ranges);
                     if (title_font_ != body_font_) {
                         symbol_cfg.DstFont = title_font_;
-                        atlas->AddFontFromFileTTF(symbols, title_size, &symbol_cfg, quality_ranges);
+                        atlas->AddFontFromFileTTF(symbols, title_size, &symbol_cfg, symbol_ranges);
                     }
                     if (display_font_ != body_font_) {
                         symbol_cfg.DstFont = display_font_;
-                        atlas->AddFontFromFileTTF(symbols, display_size, &symbol_cfg, quality_ranges);
+                        atlas->AddFontFromFileTTF(symbols, display_size, &symbol_cfg, symbol_ranges);
                     }
                     if (caption_font_ != body_font_) {
                         symbol_cfg.DstFont = caption_font_;
-                        atlas->AddFontFromFileTTF(symbols, caption_size, &symbol_cfg, quality_ranges);
+                        atlas->AddFontFromFileTTF(symbols, caption_size, &symbol_cfg, symbol_ranges);
                     }
                     break;
                 }

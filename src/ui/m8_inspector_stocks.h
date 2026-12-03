@@ -135,6 +135,7 @@ private:
 
     // 单位检视状态
     bool unit_open_ = false;
+    bool unit_focus_requested_ = false;
     int32_t inspected_unit_id_ = -1;
     M8UnitTab unit_tab_ = M8UnitTab::EmotionsNeeds;
     bool unit_draft_synced_ = false;

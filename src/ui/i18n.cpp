@@ -1011,7 +1011,7 @@ struct HanziPinyinEntry {
     const char* py;
 };
 
-constexpr std::array<HanziPinyinEntry, 1520> kHanziPinyinTable = {{
+constexpr std::array<HanziPinyinEntry, 1523> kHanziPinyinTable = {{
     {0x4E00u, "yi"}, {0x4E03u, "qi"}, {0x4E09u, "san"}, {0x4E0Au, "shang"}, {0x4E0Bu, "xia"}, {0x4E0Du, "bu"},
     {0x4E0Eu, "yu"}, {0x4E13u, "zhuan"}, {0x4E14u, "qie"}, {0x4E16u, "shi"}, {0x4E18u, "qiu"}, {0x4E1Au, "ye"},
     {0x4E1Bu, "cong"}, {0x4E1Cu, "dong"}, {0x4E1Du, "si"}, {0x4E22u, "diu"}, {0x4E25u, "yan"}, {0x4E27u, "sang"},
@@ -1153,7 +1153,7 @@ constexpr std::array<HanziPinyinEntry, 1520> kHanziPinyinTable = {{
     {0x6D77u, "hai"}, {0x6D82u, "tu"}, {0x6D88u, "xiao"}, {0x6D89u, "she"}, {0x6DA6u, "run"}, {0x6DB2u, "ye"},
     {0x6DF1u, "shen"}, {0x6DFBu, "tian"}, {0x6E05u, "qing"}, {0x6E0Au, "yuan"}, {0x6E14u, "yu"}, {0x6E20u, "qu"},
     {0x6E29u, "wen"}, {0x6E32u, "xuan"}, {0x6E34u, "ke"}, {0x6E38u, "you"}, {0x6E83u, "kui"}, {0x6E90u, "yuan"},
-    {0x6EA2u, "yi"}, {0x6EAAu, "xi"}, {0x6ED1u, "hua"}, {0x6EDAu, "gun"}, {0x6EDEu, "zhi"}, {0x6EE1u, "man"},
+    {0x6EA2u, "yi"}, {0x6EAAu, "xi"}, {0x6ECBu, "zi"}, {0x6ED1u, "hua"}, {0x6EDAu, "gun"}, {0x6EDEu, "zhi"}, {0x6EE1u, "man"},
     {0x6EE4u, "lv"}, {0x6F0Fu, "lou"}, {0x6F14u, "yan"}, {0x6F2Bu, "man"}, {0x6F5Cu, "qian"}, {0x6FC0u, "ji"},
     {0x6FD2u, "bin"}, {0x704Cu, "guan"}, {0x706Bu, "huo"}, {0x7070u, "hui"}, {0x7075u, "ling"}, {0x7089u, "lu"},
     {0x70ADu, "tan"}, {0x70AEu, "pao"}, {0x70B9u, "dian"}, {0x70BCu, "lian"}, {0x70BDu, "chi"}, {0x70DFu, "yan"},
@@ -1169,7 +1169,7 @@ constexpr std::array<HanziPinyinEntry, 1520> kHanziPinyinTable = {{
     {0x74E6u, "wa"}, {0x74F6u, "ping"}, {0x74F7u, "ci"}, {0x751Cu, "tian"}, {0x751Fu, "sheng"}, {0x7528u, "yong"}, {0x7530u, "tian"},
     {0x7531u, "you"}, {0x7532u, "jia"}, {0x7533u, "shen"}, {0x7537u, "nan"}, {0x753Bu, "hua"}, {0x7545u, "chang"},
     {0x754Cu, "jie"}, {0x754Fu, "wei"}, {0x7559u, "liu"}, {0x755Cu, "chu"}, {0x7565u, "lve"}, {0x7591u, "yi"},
-    {0x7597u, "liao"}, {0x75BCu, "teng"}, {0x75C5u, "bing"}, {0x75DBu, "tong"}, {0x767Du, "bai"}, {0x7682u, "zao"},
+    {0x7597u, "liao"}, {0x75BCu, "teng"}, {0x75C5u, "bing"}, {0x75C7u, "zheng"}, {0x75DBu, "tong"}, {0x767Du, "bai"}, {0x7682u, "zao"},
     {0x7684u, "de"}, {0x76AEu, "pi"}, {0x76BFu, "min"}, {0x76D0u, "yan"}, {0x76D1u, "jian"}, {0x76D4u, "kui"},
     {0x76D6u, "gai"}, {0x76D7u, "dao"}, {0x76D8u, "pan"}, {0x76DBu, "sheng"}, {0x76DFu, "meng"}, {0x76EEu, "mu"},
     {0x76F4u, "zhi"}, {0x76F8u, "xiang"}, {0x76FEu, "dun"}, {0x7701u, "sheng"}, {0x770Bu, "kan"}, {0x771Fu, "zhen"},
@@ -1257,7 +1257,7 @@ constexpr std::array<HanziPinyinEntry, 1520> kHanziPinyinTable = {{
     {0x9774u, "xue"}, {0x9776u, "ba"}, {0x978Bu, "xie"}, {0x97A3u, "rou"}, {0x97ADu, "bian"}, {0x97F3u, "yin"},
     {0x9875u, "ye"}, {0x9876u, "ding"}, {0x9879u, "xiang"}, {0x987Au, "shun"}, {0x987Bu, "xu"}, {0x9881u, "ban"},
     {0x9884u, "yu"}, {0x9886u, "ling"}, {0x9891u, "pin"}, {0x9898u, "ti"}, {0x989Du, "e"}, {0x98CEu, "feng"},
-    {0x98DFu, "shi"}, {0x9910u, "can"}, {0x9965u, "ji"}, {0x996Au, "ren"}, {0x996Eu, "yin"}, {0x9970u, "shi"},
+    {0x98DEu, "fei"}, {0x98DFu, "shi"}, {0x9910u, "can"}, {0x9965u, "ji"}, {0x996Au, "ren"}, {0x996Eu, "yin"}, {0x9970u, "shi"},
     {0x997Fu, "e"}, {0x9986u, "guan"}, {0x9988u, "kui"}, {0x9996u, "shou"}, {0x9A6Cu, "ma"}, {0x9A6Fu, "xun"},
     {0x9A71u, "qu"}, {0x9A73u, "bo"}, {0x9A74u, "lv"}, {0x9A7Bu, "zhu"}, {0x9A7Cu, "tuo"}, {0x9A8Cu, "yan"},
     {0x9AA8u, "gu"}, {0x9AB8u, "hai"}, {0x9AD8u, "gao"}, {0x9B42u, "hun"}, {0x9B44u, "po"}, {0x9B54u, "mo"},

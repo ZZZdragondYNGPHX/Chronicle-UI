@@ -1,0 +1,36 @@
+Chronicle UI 2.2 — Windows x64
+
+Requirements: Dwarf Fortress 53.17 and DFHack 53.17-r1.
+前置要求：Dwarf Fortress 53.17 与 DFHack 53.17-r1。
+
+1. Close Dwarf Fortress. Open PowerShell in this downloaded Workshop folder.
+   关闭游戏，在本工坊下载目录打开 PowerShell。
+
+2. Replace the two example paths with your installed game and DFHack folders:
+   将以下两个示例路径替换为实际的游戏与 DFHack 安装目录：
+
+   .\install_mod.ps1 -Install -GameDir 'YOUR_DWARF_FORTRESS_FOLDER' -DFHackDir 'YOUR_DFHACK_FOLDER'
+
+   For the Steam DFHack app, DFHackDir is the DFHack app folder, not its hack subfolder.
+   If DFHack is installed inside the game folder, use the game folder for both arguments.
+   Steam 版 DFHack 的路径应指向 DFHack 应用目录，不是其 hack 子目录。
+   如果 DFHack 安装在游戏内，两个参数填写同一游戏目录。
+   The game and DFHack directories must be on the same drive.
+   游戏与 DFHack 安装目录必须在同一盘符。
+
+3. Restart the game. No world generation mod selection is required.
+   重启游戏。无需加入创世模组列表。
+
+DFCN is optional and must be installed separately. This package does not include it.
+DFCN 为可选项，需单独安装；本包不包含它。
+
+After a Workshop update, close the game and run the installation command again.
+工坊更新后，关闭游戏并重新运行安装命令。
+
+To uninstall, close the game and run the same command with -Uninstall instead of -Install.
+卸载时先关闭游戏，将命令中的 -Install 改为 -Uninstall。
+The installer preserves saves and personal Chronicle UI settings.
+安装脚本保留存档和个人 Chronicle UI 设置。
+
+Source and full documentation:
+https://github.com/ZZZdragondYNGPHX/dwarf-fortress-modern-ui

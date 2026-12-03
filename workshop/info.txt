@@ -1,0 +1,33 @@
+[ID:chronicle_ui]
+[NUMERIC_VERSION:2200]
+[DISPLAYED_VERSION:2.2]
+[EARLIEST_COMPATIBLE_NUMERIC_VERSION:2200]
+[EARLIEST_COMPATIBLE_DISPLAYED_VERSION:2.2]
+[AUTHOR:ZZZdragondYNGPHX]
+[NAME:Chronicle UI]
+[DESCRIPTION:Windows x64 interface overhaul for Dwarf Fortress 53.17 with DFHack 53.17-r1. Includes illustrated construction, character, labor, production and civic panels with English and Simplified Chinese UI. This is a native DFHack plugin: subscription alone does not install it. Run the included install_mod.ps1 as described in INSTALL.txt, then restart the game. DFCN is optional and is not bundled. No world generation mod selection is required.]
+[STEAM_TITLE:Chronicle UI - Illustrated Interface (Windows)]
+[STEAM_DESCRIPTION:Chronicle UI / 编年史界面 2.2
+
+Windows x64 only. Requires Dwarf Fortress 53.17 and DFHack 53.17-r1.
+适用 Windows x64，需安装 Dwarf Fortress 53.17 与 DFHack 53.17-r1。
+
+An illustrated parchment interface with construction cards, character profiles, labor assignments, work orders, stocks and civic management. English and Simplified Chinese UI, adjustable scale, and a switch back to the original interface.
+羊皮纸风格的插画界面，包含建造卡片、人物档案、劳动分配、生产工单、库存与内政管理。支持中英文、界面缩放和切回原版界面。
+
+INSTALLATION / 安装
+Subscription downloads the files but does not activate this native plugin. Open this Workshop item's downloaded folder, read INSTALL.txt and run install_mod.ps1 with your game and DFHack folder paths. Close the game before installing, then restart it. Do not add this item to world generation mods.
+订阅仅下载文件，不会自动启用原生插件。打开本工坊项目的下载目录，阅读 INSTALL.txt，向 install_mod.ps1 提供游戏与 DFHack 的安装路径。安装前关闭游戏，完成后重启。无需加入创世模组列表。
+
+DFCN is optional. When installed separately, Chronicle UI can read its Chinese glossary and fonts. DFCN files are not included. Some dynamic game text may remain in English.
+DFCN 为可选汉化；单独安装后，本插件可读取其词库与字体。本包不包含 DFCN。部分动态游戏文本仍可能显示英文。
+
+Source, build instructions and other platforms / 源码、编译说明与其他平台
+https://github.com/ZZZdragondYNGPHX/dwarf-fortress-modern-ui
+
+This package contains the Windows build only; Linux and Steam Deck binaries are not included.
+本工坊包仅含 Windows 构建，不包含 Linux 或 Steam Deck 二进制。]
+[STEAM_TAG:mod]
+[STEAM_TAG:UI]
+[STEAM_TAG:DFHack]
+[STEAM_CHANGELOG:Chronicle UI 2.2 Windows release. Illustrated interface, readable thought categories and needs, complete item sex glyphs, stock name tooltips and resizable columns, and foreground character inspection.]

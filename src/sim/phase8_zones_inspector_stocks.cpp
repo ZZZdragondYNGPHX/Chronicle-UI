@@ -1482,7 +1482,15 @@ std::shared_ptr<Phase8UnitInspectorSnapshot> collectUnit(int id) {
         auto& p=soul->personality; s->stress=p.stress; s->longterm_stress=p.longterm_stress;
         s->stress_tier=p.stress>=50000?3:(p.stress>=10000?2:(p.stress<-10000?0:1));
         s->current_focus=p.current_focus; s->undistracted_focus=p.undistracted_focus;
-        for(auto e:p.emotions) if(e) s->emotions.push_back({ENUM_KEY_STR(emotion_type,e->type),safeCaption(ENUM_ATTR(unit_thought_type,caption,e->thought),ENUM_KEY_STR(unit_thought_type,e->thought)),e->strength,e->severity,e->year,e->year_tick});
+        for(auto e:p.emotions) if(e) {
+            const auto key=ENUM_KEY_STR(unit_thought_type,e->thought);
+            auto caption=safeCaption(ENUM_ATTR(unit_thought_type,caption,e->thought),key);
+            // Parameterized captions require event-specific context. Show the
+            // authoritative event category instead of unresolved template tokens.
+            if(caption.find('[')!=std::string::npos)
+                caption=safeCaption(ENUM_ATTR(unit_thought_type,xml_caption,e->thought),key);
+            s->emotions.push_back({ENUM_KEY_STR(emotion_type,e->type),std::move(caption),e->strength,e->severity,e->year,e->year_tick});
+        }
         std::stable_sort(s->emotions.begin(),s->emotions.end(),[](const auto& a,const auto& b){return std::tie(a.year,a.year_tick)>std::tie(b.year,b.year_tick);});
         for(auto need:p.needs) if(need) s->unmet_needs.push_back({ENUM_KEY_STR(need_type,need->id),hfName(need->deity_id),need->focus_level,need->need_level});
         std::stable_sort(s->unmet_needs.begin(),s->unmet_needs.end(),[](const auto& a,const auto& b){return a.focus_level<b.focus_level;});

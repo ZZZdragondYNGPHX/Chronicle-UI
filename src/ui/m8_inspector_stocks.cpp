@@ -841,6 +841,7 @@ void M8InspectorStocks::openUnitInspector(int32_t unit_id) noexcept {
         unit_selected_doll_slot_ = -1;
     }
     unit_open_ = true;
+    unit_focus_requested_ = true;
     inspected_unit_id_ = unit_id;
     unit_draft_synced_ = false;
     unit_draft_dirty_ = false;
@@ -848,6 +849,7 @@ void M8InspectorStocks::openUnitInspector(int32_t unit_id) noexcept {
 
 void M8InspectorStocks::closeUnitInspector() noexcept {
     unit_open_ = false;
+    unit_focus_requested_ = false;
     inspected_unit_id_ = -1;
     unit_draft_synced_ = false;
     unit_draft_dirty_ = false;
@@ -998,6 +1000,11 @@ bool M8InspectorStocks::renderUnitInspector(const ImVec2& display_size,
 
     ImGui::SetNextWindowPos(ImVec2(pos_x, pos_y), ImGuiCond_Always);
     ImGui::SetNextWindowSize(ImVec2(win_w, win_h), ImGuiCond_Always);
+
+    if (unit_focus_requested_) {
+        ImGui::SetNextWindowFocus();
+        unit_focus_requested_ = false;
+    }
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(12.0f * scale, 10.0f * scale));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
@@ -1436,7 +1443,16 @@ bool M8InspectorStocks::renderUnitInspector(const ImVec2& display_size,
                                                    uiText(en, "核心精神需求均已满足", "All core needs satisfied"));
                             } else {
                                 for (const auto& nd : u.unmet_needs) {
-                                    const std::string nd_tr = svToStr(i18n.translateTerm(nd.need_key, eff_mode));
+                                    std::string nd_tr = svToStr(i18n.translateTerm(nd.need_key, eff_mode));
+                                    if (eff_mode == GlossaryMode::Original) {
+                                        // Need keys are CamelCase enums, not player-facing English labels.
+                                        for (size_t i = 1; i < nd_tr.size(); ++i) {
+                                            if (nd_tr[i] >= 'A' && nd_tr[i] <= 'Z' &&
+                                                nd_tr[i - 1] >= 'a' && nd_tr[i - 1] <= 'z') {
+                                                nd_tr.insert(i++, 1, ' ');
+                                            }
+                                        }
+                                    }
                                     const bool has_deity = !nd.deity_name.empty();
                                     const float pad_x = 8.0f * scale;
                                     const float pad_y = 5.0f * scale;
@@ -3847,7 +3863,7 @@ void M8InspectorStocks::renderStocksSubTab(float scale,
     const float table_outer_h = (table_avail.y >= min_table_h) ? 0.0f : min_table_h;
     if (ImGui::BeginTable("##M8StocksTable", 6,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                              ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY,
+                              ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_Resizable,
                           ImVec2(0.0f, table_outer_h),
                           table_inner_w)) {
         ImGui::TableSetupScrollFreeze(0, 1);
@@ -3888,7 +3904,15 @@ void M8InspectorStocks::renderStocksSubTab(float scale,
                     ImGui::Dummy(ImVec2(ic_sz, 22.0f * scale));
                     ImGui::SameLine(0.0f, 6.0f * scale);
                     ImGui::AlignTextToFramePadding();
-                    ImGui::TextUnformatted(resolveTermText(g.display_name, g.raw_name, i18n, eff_mode).c_str());
+                    const std::string item_name = resolveTermText(g.display_name, g.raw_name, i18n, eff_mode);
+                    ImGui::TextUnformatted(item_name.c_str());
+                    if (ImGui::IsItemHovered()) {
+                        ImGui::BeginTooltip();
+                        ImGui::PushTextWrapPos(480.0f * scale);
+                        ImGui::TextUnformatted(item_name.c_str());
+                        ImGui::PopTextWrapPos();
+                        ImGui::EndTooltip();
+                    }
                 }
 
                 // Col 1: 类别胶囊

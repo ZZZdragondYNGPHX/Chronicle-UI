@@ -45,6 +45,21 @@ class StaticTests(unittest.TestCase):
                 self.assertNotIn('stdin', start.call_args.kwargs)
                 self.assertNotIn('stdout', start.call_args.kwargs)
 
+    def test_steam_launch_uses_client_app_context(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / ('Dwarf Fortress.exe' if server.os.name == 'nt' else 'dwarfort')).touch()
+            steam = root / 'steam.exe'
+            steam.touch()
+            with patch.object(server, 'dfhack_status', return_value={'online': False}), patch.object(server.subprocess, 'Popen') as start:
+                start.return_value.pid = 42
+                result = server.call_tool('dfhack_launch', {'game_dir': str(root), 'steam_executable': str(steam)})
+                self.assertEqual(start.call_args.args[0], [str(steam), '-silent', '-applaunch', '975370'])
+                self.assertEqual(result['launcher_pid'], 42)
+                self.assertNotIn('pid', result)  # The Steam launcher PID is not the game PID.
+                self.assertNotIn('env', start.call_args.kwargs)
+
     def test_search_and_inspect(self):
         self.assertEqual(search_structures('plotinfost')['results'][0]['name'], 'plotinfost')
         self.assertEqual(search_structures('gps', 'global-object')['results'][0]['name'], 'gps')

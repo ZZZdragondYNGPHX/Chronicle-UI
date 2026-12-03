@@ -812,13 +812,15 @@ void M10Lifecycle::renderTitleScreen(const ImVec2& display_size,
                   IconId::Play,
                   title.can_continue,
                   title_tab_ == TitleRightTab::ContinueSaves,
-                  [&]() { title_tab_ = TitleRightTab::ContinueSaves; });
+                  [&]() { title_tab_ = title_tab_ == TitleRightTab::ContinueSaves
+                      ? TitleRightTab::None : TitleRightTab::ContinueSaves; });
 
         navTabBtn(uiText(en, "开始新游戏##M10TitleStartWorld", "Start New Game##M10TitleStartWorld"),
                   IconId::Missions,
                   title.can_start_world,
                   title_tab_ == TitleRightTab::ExistingWorlds,
-                  [&]() { title_tab_ = TitleRightTab::ExistingWorlds; });
+                  [&]() { title_tab_ = title_tab_ == TitleRightTab::ExistingWorlds
+                      ? TitleRightTab::None : TitleRightTab::ExistingWorlds; });
 
         if (renderM10IconAction(uiText(en, "创建新世界##M10TitleNewWorld", "Create New World##M10TitleNewWorld"),
                                 IconId::Layers,
@@ -938,6 +940,10 @@ void M10Lifecycle::renderTitleScreen(const ImVec2& display_size,
     ImGui::PopStyleColor();
 
     ImGui::SameLine(0.0f, gap);
+
+    if (title_tab_ == TitleRightTab::None) {
+        return;
+    }
 
     // 右侧内容浮岛
     drawChildFloatingIsland(ImVec2(right_w, avail.y), title_island_palette, scale);

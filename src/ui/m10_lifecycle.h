@@ -38,6 +38,7 @@ private:
     enum class TitleRightTab : uint8_t {
         ContinueSaves = 0,
         ExistingWorlds = 1,
+        None = 2,
     };
 
     enum class EmbarkTab : uint8_t {

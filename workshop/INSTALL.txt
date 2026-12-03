@@ -33,4 +33,4 @@ The installer preserves saves and personal Chronicle UI settings.
 安装脚本保留存档和个人 Chronicle UI 设置。
 
 Source and full documentation:
-https://github.com/ZZZdragondYNGPHX/dwarf-fortress-modern-ui
+https://github.com/ZZZdragondYNGPHX/Chronicle-UI

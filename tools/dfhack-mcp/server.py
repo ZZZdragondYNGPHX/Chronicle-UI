@@ -70,7 +70,7 @@ def dfhack_inspect_ui(host='127.0.0.1', port=5000):
     return json.loads(result['text'])
 
 
-def dfhack_launch(game_dir):
+def dfhack_launch(game_dir, steam_executable=None):
     """Launch the real, visible game process. Window preferences remain game-owned."""
     root = Path(game_dir).resolve(strict=True)
     executable = root / ('Dwarf Fortress.exe' if os.name == 'nt' else 'dwarfort')
@@ -78,11 +78,19 @@ def dfhack_launch(game_dir):
         raise ValueError('Dwarf Fortress executable missing')
     if dfhack_status()['online']:
         return {'already_running': True}
+    launch_args = [str(executable)]
+    if steam_executable is not None:
+        steam = Path(steam_executable).resolve(strict=True)
+        if not steam.is_file():
+            raise ValueError('Steam executable missing')
+        launch_args = [str(steam), '-silent', '-applaunch', '975370']
     # DFHack allocates its own console on Windows. Inheriting the short-lived
     # MCP pipe/console or DEVNULL handles can crash Console::init's _fdopen.
     options = ({'creationflags': subprocess.DETACHED_PROCESS} if os.name == 'nt' else
                {'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL})
-    process = subprocess.Popen([str(executable)], cwd=root, **options)
+    process = subprocess.Popen(launch_args, cwd=root, **options)
+    if steam_executable is not None:
+        return {'started': True, 'launcher_pid': process.pid, 'via': 'steam', 'app_id': 975370, 'game_dir': str(root)}
     return {'started': True, 'pid': process.pid, 'game_dir': str(root)}
 
 
@@ -120,8 +128,8 @@ LIMIT = {'type': 'integer', 'minimum': 1, 'maximum': 200, 'default': 20}
 CONNECTION = {'host': {'type': 'string', 'default': '127.0.0.1'},
               'port': {'type': 'integer', 'minimum': 1, 'maximum': 65535, 'default': 5000}}
 TOOLS = [
-    tool('dfhack_launch', 'Start the visible Dwarf Fortress window (local game directory).',
-         dfhack_launch, {'game_dir': NONEMPTY_STRING}, ['game_dir']),
+    tool('dfhack_launch', 'Start the visible Dwarf Fortress window. Supply steam_executable to launch app 975370 through Steam for Workshop access.',
+         dfhack_launch, {'game_dir': NONEMPTY_STRING, 'steam_executable': NONEMPTY_STRING}, ['game_dir']),
     tool('dfhack_input', 'Send native SDL game input via DFHack: move/down/up/keydown/keyup/text/wheel. Coordinates are game logical pixels.',
          dfhack_input, {'action': {'type': 'string', 'enum': ['move', 'down', 'up', 'keydown', 'keyup', 'text', 'wheel']},
                         'values': {'type': 'array', 'items': STRING}, **CONNECTION}, ['action']),
